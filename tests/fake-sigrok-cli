@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for sigrok-cli in the LOGIC tests: no analyzer, no libsigrok. Driven by the environment:
 
-    FAKE_SIGROK_SCAN     ready (default) | none | nofw | busy: what `-d fx2lafw --scan` answers
+    FAKE_SIGROK_SCAN     ready (default) | none | nofw | busy: what a scan answers (the demo device is always there)
     FAKE_SIGROK_CAPTURE  ok (default) | nofw | busy | empty | hang: what a capture does
     FAKE_SIGROK_SR       the .sr a capture writes, whatever was asked for (default: the 12-06 PWM fixture, 4 MHz x
                          100 ms), so a request for more samples than it holds comes back short, as a host that fell
@@ -27,8 +27,10 @@ if os.environ.get("FAKE_SIGROK_LOG"):
 
 NOFW = ("sr: resource: Failed to open resource 'fx2lafw-saleae-logic.fw' (use loglevel 5/spew for details).\n"
         "sr: fx2lafw: Firmware upload failed for device 1.2 (logical), name fx2lafw-saleae-logic.fw.\n")
-FOUND = ("The following devices were found:\n"
-         "fx2lafw - Saleae Logic with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7\n")
+DEMO = ("The following devices were found:\n"
+        "demo - Demo device with 13 channels: D0 D1 D2 D3 D4 D5 D6 D7 A0 A1 A2 A3 A4\n")
+# the Pi's scan once the firmware runs (Task 0b): the demo device is listed too, so `none` lists it alone
+FOUND = DEMO + "fx2lafw:conn=1.3 - Saleae Logic [S/N: Saleae Logic] with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7\n"
 BUSY = "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.\n"
 
 
@@ -49,6 +51,8 @@ if "--scan" in a:
         sys.stdout.write(FOUND)
     elif mode == "busy":
         sys.stderr.write(BUSY)
+    else:
+        sys.stdout.write(DEMO)
     sys.exit(0)
 
 if "-i" in a:

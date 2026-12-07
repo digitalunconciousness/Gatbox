@@ -25,10 +25,12 @@ SIGROK = os.environ.get("GATBOX_SIGROK", "sigrok-cli")
 DRIVER = "fx2lafw"
 
 # What a capture may ask for. The FX2 streams to the host as it samples, so the ceiling is the Pi's USB and CPU, not
-# the analyzer: these come from Task 0's runs on the Pi (BRINGUP, LOGIC), never from the box's label.
+# the analyzer. Measured on the Pi (Task 0b, 2026-12-07, BRINGUP LOGIC): 8, 12, 16 and 24 MHz at 250 ms, 1 s and 2 s,
+# twice each, every one exactly the samples asked for. 24 MHz is fx2lafw's top rate for this analyzer; the rates under
+# 8 MHz ask less of the same link. The cap is the largest capture measured, 24 MHz x 2 s.
 RATES = [1_000_000, 2_000_000, 4_000_000, 8_000_000, 12_000_000, 16_000_000, 24_000_000]
 DURATIONS_MS = [1, 5, 10, 50, 100, 250, 500, 1000, 2000]
-MAX_SAMPLES = 64_000_000
+MAX_SAMPLES = 48_000_000
 
 ID_RE = re.compile(r"^[0-9]{8}_[0-9]{6}(_[A-Za-z0-9-]{1,40})?$")
 SPEC_RE = re.compile(r"^[a-z0-9_]+(:[a-z0-9_]+=[A-Za-z0-9_.]+)*$")      # i2c:scl=D1:sda=D0
@@ -259,15 +261,23 @@ def sr_info(path):
 
 
 # ------------------------------------------------------------------------------------------------ sigrok-cli
+def _env():
+    """sigrok-cli's environment. gatbox-web is a DynamicUser with no $HOME, and GLib inside sigrok-cli then looks the
+    user up, fails, and says so on every run (the Pi, Task 0b): give it /tmp, which is the service's own."""
+    env = dict(os.environ)
+    env.setdefault("HOME", "/tmp")
+    return env
+
+
 def run(args, timeout):
     """sigrok-cli with these argv items. (returncode, stdout, stderr without Python's warnings)."""
-    p = subprocess.run([SIGROK] + list(args), capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run([SIGROK] + list(args), capture_output=True, text=True, timeout=timeout, env=_env())
     return p.returncode, p.stdout, clean_err(p.stderr)
 
 
 def clean_err(err):
     """sigrok's stderr without the SyntaxWarnings a newer Python prints while loading the bundled decoders (each one a
-    warning line and the source line under it)."""
+    warning line and the source line under it), and without GLib's complaints about a user with no home (above)."""
     out, skip = [], False
     for line in (err or "").splitlines():
         if skip:
@@ -275,6 +285,8 @@ def clean_err(err):
             continue
         if "SyntaxWarning" in line or "DeprecationWarning" in line:
             skip = True
+            continue
+        if line.startswith("getpwuid_r(): failed") or line.startswith("Could not find home directory:"):
             continue
         if line.strip():
             out.append(line.rstrip())
@@ -308,7 +320,8 @@ def scan(timeout=30):
         return {"state": "error", "text": "the scan took over %d s" % timeout, "hint": hint("timeout"), "at": time.time()}
     except OSError as e:
         return {"state": "error", "text": "sigrok-cli couldn't run: %s" % e, "hint": None, "at": time.time()}
-    found = [l.strip() for l in out.splitlines() if " - " in l and "channel" in l]
+    # only fx2lafw's own lines: a scan can also list libsigrok's demo device (the Pi, Task 0b)
+    found = [l.strip() for l in out.splitlines() if l.startswith(DRIVER) and " - " in l]
     h = hint(err)
     if found and not h:
         return {"state": "ready", "text": found[0], "hint": None, "at": time.time()}
@@ -340,7 +353,7 @@ def check_capture(rate, ms):
 def vcd(sr_path):
     """A running `sigrok-cli -i <file> -O vcd`: read .stdout line by line (logic.parse_vcd), then finish()."""
     return subprocess.Popen([SIGROK, "-i", sr_path, "-O", "vcd"], stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True)
+                            stderr=subprocess.PIPE, text=True, env=_env())
 
 
 def load(sr_path, samplerate=None, max_edges=None, timeout=120):

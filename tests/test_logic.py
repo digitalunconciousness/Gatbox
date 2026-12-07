@@ -384,6 +384,47 @@ class LogicIO(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 logicio.check_spec(bad)
 
+    def test_caps_reach_the_pis_measured_ceiling_and_no_further(self):
+        # Task 0b on the Pi (2026-12-07): every rate from 8 to 24 MHz at 250 ms, 1 s and 2 s came back with exactly the
+        # samples asked for, twice each. The largest was 24 MHz x 2 s = 48 M samples, so that is the cap.
+        self.assertEqual(logicio.MAX_SAMPLES, 48_000_000)
+        self.assertEqual(max(logicio.RATES), 24_000_000)
+        self.assertEqual(max(logicio.DURATIONS_MS), 2000)
+        self.assertEqual(logicio.check_capture(24_000_000, 2000), (24_000_000, 2000, 48_000_000))
+        self.assertEqual(max(r * ms // 1000 for r in logicio.RATES for ms in logicio.DURATIONS_MS), logicio.MAX_SAMPLES)
+
+    def test_scan_counts_only_the_analyzer(self):
+        # A plain `sigrok-cli --scan` on the Pi also lists libsigrok's demo device; it must never read as the analyzer.
+        demo = "The following devices were found:\ndemo - Demo device with 13 channels: D0 D1 D2 D3 D4 D5 D6 D7 A0 A1 A2 A3 A4\n"
+        fx2 = "fx2lafw:conn=1.3 - Saleae Logic [S/N: Saleae Logic] with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7\n"
+        real = logicio.run
+        self.addCleanup(setattr, logicio, "run", real)
+        logicio.run = lambda args, timeout: (0, demo, "")
+        self.assertEqual(logicio.scan()["state"], "none")
+        logicio.run = lambda args, timeout: (0, demo + fx2, "")
+        r = logicio.scan()
+        self.assertEqual(r["state"], "ready")
+        self.assertTrue(r["text"].startswith("fx2lafw:conn=1.3 - Saleae Logic"))
+
+    def test_sigrok_gets_a_home(self):
+        # gatbox-web is a DynamicUser with no $HOME, and GLib inside sigrok-cli then complains on every run (the Pi,
+        # Task 0b). sigrok-cli is given HOME=/tmp when the service has none.
+        real, env = logicio.SIGROK, dict(os.environ)
+        self.addCleanup(setattr, logicio, "SIGROK", real)
+        self.addCleanup(os.environ.update, env)
+        os.environ.pop("HOME", None)
+        logicio.SIGROK = "sh"
+        self.assertEqual(logicio.run(["-c", "echo $HOME"], 10)[1].strip(), "/tmp")
+        os.environ["HOME"] = "/elsewhere"
+        self.assertEqual(logicio.run(["-c", "echo $HOME"], 10)[1].strip(), "/elsewhere")
+
+    def test_clean_err_drops_glibs_home_complaints(self):
+        # word for word from the Pi, sigrok-cli under gatbox-web's sandbox (Task 0b, 2026-12-07)
+        err = ("getpwuid_r(): failed due to unknown user id (62899)\n"
+               "Could not find home directory: $HOME is not set, and user database could not be read.\n"
+               "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.")
+        self.assertEqual(logicio.clean_err(err), "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.")
+
     def test_hints_from_the_pis_own_messages(self):
         # sigrok-cli 0.7.2 on the Pi before sigrok-firmware-fx2lafw was installed (Task 0, 2026-12-07)
         nofw = ("sr: resource: Failed to open resource 'fx2lafw-saleae-logic.fw' (use loglevel 5/spew for details).\n"

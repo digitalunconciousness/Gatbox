@@ -158,7 +158,7 @@ def main():
     code, st = job({"op": "scan"})
     sc = json.load(open(f"{SPOOL}/scan.json"))
     check("ready: scan.json says so with sigrok's line", st["state"] == "done" and sc["state"] == "ready"
-          and sc["text"].startswith("fx2lafw - Saleae Logic"))
+          and sc["text"].startswith("fx2lafw:conn=1.3 - Saleae Logic"))
     code, st = job({"op": "scan"}, FAKE_SIGROK_SCAN="nofw")
     sc = json.load(open(f"{SPOOL}/scan.json"))
     check("listed but its firmware failed (the Pi, Task 0): not ready, and says why", sc["state"] == "error"
@@ -168,7 +168,7 @@ def main():
     job({"op": "scan"})
     code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": "gizmo-galaxy"})
     m = sidecar(f"gizmo-galaxy/{st['result']['id']}.json")
-    check("... the sidecar names the analyzer sigrok found", (m["device"] or "").startswith("fx2lafw - Saleae Logic"))
+    check("... the sidecar names the analyzer sigrok found", (m["device"] or "").startswith("fx2lafw:conn=1.3 - Saleae Logic"))
 
     print("edits and moves:")
     code, st = job({"op": "meta", "capture": cid, "label": "Gun X axis", "notes": "after the cap swap",

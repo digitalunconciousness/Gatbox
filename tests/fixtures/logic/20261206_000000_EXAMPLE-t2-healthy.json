@@ -1,0 +1,57 @@
+{
+  "id": "20261206_000000_EXAMPLE-t2-healthy",
+  "tool": "gatbox-logic 0.1.0",
+  "example": true,
+  "created": "2026-12-06T21:58:55",
+  "clock": "host",
+  "samplerate": 24000000,
+  "samples": 6000000,
+  "duration_ms": 250,
+  "driver": "synthetic",
+  "machine": "widget-wars",
+  "notes": "Synthetic. What a working ADC0844 handshake looks like.",
+  "label": "EXAMPLE t2 healthy",
+  "preset": "adc0844",
+  "channels": {
+    "D0": "/CS",
+    "D1": "/WR",
+    "D2": "/RD",
+    "D3": "/INTR"
+  },
+  "checks": [
+    {
+      "name": "Conversion done: /WR ↑ → /INTR ↓",
+      "a": "D1",
+      "a_edge": "rise",
+      "b": "D3",
+      "b_edge": "fall",
+      "gate": {
+        "ch": "D0",
+        "level": 0
+      },
+      "gate_on": "a",
+      "warn_us": 40,
+      "max_us": 60,
+      "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. Counts only /WR strobes with /CS low, so a shared bus strobe doesn't flood it.",
+      "fail_hint": "/WR strobes arrive but /INTR doesn't fall in time: suspect the ADC itself, its +5 V or VREF, or the /INTR hook. Reseat the /INTR hook and recapture before blaming the chip.",
+      "none_hint": "No /WR strobes with /CS low: the CPU isn't asking for readings (look upstream: decoder, CPU side), or the /CS or /WR hook is off its leg."
+    },
+    {
+      "name": "Result read: /INTR ↓ → /RD ↓",
+      "a": "D3",
+      "a_edge": "fall",
+      "b": "D2",
+      "b_edge": "fall",
+      "gate": {
+        "ch": "D0",
+        "level": 0
+      },
+      "gate_on": "b",
+      "warn_us": null,
+      "max_us": null,
+      "why": "Each finished conversion should be read (/RD with /CS low) before the next one finishes.",
+      "fail_hint": "Conversions finish but aren't read: look at the /RD decode and the CPU side.",
+      "none_hint": "/INTR never falls, so there is nothing to read. See the check above."
+    }
+  ]
+}

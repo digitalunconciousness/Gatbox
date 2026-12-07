@@ -1,0 +1,360 @@
+"""The LOGIC tab's analysis (docs/plans/2026-12-07-logic.md): pure stdlib, no sigrok calls.
+
+Everything here works on sample indices. A capture is a sample rate, a sample count and,
+for each channel, its level at sample 0 plus the sorted sample indices where it toggles.
+That is exactly what sigrok's VCD output gives (it only lists changes), so a capture with
+a few handshake strobes stays tiny however long it ran.
+
+Ported from the laptop tool gatbox-logic 0.1.0, which imports this same file from the
+checkout (tools/gatbox-logic-desk). Keep it free of I/O beyond the text it is handed, and
+free of anything that isn't in the Python standard library.
+"""
+
+from array import array
+from bisect import bisect_left, bisect_right
+
+__all__ = [
+    "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks",
+    "view", "fmt_time", "channel_id",
+]
+
+_UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
+
+
+def channel_id(name, index):
+    """Stable channel id. fx2lafw names its channels D0..D7; files made from raw binary
+    name them 0..7. Both become D<n>."""
+    if name.isdigit():
+        return "D" + name
+    return name or "D%d" % index
+
+
+class Capture:
+    """One logic capture: samplerate (Hz), nsamples, and per channel (init, edges)."""
+
+    def __init__(self, samplerate, nsamples, channels):
+        self.samplerate = float(samplerate)
+        self.nsamples = int(nsamples)
+        self.channels = channels          # {id: {"init": 0|1, "edges": array('q')}}
+        self.order = list(channels)       # display order, D0 first
+        self.truncated = False            # parse_vcd stopped at its edge cap
+
+    def level(self, ch, idx):
+        """Level of channel ch at sample idx (after any transition at idx)."""
+        c = self.channels[ch]
+        return c["init"] ^ (bisect_right(c["edges"], idx) & 1)
+
+    def edges(self, ch, kind):
+        """Sample indices of 'rise', 'fall' or 'any' edges on ch."""
+        c = self.channels[ch]
+        e = c["edges"]
+        if kind == "any":
+            return e
+        # The k-th transition (0-based) goes to level init ^ ((k + 1) & 1).
+        # A rise ends at 1: k even when init is 0, k odd when init is 1.
+        first = 0 if (kind == "rise") == (c["init"] == 0) else 1
+        return e[first::2]
+
+    def t(self, idx):
+        return idx / self.samplerate
+
+
+def parse_vcd(lines, samplerate=None, max_edges=None):
+    """Parse sigrok-cli's VCD output (`sigrok-cli -i x.sr -O vcd`) into a Capture.
+
+    `lines` is any iterable of text lines. VCD times are in $timescale units and are
+    rounded by sigrok, so they are converted back to the nearest sample index. Give the
+    true samplerate when you know it; otherwise it is read from sigrok's $comment line.
+
+    max_edges caps the edges kept across all channels. A dense capture (a clock line at
+    24 MHz) can hold millions, which take seconds and hundreds of MB to hold in Python.
+    At the cap the parse stops at that timestamp: the Capture then covers only the samples
+    before it (nsamples is cut there, so every measurement and check stays consistent) and
+    its `truncated` is True. The caller says so; the whole file still opens in PulseView.
+    """
+    timescale = None
+    ids = {}               # vcd id code -> channel id
+    names_in_order = []
+    init = {}
+    edges = {}
+    cur = {}
+    t_now = 0
+    end_t = 0
+    in_header = True
+    comment_rate = None
+    pending = ""           # header keywords can span lines
+    kept = 0               # edges kept so far (max_edges)
+    last_t = -1            # the time of the last one kept: edges sharing it are all kept
+    truncated = False
+
+    def to_idx(t):
+        return int(round(t * timescale * samplerate))
+
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        if in_header:
+            pending = (pending + " " + line).strip()
+            if "$end" not in pending and not pending.startswith("$enddefinitions"):
+                continue
+            tok = pending.split()
+            pending = ""
+            if tok[0] == "$timescale":
+                num = "".join(tok[1:-1])                 # "100ps" or "1us"
+                digits = "".join(ch for ch in num if ch.isdigit())
+                unit = num[len(digits):]
+                timescale = int(digits) * _UNITS[unit]
+            elif tok[0] == "$comment":
+                # "Acquisition with 8/8 channels at 24 MHz"
+                txt = " ".join(tok[1:-1])
+                if " at " in txt:
+                    comment_rate = _parse_rate(txt.rsplit(" at ", 1)[1])
+            elif tok[0] == "$var":
+                code, name = tok[3], tok[4]
+                cid = channel_id(name, len(names_in_order))
+                ids[code] = cid
+                names_in_order.append(cid)
+                edges[cid] = array("q")
+            elif tok[0] == "$enddefinitions":
+                in_header = False
+                if samplerate is None:
+                    samplerate = comment_rate
+                if not samplerate or not timescale:
+                    raise ValueError("VCD has no samplerate/timescale")
+            continue
+        # body: "#<t> 1! 0\"" or value changes on their own line
+        for tok in line.split():
+            if tok[0] == "#":
+                t_now = int(tok[1:])
+                end_t = max(end_t, t_now)
+                continue
+            if tok[0] in "01":
+                cid = ids.get(tok[1:])
+                if cid is None:
+                    continue
+                v = 1 if tok[0] == "1" else 0
+                if cid not in init:
+                    init[cid] = v                       # first value seen = level at #0
+                    cur[cid] = v
+                elif cur[cid] != v:                     # only real toggles count
+                    if max_edges is not None and kept >= max_edges and t_now > last_t:
+                        truncated = True                # the cap: everything before t_now is whole
+                        end_t = t_now
+                        break
+                    edges[cid].append(to_idx(t_now))
+                    cur[cid] = v
+                    kept += 1
+                    last_t = t_now
+        if truncated:
+            break
+    if in_header:
+        raise ValueError("VCD ended inside its header")
+    nsamples = to_idx(end_t)
+    chans = {}
+    for cid in names_in_order:
+        chans[cid] = {"init": init.get(cid, 0), "edges": edges[cid]}
+    cap = Capture(samplerate, nsamples, chans)
+    cap.truncated = truncated
+    return cap
+
+
+def _parse_rate(s):
+    """'24 MHz' -> 24e6, '500 kHz' -> 5e5, '1 GHz' -> 1e9, '100 Hz' -> 100."""
+    s = s.strip()
+    mult = {"Hz": 1, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
+    parts = s.split()
+    if len(parts) == 2 and parts[1] in mult:
+        return float(parts[0]) * mult[parts[1]]
+    return None
+
+
+def _stats(vals):
+    if not vals:
+        return None
+    return {"min": min(vals), "avg": sum(vals) / len(vals), "max": max(vals), "n": len(vals)}
+
+
+MEASURE_CAP = 2_000_000   # transitions per channel used for width stats
+
+
+def measure(cap, ch):
+    """Edge counts, pulse widths and frequency for one channel, in seconds and Hz."""
+    c = cap.channels[ch]
+    e = c["edges"]
+    n = len(e)
+    partial = n > MEASURE_CAP
+    if partial:
+        e = e[:MEASURE_CAP]
+    sr = cap.samplerate
+    level = c["init"]
+    highs, lows = [], []
+    prev = None
+    for idx in e:
+        if prev is not None:
+            w = (idx - prev) / sr
+            # the level *before* this toggle is the pulse that just ended
+            (highs if level == 1 else lows).append(w)
+        prev = idx
+        level ^= 1
+    rises = cap.edges(ch, "rise")
+    periods = [(rises[i + 1] - rises[i]) / sr for i in range(min(len(rises), MEASURE_CAP) - 1)]
+    p = _stats(periods)
+    end_level = c["init"] ^ (len(c["edges"]) & 1)
+    return {
+        "edges": len(c["edges"]),
+        "rises": len(rises),
+        "falls": len(c["edges"]) - len(rises),
+        "init": c["init"],
+        "end": end_level,
+        "high": _stats(highs),
+        "low": _stats(lows),
+        "period": p,
+        "freq": (1.0 / p["avg"]) if p and p["avg"] > 0 else None,
+        "rate_per_s": (len(rises) / (cap.nsamples / sr)) if cap.nsamples else None,
+        "partial": partial,
+    }
+
+
+def measure_all(cap):
+    return {ch: measure(cap, ch) for ch in cap.order}
+
+
+def _gate_ok(cap, gate, idx):
+    """True if the gate channel is at its level at the edge or the sample before it.
+
+    Checking both sides makes the gate tolerant of a select and a strobe that change in
+    the same sample (e.g. /CS and /RD falling within one 42 ns sample at 24 MHz), and of
+    a select that releases with the strobe's trailing edge."""
+    if not gate:
+        return True
+    ch, lvl = gate["ch"], int(gate["level"])
+    return cap.level(ch, idx) == lvl or cap.level(ch, max(idx - 1, 0)) == lvl
+
+
+def run_check(cap, chk):
+    """Timing check: every A edge must be followed by a B edge.
+
+    chk = {name, a, a_edge, b, b_edge, gate: {ch, level} | None, gate_on: 'a'|'b'|'both',
+           warn_us: float | None, max_us: float | None}
+
+    For each (gated) A edge, the first (gated) B edge at or after it is found.
+      - max_us set: latency <= warn_us -> pass, <= max_us -> warn, later -> fail (late);
+        none within max_us -> fail (missing).
+      - max_us None: a B edge before the next A edge -> pass, else fail (missing).
+      - An A edge too close to the end of the capture to judge is 'incomplete', not a fail.
+    One sample period of tolerance is added to the limits: an edge can only be placed to
+    the nearest sample.
+    """
+    sr = cap.samplerate
+    tol = 1.0 / sr
+    for key in ("a", "b"):
+        if chk[key] not in cap.channels:
+            return {"name": chk.get("name"), "error": "no channel %s in this capture" % chk[key]}
+    gate = chk.get("gate")
+    if gate and gate.get("ch") not in cap.channels:
+        return {"name": chk.get("name"), "error": "no gate channel %s" % gate.get("ch")}
+    gate_on = chk.get("gate_on", "a")
+    ga = gate if gate_on in ("a", "both") else None
+    gb = gate if gate_on in ("b", "both") else None
+    a_all = cap.edges(chk["a"], chk.get("a_edge", "fall"))
+    b_all = cap.edges(chk["b"], chk.get("b_edge", "fall"))
+    a_edges = [i for i in a_all if _gate_ok(cap, ga, i)]
+    b_edges = [i for i in b_all if _gate_ok(cap, gb, i)] if gb else b_all
+    warn_s = chk["warn_us"] * 1e-6 if chk.get("warn_us") is not None else None
+    max_s = chk["max_us"] * 1e-6 if chk.get("max_us") is not None else None
+    res = {"name": chk.get("name"), "a_count": len(a_edges), "b_count": len(b_edges),
+           "pass": 0, "warn": 0, "fail": 0, "incomplete": 0, "lat": None,
+           "fails": [], "warns": [], "warn_us": chk.get("warn_us"), "max_us": chk.get("max_us")}
+    lats = []
+    end = cap.nsamples
+    for k, a in enumerate(a_edges):
+        nxt = a_edges[k + 1] if k + 1 < len(a_edges) else None
+        j = bisect_left(b_edges, a)
+        b = b_edges[j] if j < len(b_edges) else None
+        if max_s is not None:
+            limit = a + (max_s + tol) * sr
+            if b is not None and b <= limit:
+                lat = (b - a) / sr
+                lats.append(lat)
+                if warn_s is None or lat <= warn_s + tol:
+                    res["pass"] += 1
+                else:
+                    res["warn"] += 1
+                    res["warns"].append(a)
+            elif end < limit:
+                res["incomplete"] += 1
+            else:
+                res["fail"] += 1
+                res["fails"].append(a)
+        else:
+            stop = nxt if nxt is not None else end
+            if b is not None and b < stop:
+                lats.append((b - a) / sr)
+                res["pass"] += 1
+            elif nxt is None:
+                res["incomplete"] += 1
+            else:
+                res["fail"] += 1
+                res["fails"].append(a)
+    res["lat"] = _stats(lats)
+    res["first_a"] = a_edges[0] if a_edges else None
+    res["first_fail"] = res["fails"][0] if res["fails"] else None
+    res["fails"] = res["fails"][:200]
+    res["warns"] = res["warns"][:200]
+    if not a_edges:
+        res["note"] = "no %s edges on %s%s" % (chk.get("a_edge", "fall"), chk["a"],
+                                               " while the gate was active" if ga else "")
+    return res
+
+
+def run_checks(cap, checks):
+    return [run_check(cap, c) for c in (checks or [])]
+
+
+def view(cap, a, b, px):
+    """Render data for samples [a, b) across px pixel columns.
+
+    Per channel: the level at `a`, then either the exact edges in the window (when there
+    are few enough to draw one by one) or per-column transition counts (a busy column is
+    drawn as a solid bar) plus each column's starting level."""
+    last = max(cap.nsamples - 1, 0)
+    a = min(max(0, int(a)), last)                   # a start past the end shows the last sample
+    b = min(cap.nsamples, int(b))
+    if b <= a:
+        b = min(max(cap.nsamples, 1), a + 1)
+    px = max(16, min(int(px), 4096))
+    out = {"a": a, "b": b, "px": px, "ch": {}}
+    for ch in cap.order:
+        e = cap.channels[ch]["edges"]
+        lo = bisect_left(e, a)
+        hi = bisect_left(e, b)
+        start = cap.level(ch, a - 1) if a > 0 else cap.channels[ch]["init"]
+        if hi - lo <= px * 2:
+            out["ch"][ch] = {"start": start, "edges": list(e[lo:hi])}
+        else:
+            span = (b - a) / px
+            counts, levels = [], []
+            lvl = start
+            pos = lo
+            for col in range(px):
+                c_end = a + (col + 1) * span
+                nxt = bisect_left(e, c_end, pos, hi)
+                levels.append(lvl)
+                counts.append(nxt - pos)
+                lvl ^= (nxt - pos) & 1
+                pos = nxt
+            out["ch"][ch] = {"start": start, "counts": counts, "levels": levels}
+    return out
+
+
+def fmt_time(s):
+    """Engineering format: 41.67 ns, 32.0 µs, 16.68 ms, 1.25 s."""
+    if s is None:
+        return "—"
+    a = abs(s)
+    for div, unit in ((1, "s"), (1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")):
+        if a >= div or unit == "ns":
+            v = s / div
+            return ("%.4g" % v) + " " + unit
+    return "%g s" % s

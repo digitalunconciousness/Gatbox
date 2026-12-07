@@ -204,6 +204,7 @@ def main():
     os.makedirs(src)
     for f in os.listdir(FIX):
         shutil.copy(os.path.join(FIX, f), src)
+    n = sum(f.endswith(".sr") for f in os.listdir(FIX))                   # every fixture is a laptop capture
     with open(f"{src}/20261206_000000_EXAMPLE-t2-healthy.json") as f:      # the laptop tool wrote its own machine
         j = json.load(f)
     j["machine"] = "a-machine-this-pi-lacks"
@@ -224,7 +225,7 @@ def main():
     check("--dry-run says what it would do and copies nothing", "would import 20261206_222102 -> _unassigned" in out
           and tree() == before)
     code, out = imp()
-    check("5 imported, the junk one BAD (exit 1), the non-id name skipped", code == 1 and "5 imported" in out
+    check(f"{n} imported, the junk one BAD (exit 1), the non-id name skipped", code == 1 and f"{n} imported" in out
           and "BAD      20261207_101010_junk" in out and "my capture.sr: not a capture id" in out)
     check("widget-wars examples filed under it (a roster slug)", os.path.exists(f"{ROOT}/widget-wars/20261206_000001_EXAMPLE-t2-dead-adc.sr"))
     m = sidecar("_unassigned/20261206_000000_EXAMPLE-t2-healthy.json")
@@ -237,7 +238,7 @@ def main():
     check("no part files left behind", not [p for p in tree() if p.endswith(".part")])
     code, out = imp()
     check("again: every one skipped as already in the archive", "0 imported" in out
-          and out.count("already in the archive") == 5)
+          and out.count("already in the archive") == n)
     check("the source files are exactly as they were", {f: sha(f"{src}/{f}") for f in os.listdir(src)} == sums
           and {f: os.stat(f"{src}/{f}").st_mtime_ns for f in os.listdir(src)} == mtimes and len(sums) == len(os.listdir(src)))
     src2 = f"{T}/laptop2"

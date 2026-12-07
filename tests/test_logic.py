@@ -518,5 +518,19 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(addrs, ["40", "41", "70"])
 
 
+    def test_real_i2c_bus_scan(self):
+        # 20261206_222425: a real bus scan, 4 MHz x 100 ms, decoded the way the LOGIC tab decodes (bit lines left out).
+        # Every address from 0x08 to 0x77 once, reads for 0x30-0x37 and 0x50-0x5F, writes for the rest, all NACKed.
+        meta, _ = load("20261206_222425")
+        r = logicio.decode(os.path.join(FIX, "20261206_222425.sr"), meta["decoder"], meta["samplerate"])
+        texts = [l["text"].split(": ", 1)[1] for l in r["lines"]]
+        self.assertEqual((len(texts), r["truncated"]), (560, False))
+        self.assertEqual([t.split(": ")[1] for t in texts if t.startswith("Address")],
+                         ["%02X" % a for a in range(0x08, 0x78)])
+        self.assertEqual([t.split(": ")[1] for t in texts if t.startswith("Address read")],
+                         ["%02X" % a for a in [*range(0x30, 0x38), *range(0x50, 0x60)]])
+        self.assertEqual([texts.count(w) for w in ("Start", "NACK", "ACK", "Stop")], [112, 112, 0, 112])
+
+
 if __name__ == "__main__":
     unittest.main()

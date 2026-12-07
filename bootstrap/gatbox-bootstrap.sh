@@ -138,6 +138,7 @@ backend/gatboxweb/romsync.py                    /usr/local/lib/gatbox/gatboxweb/
 backend/gatboxweb/system.py                     /usr/local/lib/gatbox/gatboxweb/system.py             644
 backend/gatboxweb/devices.py                    /usr/local/lib/gatbox/gatboxweb/devices.py            644
 backend/gatboxweb/dump.py                       /usr/local/lib/gatbox/gatboxweb/dump.py               644
+backend/gatboxweb/logic.py                      /usr/local/lib/gatbox/gatboxweb/logic.py              644
 backend/gatboxweb/disk.py                       /usr/local/lib/gatbox/gatboxweb/disk.py               644
 backend/gatboxweb/browse.py                     /usr/local/lib/gatbox/gatboxweb/browse.py             644
 backend/gatboxweb/mame.py                       /usr/local/lib/gatbox/gatboxweb/mame.py               644

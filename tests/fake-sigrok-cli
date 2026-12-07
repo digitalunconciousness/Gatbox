@@ -7,6 +7,7 @@
                          100 ms), so a request for more samples than it holds comes back short, as a host that fell
                          behind the analyzer does
     FAKE_SIGROK_LOG      a file: each call's argv is appended to it as one JSON line (the tests check argv items)
+    FAKE_SIGROK_REAL     a real sigrok-cli: `-i FILE` with -O or -P (reading a file, not the analyzer) is passed to it
 
 `-i FILE --show` reads the file's own metadata (a zip, like the real one) and fails on anything that isn't a sigrok
 session file. The firmware messages are the Pi's own (Task 0, 2026-12-07); the busy one is libsigrok 0.5.2's
@@ -70,7 +71,9 @@ if "-i" in a:
                     line.split()[-1]]))
         print("Channels: 8")
         sys.exit(0)
-    sys.stderr.write("fake-sigrok-cli: -i without --show isn't faked; the tests use the real sigrok-cli for it\n")
+    if os.environ.get("FAKE_SIGROK_REAL"):          # reading a file (VCD, a decoder): the real one, as gatbox-web on the Pi
+        os.execv(os.environ["FAKE_SIGROK_REAL"], [os.environ["FAKE_SIGROK_REAL"]] + a)
+    sys.stderr.write("fake-sigrok-cli: -i without --show isn't faked; set FAKE_SIGROK_REAL to a real sigrok-cli\n")
     sys.exit(2)
 
 if opt("-d") == "fx2lafw" and opt("-o"):

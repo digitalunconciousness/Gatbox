@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""A stand-in for sigrok-cli in the LOGIC tests: no analyzer, no libsigrok. Driven by the environment:
+
+    FAKE_SIGROK_SCAN     ready (default) | none | nofw | busy: what `-d fx2lafw --scan` answers
+    FAKE_SIGROK_CAPTURE  ok (default) | nofw | busy | empty | hang: what a capture does
+    FAKE_SIGROK_SR       the .sr a capture writes, whatever was asked for (default: the 12-06 PWM fixture, 4 MHz x
+                         100 ms), so a request for more samples than it holds comes back short, as a host that fell
+                         behind the analyzer does
+    FAKE_SIGROK_LOG      a file: each call's argv is appended to it as one JSON line (the tests check argv items)
+
+`-i FILE --show` reads the file's own metadata (a zip, like the real one) and fails on anything that isn't a sigrok
+session file. The firmware messages are the Pi's own (Task 0, 2026-12-07); the busy one is libsigrok 0.5.2's
+fx2lafw driver text for a claimed interface.
+"""
+import json
+import os
+import shutil
+import sys
+import time
+import zipfile
+
+a = sys.argv[1:]
+HERE = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get("FAKE_SIGROK_LOG"):
+    with open(os.environ["FAKE_SIGROK_LOG"], "a") as f:
+        f.write(json.dumps(a) + "\n")
+
+NOFW = ("sr: resource: Failed to open resource 'fx2lafw-saleae-logic.fw' (use loglevel 5/spew for details).\n"
+        "sr: fx2lafw: Firmware upload failed for device 1.2 (logical), name fx2lafw-saleae-logic.fw.\n")
+FOUND = ("The following devices were found:\n"
+         "fx2lafw - Saleae Logic with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7\n")
+BUSY = "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.\n"
+
+
+def opt(o):
+    return a[a.index(o) + 1] if o in a and a.index(o) + 1 < len(a) else None
+
+
+if "--version" in a:
+    print("sigrok-cli 0.7.2\n\nLibraries and features:\n- libsigrok 0.5.2/5:1:1 (rt: 0.5.2/5:1:1).")
+    sys.exit(0)
+
+if "--scan" in a:
+    mode = os.environ.get("FAKE_SIGROK_SCAN", "ready")
+    if mode == "ready":
+        sys.stdout.write(FOUND)
+    elif mode == "nofw":                     # the Pi before sigrok-firmware-fx2lafw: listed, exit 0, stderr says why not
+        sys.stderr.write(NOFW)
+        sys.stdout.write(FOUND)
+    elif mode == "busy":
+        sys.stderr.write(BUSY)
+    sys.exit(0)
+
+if "-i" in a:
+    path = opt("-i")
+    try:
+        with zipfile.ZipFile(path) as z:
+            meta = z.read("metadata").decode()
+    except (OSError, KeyError, zipfile.BadZipFile):
+        sys.stderr.write("Error: Failed to load %s: not a sigrok session file\n" % path)
+        sys.exit(1)
+    if "--show" in a:
+        for line in meta.splitlines():
+            if line.startswith("samplerate="):
+                print("Samplerate: %d" % (float(line.split("=")[1].split()[0]) * {"Hz": 1, "kHz": 1e3, "MHz": 1e6}[
+                    line.split()[-1]]))
+        print("Channels: 8")
+        sys.exit(0)
+    sys.stderr.write("fake-sigrok-cli: -i without --show isn't faked; the tests use the real sigrok-cli for it\n")
+    sys.exit(2)
+
+if opt("-d") == "fx2lafw" and opt("-o"):
+    mode = os.environ.get("FAKE_SIGROK_CAPTURE", "ok")
+    out = opt("-o")
+    if mode == "hang":
+        time.sleep(3600)
+    if mode == "nofw":
+        sys.stderr.write(NOFW + "sr: fx2lafw: Unable to get version info: LIBUSB_ERROR_TIMEOUT.\n")
+        sys.exit(1)
+    if mode == "busy":
+        sys.stderr.write(BUSY)
+        sys.exit(1)
+    if mode == "empty":
+        sys.exit(0)
+    shutil.copyfile(os.environ.get("FAKE_SIGROK_SR") or os.path.join(HERE, "fixtures/logic/20261206_222102.sr"), out)
+    sys.exit(0)
+
+sys.stderr.write("fake-sigrok-cli: not faked: %r\n" % (a,))
+sys.exit(2)

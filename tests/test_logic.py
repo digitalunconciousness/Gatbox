@@ -8,6 +8,7 @@ The fixtures: two real captures from the 12-06 bring-up (the Pi's GPIO17, no sit
 the laptop tool's synthetic examples, with an invented machine.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ from array import array
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "backend"))
-from gatboxlib import logic  # noqa: E402
+from gatboxlib import logic, logicio  # noqa: E402
 
 FIX = os.path.join(REPO, "tests", "fixtures", "logic")
 SIGROK = shutil.which("sigrok-cli")
@@ -239,9 +240,182 @@ class Format(unittest.TestCase):
         self.assertEqual(logic.fmt_time(None), "—")
 
 
+class Presets(unittest.TestCase):
+    """data/gatbox-logic-presets.json: every name a check or decoder uses is one of the preset's channels."""
+
+    def setUp(self):
+        self.p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
+
+    def test_shape(self):
+        self.assertIn("blank", self.p)
+        for pid, pr in self.p.items():
+            with self.subTest(pid):
+                self.assertTrue(set(pr["channels"]) <= {"D%d" % i for i in range(8)})
+                self.assertIn(pr["rate"], logicio.RATES)
+                self.assertIn(pr["ms"], logicio.DURATIONS_MS)
+                for chk in pr["checks"]:
+                    used = {chk["a"], chk["b"]} | ({chk["gate"]["ch"]} if chk.get("gate") else set())
+                    self.assertTrue(used <= set(pr["channels"]), chk["name"])
+                if pr["decoder"]:
+                    logicio.check_spec(pr["decoder"])
+
+    def test_the_analyzer_truths(self):
+        # The page tells the truth about the analyzer: these words reach it through the Blank preset's hint.
+        clip = self.p["blank"]["clip"]
+        for words in ("5.25 V max", "TTL or 3.3 V", "ground first", "reads HIGH"):
+            self.assertIn(words.lower(), clip.lower())
+
+
+class LogicIO(unittest.TestCase):
+    """backend/gatboxlib/logicio.py: the archive's names and folders, sidecars, and sigrok's messages."""
+
+    def setUp(self):
+        import tempfile
+        self.root = tempfile.mkdtemp(prefix="gatbox-logic-test-")
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def put(self, folder, cid, sidecar=True, **meta):
+        d = os.path.join(self.root, folder)
+        os.makedirs(d, exist_ok=True)
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), os.path.join(d, cid + ".sr"))
+        if sidecar:
+            logicio.write_json(os.path.join(d, cid + ".json"), dict({"id": cid}, **meta))
+
+    def test_ids(self):
+        for bad in ("", "../x", "20261206_222102/../../etc", "20261206_222102.sr", "2026120_222102", None, 7,
+                    "20261206_222102_" + "x" * 41, "20261206_222102_a b"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.check_id(bad)
+        self.assertEqual(logicio.check_id("20261206_222102_pwm-17"), "20261206_222102_pwm-17")
+        self.assertEqual(logicio.slugify("  Gun ADC / X axis!! "), "gun-adc-x-axis")
+
+    def test_new_id_never_reuses_one(self):
+        t = time_at(2026, 12, 7, 9, 30, 0)
+        self.assertEqual(logicio.new_id("Gun X", self.root, t), "20261207_093000_gun-x")
+        self.put("_unassigned", "20261207_093000_gun-x")
+        self.put("widget-wars", "20261207_093000")
+        self.assertEqual(logicio.new_id("Gun X", self.root, t), "20261207_093000_gun-x-2")
+        self.assertEqual(logicio.new_id("", self.root, t), "20261207_093000_2")
+        self.put("_unassigned", "20261207_093000_" + "y" * 40)
+        long_id = logicio.new_id("y" * 60, self.root, t)
+        self.assertEqual(long_id, "20261207_093000_" + "y" * 38 + "-2")
+        logicio.check_id(long_id)
+
+    def test_folders(self):
+        self.assertEqual(logicio.folder_for(""), "_unassigned")
+        self.assertEqual(logicio.folder_for(None), "_unassigned")
+        self.assertEqual(logicio.folder_for("widget-wars"), "widget-wars")
+        for bad in ("../roms", "Widget", "a/b", "_x", "-a"):
+            with self.assertRaises(ValueError, msg=bad):
+                logicio.folder_for(bad)
+
+    def test_find_list_and_the_folder_is_the_machine(self):
+        self.put("widget-wars", "20261207_093000_a", machine="something-else", label="A")
+        self.put("_unassigned", "20261207_093100_b", sidecar=False)
+        os.makedirs(os.path.join(self.root, "Not A Slug"))
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), os.path.join(self.root, "Not A Slug", "20261207_093200.sr"))
+        folder, sr, js = logicio.find("20261207_093000_a", self.root)
+        self.assertEqual((folder, os.path.basename(js)), ("widget-wars", "20261207_093000_a.json"))
+        m = logicio.read_meta("20261207_093000_a", self.root)
+        self.assertEqual((m["machine"], m["label"]), ("widget-wars", "A"))
+        m2 = logicio.read_meta("20261207_093100_b", self.root)        # no sidecar: still opens
+        self.assertEqual((m2["machine"], m2["checks"], m2["channels"]), ("", [], {}))
+        ids = [r["id"] for r in logicio.list_captures(self.root)]
+        self.assertEqual(ids, ["20261207_093100_b", "20261207_093000_a"])     # newest first; no stray folder
+        self.assertEqual([r["id"] for r in logicio.list_captures(self.root, "widget-wars")], ["20261207_093000_a"])
+        self.assertEqual([r["id"] for r in logicio.list_captures(self.root, "")], ["20261207_093100_b"])
+        with self.assertRaises(FileNotFoundError):
+            logicio.find("20261207_093200", self.root)
+
+    def test_a_link_out_of_the_archive_is_not_followed(self):
+        outside = os.path.join(self.root, "..", os.path.basename(self.root) + "-outside.sr")
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), outside)
+        self.addCleanup(os.remove, outside)
+        os.makedirs(os.path.join(self.root, "_unassigned"))
+        os.symlink(os.path.realpath(outside), os.path.join(self.root, "_unassigned", "20261207_093000.sr"))
+        with self.assertRaises(FileNotFoundError):
+            logicio.find("20261207_093000", self.root)
+
+    def test_move_keeps_the_id_and_never_overwrites(self):
+        self.put("_unassigned", "20261207_093000", label="x", machine="")
+        self.assertEqual(logicio.move("20261207_093000", "widget-wars", self.root), "widget-wars")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_unassigned", "20261207_093000.sr")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_unassigned", "20261207_093000.json")))
+        m = logicio.read_meta("20261207_093000", self.root)
+        self.assertEqual((m["machine"], m["label"]), ("widget-wars", "x"))
+        with open(os.path.join(self.root, "widget-wars", "20261207_093000.json")) as f:
+            self.assertEqual(json.load(f)["machine"], "widget-wars")
+        # a pair already at the destination is never overwritten
+        self.put("_unassigned", "20261207_093500")
+        self.put("gizmo-galaxy", "20261207_093500")
+        with self.assertRaises(FileExistsError):
+            logicio.move("20261207_093500", "gizmo-galaxy", self.root)
+
+    def test_edit(self):
+        p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
+        m = logicio.edit({"id": "x", "label": "", "channels": {}}, {"label": "  Gun X ", "channels":
+                         {"D0": " /CS ", "D8": "no", "x": "no", "D1": 5}}, p)
+        self.assertEqual((m["label"], m["channels"]), ("Gun X", {"D0": "/CS"}))
+        m = logicio.edit(m, {"preset": "i2c"}, p)
+        self.assertEqual((m["decoder"], m["channels"]), ("i2c:scl=D1:sda=D0", {"D0": "SDA", "D1": "SCL"}))
+        for bad in ({"preset": "nope"}, {"label": 5}, {"channels": ["D0"]}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.edit(m, bad, p)
+
+    def test_sr_info_reads_the_file_itself(self):
+        self.assertEqual(logicio.sr_info(os.path.join(FIX, "20261206_222102.sr")), (4e6, 400_000))
+        self.assertEqual(logicio.sr_info(os.path.join(FIX, "20261206_000000_EXAMPLE-t2-healthy.sr")), (24e6, 6_000_000))
+        junk = os.path.join(self.root, "junk.sr")
+        with open(junk, "wb") as f:
+            f.write(b"not a zip")
+        with self.assertRaises(ValueError):
+            logicio.sr_info(junk)
+
+    def test_caps(self):
+        self.assertEqual(logicio.check_capture("4000000", 100), (4_000_000, 100, 400_000))
+        for rate, ms in ((3_000_000, 100), (4_000_000, 7), ("x", 100)):
+            with self.assertRaises(ValueError):
+                logicio.check_capture(rate, ms)
+
+    def test_decoder_specs(self):
+        for ok in ("i2c:scl=D1:sda=D0", "uart:rx=D0:baudrate=115200", "spi"):
+            logicio.check_spec(ok)
+        for bad in ("i2c; rm -rf /", "-O", "i2c:scl=D1 --x", "", "I2C", "uart:rx=-D0", None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.check_spec(bad)
+
+    def test_hints_from_the_pis_own_messages(self):
+        # sigrok-cli 0.7.2 on the Pi before sigrok-firmware-fx2lafw was installed (Task 0, 2026-12-07)
+        nofw = ("sr: resource: Failed to open resource 'fx2lafw-saleae-logic.fw' (use loglevel 5/spew for details).\n"
+                "sr: fx2lafw: Firmware upload failed for device 1.2 (logical), name fx2lafw-saleae-logic.fw.\n"
+                "sr: fx2lafw: Unable to get version info: LIBUSB_ERROR_TIMEOUT.")
+        self.assertIn("sigrok-firmware-fx2lafw", logicio.hint(nofw))
+        self.assertIn("PulseView", logicio.hint("sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY"))
+        self.assertIn("plugged in", logicio.hint("No devices found."))
+        self.assertIsNone(logicio.hint("something new"))
+
+    def test_python_warnings_are_not_sigrok_errors(self):
+        err = ("/usr/share/libsigrokdecode/decoders/arm_itm/pd.py:116: SyntaxWarning: invalid escape sequence '\\s'\n"
+               "  instpat = re.compile('\\s*([0-9a-fA-F]+)')\n"
+               "srd: something real\n")
+        self.assertEqual(logicio.clean_err(err), "srd: something real")
+
+    def test_annotations(self):
+        out = "4000-4000 i2c-1: Start\n4030-4310 i2c-1: Address write: 40\n4031-4040 i2c-1: 0\nnot a line\n"
+        r = logicio.annotations(out, 4e6)
+        self.assertEqual([l["text"] for l in r["lines"]], ["i2c-1: Start", "i2c-1: Address write: 40", "not a line"])
+        self.assertAlmostEqual(r["lines"][1]["t"], 4030 / 4e6)
+        self.assertEqual(len(logicio.annotations(out, 4e6, bits=True)["lines"]), 4)
+        self.assertTrue(logicio.annotations("1-1 x\n" * 10, 1e6, limit=5)["truncated"])
+
+
+def time_at(*ymdhms):
+    import time
+    return time.mktime(tuple(ymdhms) + (0, 0, -1))
+
+
 def load(cid, **kw):
     """A fixture as gatbox-web reads it: sigrok-cli -i <file> -O vcd, the sidecar's samplerate."""
-    import json
     with open(os.path.join(FIX, cid + ".json"), encoding="utf-8") as f:
         meta = json.load(f)
     p = subprocess.run([SIGROK, "-i", os.path.join(FIX, cid + ".sr"), "-O", "vcd"],

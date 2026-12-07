@@ -1,0 +1,396 @@
+"""LOGIC captures on disk and the sigrok-cli calls on them (docs/plans/2026-12-07-logic.md).
+
+logic.py analyses; this module names, files and reads. The capture job (tools/gatbox-logic), gatbox-web
+(gatboxweb/logic.py) and the desk tool (tools/gatbox-logic-desk) all use it, so an id, a folder and a sidecar mean the
+same thing everywhere.
+
+The archive: <root>/<slug>/<id>.sr + <id>.json, root /srv/gatbox/logic, <slug> a roster slug or _unassigned, like the
+ROM archive. An id is unique across the whole archive (a capture moving to another machine keeps it) and no file is
+ever overwritten. Every sigrok-cli argument is an argv item, never a shell string; ids, slugs and decoder specs are
+checked against the patterns below before any path or argument is built from them.
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import time
+import zipfile
+
+from . import logic
+
+ROOT = os.environ.get("GATBOX_LOGIC", "/srv/gatbox/logic")
+UNASSIGNED = "_unassigned"
+SIGROK = os.environ.get("GATBOX_SIGROK", "sigrok-cli")
+DRIVER = "fx2lafw"
+
+# What a capture may ask for. The FX2 streams to the host as it samples, so the ceiling is the Pi's USB and CPU, not
+# the analyzer: these come from Task 0's runs on the Pi (BRINGUP, LOGIC), never from the box's label.
+RATES = [1_000_000, 2_000_000, 4_000_000, 8_000_000, 12_000_000, 16_000_000, 24_000_000]
+DURATIONS_MS = [1, 5, 10, 50, 100, 250, 500, 1000, 2000]
+MAX_SAMPLES = 64_000_000
+
+ID_RE = re.compile(r"^[0-9]{8}_[0-9]{6}(_[A-Za-z0-9-]{1,40})?$")
+SPEC_RE = re.compile(r"^[a-z0-9_]+(:[a-z0-9_]+=[A-Za-z0-9_.]+)*$")      # i2c:scl=D1:sda=D0
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")                      # a roster slug (gatboxweb/roster.py)
+CHANNEL_RE = re.compile(r"^D[0-7]$")
+_LABEL_JUNK = re.compile(r"[^A-Za-z0-9-]+")
+_ANNOT = re.compile(r"^(\d+)-(\d+)\s+(.*)$")                           # --protocol-decoder-samplenum lines
+_BIT = re.compile(r"^\S+: [01]$")                                      # per-bit annotations ("i2c-1: 0"): noise
+
+
+# ------------------------------------------------------------------------------------------------ names and folders
+def slugify(label):
+    """A label as it goes into an id: letters, digits and '-', at most 40."""
+    return _LABEL_JUNK.sub("-", (label or "").strip()).strip("-").lower()[:40].strip("-")
+
+
+def check_id(cid):
+    if not isinstance(cid, str) or not ID_RE.match(cid):
+        raise ValueError("bad capture id")
+    return cid
+
+
+def folder_for(machine):
+    """The folder a machine's captures live in: its slug, or _unassigned for none."""
+    if machine in (None, "", "unassigned", UNASSIGNED):
+        return UNASSIGNED
+    if not isinstance(machine, str) or not SLUG_RE.match(machine) or len(machine) > 64:
+        raise ValueError("machine: not a roster slug: %r" % (machine,))
+    return machine
+
+
+def machine_of(folder):
+    return "" if folder == UNASSIGNED else folder
+
+
+def _folders(root):
+    for d in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if (d == UNASSIGNED or SLUG_RE.match(d)) and os.path.isdir(os.path.join(root, d)):
+            yield d
+
+
+def find(cid, root=None):
+    """(folder, .sr path, .json path) of a capture, wherever it is filed. FileNotFoundError when there is none. The
+    .sr's real path must be inside the archive: a link out of it is never followed."""
+    root = root or ROOT
+    check_id(cid)
+    real_root = os.path.realpath(root)
+    for folder in _folders(root):
+        sr = os.path.join(root, folder, cid + ".sr")
+        if os.path.isfile(sr):
+            real = os.path.realpath(sr)
+            if not real.startswith(real_root + os.sep):
+                break
+            return folder, sr, sr[:-3] + ".json"
+    raise FileNotFoundError(cid)
+
+
+def exists(cid, root=None):
+    try:
+        find(cid, root)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def new_id(label, root=None, now=None):
+    """YYYYmmdd_HHMMSS[_label], local time, and free across the whole archive: a second capture in the same second
+    (or with the same label) gets -2, -3 ... on its label."""
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(now))
+    lab = slugify(label)
+    cid = stamp + ("_" + lab if lab else "")
+    n = 2
+    while exists(cid, root):
+        tail = "-%d" % n
+        cid = stamp + "_" + ((lab[:40 - len(tail)].rstrip("-") + tail) if lab else str(n))
+        n += 1
+    return cid
+
+
+# ------------------------------------------------------------------------------------------------ sidecars
+def write_json(path, obj):
+    """Atomically: a temporary file beside it, then a rename."""
+    tmp = os.path.join(os.path.dirname(path), "." + os.path.basename(path) + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def read_meta(cid, root=None):
+    """The sidecar, with the folder it is filed in. A capture with no sidecar (or a damaged one) still opens: id,
+    machine from its folder, no channel names, no checks."""
+    folder, sr, js = find(cid, root)
+    meta = {}
+    try:
+        with open(js, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        meta = {}
+    if not isinstance(meta, dict):
+        meta = {}
+    meta = dict({"id": cid, "label": "", "notes": "", "channels": {}, "checks": [], "decoder": "", "preset": ""}, **meta)
+    meta["id"] = cid
+    meta["machine"] = machine_of(folder)            # the folder is the truth: the sidecar follows it on a move
+    meta["folder"] = folder
+    return meta
+
+
+def clean_channels(ch):
+    out = {}
+    for k, v in (ch or {}).items() if isinstance(ch, dict) else ():
+        if CHANNEL_RE.match(str(k)) and isinstance(v, str):
+            out[k] = v.strip()[:24]
+    return out
+
+
+def edit(meta, req, presets):
+    """A sidecar with an edit applied (POST /api/logic/meta): label, notes, channel names, a preset (which brings its
+    checks, decoder and channel names). Pure; the machine (a move) is the caller's."""
+    m = dict(meta)
+    for k in ("label", "notes"):
+        if k in req:
+            if not isinstance(req[k], str):
+                raise ValueError("%s: text" % k)
+            m[k] = req[k].strip()[:200]
+    if "channels" in req:
+        if not isinstance(req["channels"], dict):
+            raise ValueError("channels: {D0: name, ...}")
+        m["channels"] = clean_channels(req["channels"])
+    if "preset" in req:
+        pr = presets.get(req["preset"]) if isinstance(req["preset"], str) else None
+        if pr is None:
+            raise ValueError("no such preset: %r" % (req["preset"],))
+        m.update(preset=req["preset"], checks=pr.get("checks", []), decoder=pr.get("decoder", ""),
+                 channels=clean_channels(pr.get("channels", {})))
+    return m
+
+
+def summary_row(meta, sr_path):
+    row = {k: meta.get(k) for k in ("id", "label", "machine", "preset", "samplerate", "duration_ms", "samples",
+                                    "created", "short", "example", "source", "clock")}
+    try:
+        row["size"] = os.path.getsize(sr_path)
+    except OSError:
+        row["size"] = None
+    return row
+
+
+def list_captures(root=None, machine=None):
+    """Newest first (ids start with their time). machine None = every folder; "" = _unassigned only."""
+    root = root or ROOT
+    folders = [folder_for(machine)] if machine is not None else list(_folders(root))
+    out = []
+    for folder in folders:
+        for sr in glob.glob(os.path.join(root, folder, "*.sr")):
+            cid = os.path.basename(sr)[:-3]
+            if not ID_RE.match(cid):
+                continue
+            try:
+                out.append(summary_row(read_meta(cid, root), sr))
+            except (OSError, ValueError):
+                continue
+    return sorted(out, key=lambda r: r["id"], reverse=True)
+
+
+def move(cid, machine, root=None):
+    """File a capture under another machine (POST /api/logic/meta with machine). The pair moves, its id stays, and
+    nothing at the destination is overwritten. Returns the new folder."""
+    root = root or ROOT
+    folder, sr, js = find(cid, root)
+    dest = folder_for(machine)
+    if dest == folder:
+        return folder
+    d = os.path.join(root, dest)
+    os.makedirs(d, exist_ok=True)
+    nsr, njs = os.path.join(d, cid + ".sr"), os.path.join(d, cid + ".json")
+    if os.path.exists(nsr) or os.path.exists(njs):
+        raise FileExistsError("%s is already filed under %s" % (cid, dest))
+    meta = read_meta(cid, root)
+    meta.pop("folder", None)
+    meta["machine"] = machine_of(dest)
+    write_json(njs, meta)          # sidecar first: a .sr is never anywhere without one, and a stray old .json is ignored
+    os.rename(sr, nsr)
+    try:
+        os.remove(js)
+    except FileNotFoundError:
+        pass
+    return dest
+
+
+# ------------------------------------------------------------------------------------------------ presets
+def load_presets(path=None):
+    """data/gatbox-logic-presets.json: {id: {name, for, channels, rate, ms, clip, checks, decoder}}."""
+    if path is None:
+        from . import profiles
+        path = os.path.join(profiles.data_dir(), "gatbox-logic-presets.json")
+    with open(path, encoding="utf-8") as f:
+        p = json.load(f)
+    if not isinstance(p, dict):
+        raise ValueError("presets: expected an object")
+    return p
+
+
+# ------------------------------------------------------------------------------------------------ .sr files
+def sr_info(path):
+    """(samplerate, samples) read from a sigrok session file itself: a zip holding 'metadata' and the logic data
+    ('logic-1-1', 'logic-1-2' ...), one unit per sample. ValueError when it isn't one."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            if "metadata" not in names or "version" not in names:
+                raise ValueError("not a sigrok session file")
+            meta = z.read("metadata").decode("utf-8", "replace")
+            unit, rate, cap = 1, None, "logic-1"
+            for line in meta.splitlines():
+                k, _, v = line.partition("=")
+                if k == "unitsize":
+                    unit = max(int(v), 1)
+                elif k == "samplerate":
+                    rate = logic._parse_rate(v)
+                elif k == "capturefile":
+                    cap = v.strip()
+            size = sum(i.file_size for i in z.infolist()
+                       if i.filename == cap or i.filename.startswith(cap + "-"))
+    except (zipfile.BadZipFile, OSError) as e:
+        raise ValueError("not a sigrok session file: %s" % e)
+    return rate, size // unit
+
+
+# ------------------------------------------------------------------------------------------------ sigrok-cli
+def run(args, timeout):
+    """sigrok-cli with these argv items. (returncode, stdout, stderr without Python's warnings)."""
+    p = subprocess.run([SIGROK] + list(args), capture_output=True, text=True, timeout=timeout)
+    return p.returncode, p.stdout, clean_err(p.stderr)
+
+
+def clean_err(err):
+    """sigrok's stderr without the SyntaxWarnings a newer Python prints while loading the bundled decoders (each one a
+    warning line and the source line under it)."""
+    out, skip = [], False
+    for line in (err or "").splitlines():
+        if skip:
+            skip = False
+            continue
+        if "SyntaxWarning" in line or "DeprecationWarning" in line:
+            skip = True
+            continue
+        if line.strip():
+            out.append(line.rstrip())
+    return "\n".join(out)
+
+
+def hint(err):
+    """What to do about a sigrok-cli failure, in the bench's words. None when there is nothing better to say."""
+    e = (err or "").lower()
+    if "fx2lafw" in e and ("failed to open resource" in e or "firmware upload failed" in e):
+        return ("the analyzer's firmware isn't installed on this Pi (sigrok-firmware-fx2lafw): re-run the bootstrap, "
+                "then unplug the analyzer and plug it back in")
+    if "claim" in e or "busy" in e:
+        return "something else has the analyzer: close PulseView (or another sigrok program) and try again"
+    if "access" in e or "permission" in e:
+        return "no access to the analyzer's USB device: unplug it and plug it back in (udev gives plugdev access)"
+    if "no devices found" in e or "not found" in e:
+        return "no analyzer found: is it plugged in? Unplug it, plug it back in, then SCAN"
+    if "timeout" in e or "version info" in e:
+        return "the analyzer stopped answering: unplug it, plug it back in, then SCAN"
+    return None
+
+
+def scan(timeout=30):
+    """Look for the analyzer. fx2lafw loads its firmware into the analyzer's RAM on first contact (every plug-in: it
+    is not kept), so the first scan after plugging in takes a couple of seconds. sigrok lists the device even when the
+    firmware upload failed (the Pi, Task 0), so a scan is 'ready' only when stderr says nothing went wrong."""
+    try:
+        rc, out, err = run(["-d", DRIVER, "--scan"], timeout)
+    except subprocess.TimeoutExpired:
+        return {"state": "error", "text": "the scan took over %d s" % timeout, "hint": hint("timeout"), "at": time.time()}
+    except OSError as e:
+        return {"state": "error", "text": "sigrok-cli couldn't run: %s" % e, "hint": None, "at": time.time()}
+    found = [l.strip() for l in out.splitlines() if " - " in l and "channel" in l]
+    h = hint(err)
+    if found and not h:
+        return {"state": "ready", "text": found[0], "hint": None, "at": time.time()}
+    text = (err.splitlines() or out.strip().splitlines() or ["no analyzer found"])[-1]
+    return {"state": "error" if found else "none", "text": text, "hint": h or hint("no devices found"),
+            "at": time.time()}
+
+
+def capture_args(rate, samples, out):
+    return ["-d", DRIVER, "--config", "samplerate=%d" % int(rate), "--samples", str(int(samples)), "-o", out]
+
+
+def check_capture(rate, ms):
+    """(rate, ms, samples) of a capture request, refused outside the measured caps."""
+    try:
+        rate, ms = int(rate), int(ms)
+    except (TypeError, ValueError):
+        raise ValueError("rate and ms: whole numbers")
+    if rate not in RATES:
+        raise ValueError("rate: one of %s" % ", ".join("%g MHz" % (r / 1e6) for r in RATES))
+    if ms not in DURATIONS_MS:
+        raise ValueError("duration: one of %s ms" % ", ".join(map(str, DURATIONS_MS)))
+    samples = rate * ms // 1000
+    if samples > MAX_SAMPLES:
+        raise ValueError("%d samples is over the %d cap: shorten it or lower the rate" % (samples, MAX_SAMPLES))
+    return rate, ms, samples
+
+
+def vcd(sr_path):
+    """A running `sigrok-cli -i <file> -O vcd`: read .stdout line by line (logic.parse_vcd), then finish()."""
+    return subprocess.Popen([SIGROK, "-i", sr_path, "-O", "vcd"], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+
+
+def load(sr_path, samplerate=None, max_edges=None, timeout=120):
+    """A capture file as a logic.Capture (through sigrok's VCD output, which lists only changes)."""
+    p = vcd(sr_path)
+    try:
+        cap = logic.parse_vcd(p.stdout, samplerate=samplerate, max_edges=max_edges)
+    except ValueError:
+        cap = None
+    finally:
+        if p.poll() is None and cap is not None and cap.truncated:
+            p.kill()                                  # the rest of the VCD isn't wanted
+        p.stdout.close()
+        err = p.stderr.read()
+        p.stderr.close()
+        p.wait(timeout)
+    if cap is None or (p.returncode != 0 and not cap.truncated):
+        raise RuntimeError("sigrok-cli couldn't read %s: %s" % (os.path.basename(sr_path),
+                                                                 clean_err(err) or "exit %s" % p.returncode))
+    return cap
+
+
+def check_spec(spec):
+    if not isinstance(spec, str) or len(spec) > 200 or not SPEC_RE.match(spec):
+        raise ValueError("decoder spec looks like i2c:scl=D1:sda=D0")
+    return spec
+
+
+def annotations(out, rate, bits=False, limit=5000):
+    """sigrok-cli -P ... --protocol-decoder-samplenum output as lines {a, b, t, text}, sorted by where they start.
+    Per-bit lines are left out unless bits is True."""
+    lines, truncated = [], False
+    for l in out.splitlines():
+        m = _ANNOT.match(l)
+        if m:
+            if not bits and _BIT.match(m.group(3)):
+                continue
+            a = int(m.group(1))
+            lines.append({"a": a, "b": int(m.group(2)), "t": a / rate if rate else None, "text": m.group(3)})
+        elif l.strip():
+            lines.append({"a": None, "b": None, "t": None, "text": l})
+        if len(lines) >= limit:
+            truncated = True
+            break
+    lines.sort(key=lambda x: (x["a"] is None, x["a"] or 0, -(x["b"] or 0)))
+    return {"lines": lines, "truncated": truncated}
+
+
+def decode(sr_path, spec, rate, bits=False, timeout=60):
+    rc, out, err = run(["-i", sr_path, "-P", check_spec(spec), "--protocol-decoder-samplenum"], timeout)
+    if rc != 0:
+        raise RuntimeError(err.strip() or "the decoder failed (exit %d)" % rc)
+    return annotations(out, rate, bits)

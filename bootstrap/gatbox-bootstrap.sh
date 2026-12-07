@@ -26,6 +26,7 @@
 #      sleuthkit + python3-pil (the drive browser: reading the files inside a stored image, never mounting it), and catdoc (its
 #      text search reads old Word, Excel and PowerPoint files with it). Step 6 adds its
 #      user gatbox-browse and its socket-activated service (gatbox-browse.socket), which sees the image store read-only.
+#      sigrok-firmware-fx2lafw: the firmware sigrok loads into the logic analyzer's own RAM each time it opens it (LOGIC).
 #      apt is skipped entirely when they're all present.
 #   2  removes ModemManager (hijacks ttyUSB0) and brltty (grabs USB-serial adapters)
 #   3  groups (dialout, plugdev, gpio, i2c, spi, video) for your user; I2C + SPI on; hostname catbox/raspberrypi -> gatbox
@@ -38,6 +39,8 @@
 #      the disk job: the gatbox-disk user, the gatbox-disk-queue group, /var/spool/gatbox-disk, gatbox-disk.path, and the
 #      image store's mount unit (srv-gatbox-disks.mount, written only when /etc/gatbox/disks.conf holds a UUID),
 #      the manuals job: the gatbox-fetch user, /var/spool/gatbox-manuals, gatbox-manuals.path (the LIBRARY's FIND A MANUAL)
+#      the LOGIC job: the gatbox-logic user (group plugdev: the analyzer), /srv/gatbox/logic (the captures),
+#      /var/spool/gatbox-logic, gatbox-logic.path
 #      the chip-list job: the gatbox-mame group, /var/spool/gatbox-mame, gatbox-mame-roms.path (ROM lists for games added later)
 #   7  desktop (for the sudo user): the 7" kiosk autostart (gatbox-kiosk on|off), Pi OS autotouch off and its
 #      port-pinned touch line removed, so the panel works on either HDMI port with real touch events
@@ -69,6 +72,8 @@ backend/gatbox-manuals.service                  /etc/systemd/system/gatbox-manua
 backend/gatbox-manuals.path                     /etc/systemd/system/gatbox-manuals.path               644
 backend/gatbox-mame-roms.service                /etc/systemd/system/gatbox-mame-roms.service          644
 backend/gatbox-mame-roms.path                   /etc/systemd/system/gatbox-mame-roms.path             644
+backend/gatbox-logic.service                    /etc/systemd/system/gatbox-logic.service              644
+backend/gatbox-logic.path                       /etc/systemd/system/gatbox-logic.path                 644
 bootstrap/files/sysusers-gatbox.conf            /etc/sysusers.d/gatbox.conf                           644
 bootstrap/files/tmpfiles-gatbox.conf            /etc/tmpfiles.d/gatbox.conf                           644
 backend/gatbox-rtc-sync                         /usr/local/sbin/gatbox-rtc-sync                       755
@@ -97,6 +102,7 @@ backend/gatbox-browse                           /usr/local/bin/gatbox-browse    
 tools/gatbox-mame-roms                          /usr/local/bin/gatbox-mame-roms                       755
 tools/gatbox-library                            /usr/local/bin/gatbox-library                         755
 tools/gatbox-manuals                            /usr/local/bin/gatbox-manuals                         755
+tools/gatbox-logic                              /usr/local/bin/gatbox-logic                           755
 backend/gatboxlib/__init__.py                   /usr/local/lib/gatbox/gatboxlib/__init__.py           644
 backend/gatboxlib/modes.py                      /usr/local/lib/gatbox/gatboxlib/modes.py              644
 backend/gatboxlib/profiles.py                   /usr/local/lib/gatbox/gatboxlib/profiles.py           644
@@ -116,6 +122,8 @@ backend/gatboxlib/rawpreview.py                 /usr/local/lib/gatbox/gatboxlib/
 backend/gatboxlib/browsehash.py                 /usr/local/lib/gatbox/gatboxlib/browsehash.py         644
 backend/gatboxlib/chd.py                        /usr/local/lib/gatbox/gatboxlib/chd.py                644
 backend/gatboxlib/railread.py                   /usr/local/lib/gatbox/gatboxlib/railread.py           644
+backend/gatboxlib/logic.py                      /usr/local/lib/gatbox/gatboxlib/logic.py              644
+backend/gatboxlib/logicio.py                    /usr/local/lib/gatbox/gatboxlib/logicio.py            644
 backend/gatboxweb/__init__.py                   /usr/local/lib/gatbox/gatboxweb/__init__.py           644
 backend/gatboxweb/config.py                     /usr/local/lib/gatbox/gatboxweb/config.py             644
 backend/gatboxweb/server.py                     /usr/local/lib/gatbox/gatboxweb/server.py             644
@@ -153,6 +161,7 @@ web/dash/chart.js                               /usr/local/share/gatbox-web/dash
 data/profiles.json                              /usr/local/share/gatbox/profiles.json                 644
 data/gatbox-machine-specs.json                  /usr/local/share/gatbox/gatbox-machine-specs.json     644
 data/eproms.json                                /usr/local/share/gatbox/eproms.json                   644
+data/gatbox-logic-presets.json                  /usr/local/share/gatbox/gatbox-logic-presets.json     644
 data/gatbox-barcade-roster.json                 /usr/local/share/gatbox/gatbox-barcade-roster.json    644  optional
 data/gatbox-mame-sets.json                      /usr/local/share/gatbox/gatbox-mame-sets.json         644  optional
 data/gatbox-manuals.json                        /usr/local/share/gatbox/gatbox-manuals.json           644  optional
@@ -184,6 +193,7 @@ PKGS=(sigrok-cli python3-matplotlib python3-qrcode rsync git curl util-linux-ext
       mame-tools                                                    # chdman: the disk job's MAME CHD check (info and extracthd only; Task 3)
       dosfstools exfatprogs e2fsprogs                               # the disk job's FORMAT: mkfs and fsck for FAT, exFAT and ext4, run on a scratch file in the store, never on a drive
       catdoc                                                        # the drive browser's text search (F3): catdoc, xls2csv, catppt read old Word, Excel and PowerPoint files (poppler-utils reads PDFs)
+      sigrok-firmware-fx2lafw                                       # LOGIC: the FX2 analyzer's firmware, loaded into its RAM by sigrok at each open (sigrok-cli is above, for the logger)
       sleuthkit python3-pil                                         # the drive browser (docs/plans/2026-11-15-drive-browser.md): fls, fsstat, mmls, icat read a stored image, nothing is mounted; Pillow makes thumbnails
       mame)                                                        # mame -romident only, no gameplay
 # minipro: pinned upstream release. Bump deliberately: check its T48 support and changelog, and refresh
@@ -406,7 +416,7 @@ if [ "${1:-}" = "--check" ]; then
     while read -r _ name sum; do font_ok "$name" "$sum" || DIFFS+=("fetch      font $name"); done < <(grep -v '^$' <<<"$FONTS")
     for l in usb_max_current_enable=1; do grep -qxF "$l" /boot/firmware/config.txt || DIFFS+=("config.txt += $l"); done
     grep -qE '^[^#]*rtc_bbat_vchg' /boot/firmware/config.txt && [ -z "$RTC_CHARGE" ] && DIFFS+=("config.txt: comment out rtc_bbat_vchg (RTC CHARGING IS ON)")
-    for u in gatbox-raillog.service gatbox-web.service gatbox-scand.service gatbox-dump.path gatbox-rtc-sync.timer \
+    for u in gatbox-raillog.service gatbox-web.service gatbox-scand.service gatbox-dump.path gatbox-logic.path gatbox-rtc-sync.timer \
              gatbox-sync.timer gatbox-disk.path gatbox-manuals.path gatbox-mame-roms.path gatbox-browse.socket gatbox-disk-send.timer; do
         systemctl -q is-enabled "$u" 2>/dev/null || DIFFS+=("enable     $u"); done
     systemctl -q is-enabled smartmontools.service 2>/dev/null \
@@ -418,6 +428,10 @@ if [ "${1:-}" = "--check" ]; then
     getent passwd gatbox-browse >/dev/null || DIFFS+=("create     user gatbox-browse (sysusers.d)")
     getent passwd gatbox-disk-send >/dev/null || DIFFS+=("create     user gatbox-disk-send (sysusers.d: disk images to the archive, home network only)")
     getent passwd gatbox-fetch >/dev/null || DIFFS+=("create     user gatbox-fetch (sysusers.d: the manuals job, in group gatbox-manuals)")
+    getent passwd gatbox-logic >/dev/null || DIFFS+=("create     user gatbox-logic (sysusers.d: the LOGIC job, in group plugdev)")
+    [ -d /srv/gatbox/logic ] && [ -d /var/spool/gatbox-logic ] || DIFFS+=("create     /srv/gatbox/logic + /var/spool/gatbox-logic (tmpfiles.d)")
+    getent group gatbox-logic >/dev/null && ! getent group gatbox-logic | cut -d: -f4 | tr ',' '\n' | grep -qx "$CU" \
+        && DIFFS+=("group      $CU += gatbox-logic (the LOGIC captures: gatbox-logic import)")
     getent group gatbox-disk-queue >/dev/null || DIFFS+=("create     group gatbox-disk-queue (sysusers.d)")
     [ -d /var/spool/gatbox-disk ] || DIFFS+=("create     /var/spool/gatbox-disk (tmpfiles.d)")
     [ -d /var/spool/gatbox-manuals ] || DIFFS+=("create     /var/spool/gatbox-manuals (tmpfiles.d)")
@@ -672,10 +686,10 @@ svc() {   # <unit> <installed path glob>...: enable it; restart only if its file
 }
 # the dump job's user, the archive and the spool (before gatbox-web, which joins the gatbox-dump group)
 if changed /etc/sysusers.d/gatbox.conf || ! getent passwd gatbox-dump >/dev/null || ! getent group gatbox-manuals >/dev/null \
-   || ! getent passwd gatbox-sync >/dev/null || ! getent group gatbox-wifi >/dev/null \
+   || ! getent passwd gatbox-sync >/dev/null || ! getent group gatbox-wifi >/dev/null || ! getent passwd gatbox-logic >/dev/null \
    || ! getent passwd gatbox-disk >/dev/null || ! getent group gatbox-disk-queue >/dev/null || ! getent passwd gatbox-browse >/dev/null \
    || ! getent passwd gatbox-fetch >/dev/null || ! getent group gatbox-mame >/dev/null || ! getent passwd gatbox-disk-send >/dev/null; then
-    systemd-sysusers /etc/sysusers.d/gatbox.conf && SYSUSERS_RAN=1 && log "users gatbox-dump (T48 dumps, group plugdev), gatbox-sync (hub push), gatbox-disk (disk jobs, its own devices' group) and gatbox-browse (the drive browser) and gatbox-fetch (the manuals job) and gatbox-disk-send (disk images to the archive), groups gatbox-manuals, gatbox-disk-queue and gatbox-mame (the chip-list spool)"
+    systemd-sysusers /etc/sysusers.d/gatbox.conf && SYSUSERS_RAN=1 && log "users gatbox-dump (T48 dumps, group plugdev), gatbox-sync (hub push), gatbox-disk (disk jobs, its own devices' group) and gatbox-browse (the drive browser) and gatbox-fetch (the manuals job) and gatbox-disk-send (disk images to the archive) and gatbox-logic (the LOGIC job, group plugdev), groups gatbox-manuals, gatbox-disk-queue and gatbox-mame (the chip-list spool)"
 fi
 # udev works out GROUP= when it LOADS a rule. Step 5 loaded 98-gatbox-disk.rules before this step could make the gatbox-disk
 # group, so on a first install udev ignored GROUP="gatbox-disk" ("Unknown group": udevadm verify on the Pi said so) and left the
@@ -691,8 +705,8 @@ if [ -f "$DISK_RULE" ] && { [ "${SYSUSERS_RAN:-0}" = 1 ] || [ -n "$(unfixed_disk
     still=$(unfixed_disk_nodes | xargs)
     [ -z "$still" ] || warn "still outside group gatbox-disk after that: $still (unplug it and plug it back in, or reboot)"
 fi
-if changed /etc/tmpfiles.d/gatbox.conf || [ ! -d /var/spool/gatbox-disk ] || [ ! -d /var/spool/gatbox-manuals ] || [ ! -d /var/spool/gatbox-mame ] || [ ! -d /srv/gatbox/disks ] || [ ! -d /srv/gatbox/roms ] || [ ! -d /var/spool/gatbox-dump ] || [ ! -d /srv/gatbox/manuals ] || [ ! -d /srv/gatbox/library ] || [ ! -d /etc/gatbox ] || [ ! -d /etc/gatbox/hubs.d ] || [ ! -e /etc/gatbox/hub.conf ] || [ ! -e /etc/gatbox/archive.conf ] || [ ! -d /var/spool/gatbox-wifi ]; then
-    systemd-tmpfiles --create /etc/tmpfiles.d/gatbox.conf && log "/srv/gatbox/roms + /srv/gatbox/manuals + /srv/gatbox/library + /var/spool/gatbox-dump + /var/spool/gatbox-disk + /var/spool/gatbox-manuals + /srv/gatbox/disks (bare) + /etc/gatbox (+ hubs.d, disks.conf)"
+if changed /etc/tmpfiles.d/gatbox.conf || [ ! -d /var/spool/gatbox-disk ] || [ ! -d /var/spool/gatbox-manuals ] || [ ! -d /var/spool/gatbox-mame ] || [ ! -d /srv/gatbox/disks ] || [ ! -d /srv/gatbox/roms ] || [ ! -d /var/spool/gatbox-dump ] || [ ! -d /srv/gatbox/manuals ] || [ ! -d /srv/gatbox/library ] || [ ! -d /etc/gatbox ] || [ ! -d /etc/gatbox/hubs.d ] || [ ! -e /etc/gatbox/hub.conf ] || [ ! -e /etc/gatbox/archive.conf ] || [ ! -d /var/spool/gatbox-wifi ] || [ ! -d /srv/gatbox/logic ] || [ ! -d /var/spool/gatbox-logic ]; then
+    systemd-tmpfiles --create /etc/tmpfiles.d/gatbox.conf && log "/srv/gatbox/roms + /srv/gatbox/manuals + /srv/gatbox/library + /srv/gatbox/logic + /var/spool/gatbox-logic + /var/spool/gatbox-dump + /var/spool/gatbox-disk + /var/spool/gatbox-manuals + /srv/gatbox/disks (bare) + /etc/gatbox (+ hubs.d, disks.conf)"
 fi
 if ! id -nG "$U" | grep -qw gatbox-dump; then
     usermod -aG gatbox-dump "$U" && log "$U += gatbox-dump (gatbox-dump from the terminal archives too; log out/in)"
@@ -702,6 +716,9 @@ if ! id -nG "$U" | grep -qw gatbox-disk-queue; then
 fi
 if ! id -nG "$U" | grep -qw gatbox-manuals; then
     usermod -aG gatbox-manuals "$U" && log "$U += gatbox-manuals (gatbox-manuals fetch, PDFs copied in; log out/in)"
+fi
+if ! id -nG "$U" | grep -qw gatbox-logic; then
+    usermod -aG gatbox-logic "$U" && log "$U += gatbox-logic (gatbox-logic import files the laptop's captures; log out/in)"
 fi
 svc gatbox-raillog.service /usr/local/bin/gatbox-raillog /etc/systemd/system/gatbox-raillog.service
 svc gatbox-web.service /usr/local/bin/gatbox-web /etc/systemd/system/gatbox-web.service \
@@ -715,6 +732,9 @@ svc gatbox-manuals.path /usr/local/bin/gatbox-manuals '/etc/systemd/system/gatbo
 # ROM lists for games added to the library after the seed (phase D4): gatbox-web writes a request, this path unit starts the job
 # (a DynamicUser with the spool's group, no network, no devices). After gatbox-web.
 svc gatbox-mame-roms.path /usr/local/bin/gatbox-mame-roms '/etc/systemd/system/gatbox-mame-roms.*' '/usr/local/lib/gatbox/gatboxlib/*'
+# LOGIC (the logic analyzer): gatbox-web writes a request, this path unit starts the job as gatbox-logic (plugdev, the capture
+# archive and the spool). After gatbox-web, which joins the gatbox-logic group for the spool.
+svc gatbox-logic.path /usr/local/bin/gatbox-logic '/etc/systemd/system/gatbox-logic.*' '/usr/local/lib/gatbox/gatboxlib/*'
 # The drive browser (FILES on the 7"): the socket is enabled and listening, and systemd starts the service when gatbox-web asks.
 # Restarting the socket on a change stops the service too (it Requires= it), so the next ask runs the new code.
 svc gatbox-browse.socket /usr/local/bin/gatbox-browse '/etc/systemd/system/gatbox-browse.*' '/usr/local/lib/gatbox/gatboxlib/*'

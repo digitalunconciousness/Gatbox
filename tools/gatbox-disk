@@ -1463,13 +1463,14 @@ def _sparse_copy(src, dst, size, w):
 def dig_holes(paths, w):
     """HOLES: the all-zero blocks of images already in the store made holes (the images stored before 2026-11-17, and an imported
     file that came in whole). The bytes, the SHA-1 and the SHA-256 don't change; only the room each image takes. PATHS: images in
-    the store, or none for all of them. Reads only the parts of each image that hold data. -> one row per image."""
+    the store, or none for all of them. Reads only the parts of each image that hold data. Each pass, finished or stopped, leaves a
+    line in <store>/writes.jsonl (op: holes) beside the writes: it rewrites files on the store. -> one row per image."""
     require_store()
     lock = take_lock()
+    rows, error = [], None
     try:
         todo = [image_in_store(p)[0] for p in paths] if paths else sorted(os.path.join(os.path.realpath(DISKS), i["image"])
                                                                           for i in images())
-        rows = []
         for n, img in enumerate(todo, 1):
             name = os.path.relpath(img, os.path.realpath(DISKS))
             w.step("holes", f"{n} of {len(todo)}: {name}", progress=(n - 1) / max(len(todo), 1))
@@ -1486,8 +1487,28 @@ def dig_holes(paths, w):
         w.info.update(op="holes", images=rows, freed=freed)
         w.step("done", f"{len(rows)} image(s), {gb(freed)} freed", progress=1.0)
         return rows
+    except Stop as s:
+        error = s.what
+        raise
+    except BaseException as e:                       # a crash or a ^C mid-pass is still logged, as stopped
+        error = f"gatbox-disk failed: {e!r}"
+        raise
     finally:
+        try:
+            log_holes(rows, error)
+        except OSError as e:                         # the pass stands; the log's failure goes beside it
+            w.info["log_error"] = repr(e)
         os.close(lock)
+
+
+def log_holes(rows, error):
+    """One line per HOLES pass in <store>/writes.jsonl (op: holes): the images it looked at, the room freed, and why it stopped."""
+    if not store_mounted():
+        return
+    line = {"op": "holes", "date": now_iso(), "epoch": round(time.time(), 3), "state": "stopped" if error else "done",
+            "images": rows, "freed": sum(r.get("freed", 0) for r in rows), "error": error, "tool": "gatbox-disk"}
+    with open(os.path.join(os.path.realpath(DISKS), "writes.jsonl"), "a") as f:
+        f.write(json.dumps(line) + "\n")
 
 
 def file_under(image, machine, realm, w):
@@ -1779,6 +1800,9 @@ def main():
             rows = dig_holes(args.image, w)
         except Stop as s:
             return report_stop(s, args.json, w.info)
+        finally:
+            if w.info.get("log_error"):
+                print(f"gatbox-disk: the write log (writes.jsonl on the store) wasn't written: {w.info['log_error']}", file=sys.stderr)
         print(json.dumps(w.info) if args.json else f"\nHOLES: {len(rows)} image(s), {gb(w.info['freed'])} freed")
         return 0
     if args.cmd == "file":

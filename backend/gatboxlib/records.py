@@ -1,0 +1,265 @@
+"""RECORDS: a printable record for every procedure (docs/plans/2026-12-08-write-log-and-records.md).
+
+A record is what the DISK tab's job record (the bench procedure's Appendix B) already is: a title and sections of rows, each row
+{label, value, at, ok}, filled in from what the deck wrote down. A row the deck doesn't know has value None: a blank to write in
+by hand, printed as a line. Times go out as epochs (`at`), for the browser to show in its own zone; a rail session's start and end
+stay the CSV's own text, as everywhere else sessions are shown. Pure: the callers read the files and pass what they read
+(gatboxweb/disk.py for an image's record, gatboxweb/writelog.py for the rest).
+"""
+
+
+def row(label, value=None, at=None, ok=None):
+    return {"label": label, "value": value, "at": at, "ok": ok}
+
+
+def took(start, end):
+    """How long an image's READ took, as the DISK tab's job record has always said it."""
+    if not (isinstance(start, (int, float)) and isinstance(end, (int, float))) or end < start:
+        return None
+    s = int(round(end - start))
+    return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
+
+
+def duration(s):
+    """A length of time in words, hours and all (a rail session runs all night)."""
+    if not isinstance(s, (int, float)) or isinstance(s, bool) or s < 0:
+        return None
+    s = int(round(s))
+    if s >= 3600:
+        return f"{s // 3600} h {s % 3600 // 60:02d} min"
+    return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
+
+
+def nbytes(n):
+    return f"{n:,} bytes" if isinstance(n, int) and not isinstance(n, bool) else None
+
+
+def drive_text(i):
+    """A drive as the deck saw it: vendor and model, serial, size, sector size (from udev and sysfs), or the file it was imported from."""
+    i = i or {}
+    if i.get("imported"):
+        return f"imported from a file: {i['imported']}"
+    name = f"{i.get('vendor') or ''} {i.get('model') or ''}".strip()
+    if not name:
+        return None
+    return " · ".join(x for x in (name, f"serial {i['serial']}" if i.get("serial") else None,
+                                  f"{i['bytes']:,} bytes" if isinstance(i.get("bytes"), int) else None,
+                                  f"{i['logical']}-byte sectors" if i.get("logical") else None) if x)
+
+
+def contents_text(c):
+    """What a drive held before a write, from its signatures (gatbox-disk's contents())."""
+    if not isinstance(c, dict):
+        return None
+    if c.get("blank"):
+        return "blank"
+    if c.get("table"):
+        n = len(c.get("partitions") or [])
+        return f"a {c['table']} partition table with {n} partition{'' if n == 1 else 's'}"
+    if c.get("fs"):
+        return f"a {c['fs']} filesystem on the whole drive"
+    return "no signatures, but not empty"
+
+
+def armed(a, what):
+    """How a write was let go: a hold on the Pi's own screen (Raspberry Pi Connect's screen sharing counts as that screen), or the
+    WHAT (the part name, the drive's model) typed at the terminal. A line from before the terminal recorded its go-ahead has none."""
+    if not isinstance(a, dict):
+        return row("Armed")
+    if a.get("by") == "screen":
+        return row("Armed", "a hold on the Pi's own screen", a.get("at"))
+    if a.get("by") == "terminal":
+        return row("Armed", f"{what} typed at the terminal" if a.get("typed") else f"at the terminal: {what} not typed, so not armed",
+                   ok=None if a.get("typed") else False)
+    return row("Armed", str(a.get("by")))
+
+
+def machine_text(slug, names=None):
+    """A machine's roster name and slug; None (a blank) when the job wasn't for one."""
+    if not slug or slug == "unassigned":
+        return None
+    name = (names or {}).get(slug)
+    return f"{name} ({slug})" if name and name != slug else slug
+
+
+def stopped_text(error, written, what):
+    """A stopped job in words: why, and whether WHAT (the chip, the drive) was touched. WRITTEN None: an older line that didn't say."""
+    s = "stopped" + (f": {error}" if error else "")
+    if written is True:
+        return s + f"; {what} was written, so it may be partly changed"
+    if written is False:
+        return s + f"; nothing was written to {what}"
+    return s
+
+
+def _num(x, fmt="g"):
+    return format(x, fmt) if isinstance(x, (int, float)) and not isinstance(x, bool) else "?"
+
+
+def _iso(s):
+    return s.replace("T", " ") if isinstance(s, str) else None
+
+
+BENCH = ("What was found", "What was done", "Tech")      # the owner's job-sheet blanks (2026-12-08)
+
+
+# --- a rail session --------------------------------------------------------------------------------------------------------------
+def session(J, name, names=None):
+    """A rail session's record from gatbox-rail-report's JSON (J, with gatbox-web's verdict) for the CSV NAME. The report's own
+    numbers, the marks, and three blanks for the bench."""
+    if J.get("error"):
+        return {"kind": "session", "id": name, "title": f"RAIL SESSION · {name}",
+                "sections": [{"title": "THE SESSION", "rows": [row("File", name), row("Report", f"couldn't be made: {J['error']}", ok=False)]},
+                             {"title": "ON THE BENCH", "rows": [row(b) for b in BENCH]}]}
+    s, clock, prof = J.get("session") or {}, J.get("clock") or {}, J.get("profile") or {}
+    mach = machine_text(J.get("machine"), names)
+    rows = [row("Machine", mach), row("File", name),
+            row("Started", _iso(s.get("start"))), row("Ended", _iso(s.get("end"))),
+            row("Length", duration(s.get("duration_s"))),
+            row("Samples", f"{s['samples']:,}" + (f" at {s['rate']:.1f} a second" if isinstance(s.get("rate"), (int, float)) else "")
+                if isinstance(s.get("samples"), int) else None),
+            row("Clock", (clock.get("note") or "").removeprefix("clock=") or clock.get("source"),
+                ok=False if clock.get("source") == "unverified" else None),
+            row("Meter modes", ", ".join(f"{m.get('label')} ({m.get('samples', 0):,})" for m in J.get("modes") or []) or None),
+            row("Profile", prof.get("label"))]
+    if J.get("phase"):
+        rows.append(row("Phase", J["phase"]))
+    w = J.get("window")
+    v = J.get("verdict") or {}
+    pw = J.get("powered") if isinstance(J.get("powered"), dict) else None
+    rail = [row("Window", f"{_num(w.get('lo'))} to {_num(w.get('hi'))} {w.get('unit') or ''}".strip()
+                + (f", from {w['source']}" if w.get("source") else "") if w else "none: a bench or free session"),
+            row("Over-voltage limit", f"above {_num(J['alarm_hi'])} V" if isinstance(J.get("alarm_hi"), (int, float)) else None),
+            row("Verdict", f"{v.get('title')}: {v.get('detail')}" if v else None,
+                ok=True if v.get("state") == "held" else False if v else None),
+            row("While powered", f"mean {_num(pw.get('mean'), '.3f')} · min {_num(pw.get('min'), '.3f')} · max {_num(pw.get('max'), '.3f')}"
+                + (f" · {_num(pw['in_window_pct'])}% in the window" if pw.get("in_window_pct") is not None else "") if pw else None)]
+    pcs = J.get("power_cycles") or []
+    rail.append(row("Power cycles", str(len(pcs))))
+    for p in pcs[:20]:
+        rail.append(row("Power off", f"{_iso(p.get('off_at') or p.get('down_at'))} for {duration(p.get('duration_s')) or '?'}"
+                        + (f", back {_iso(p['back_at'])}" if p.get("back_at") else ", not back by the end")))
+    ov, exc = J.get("over_voltage") or [], J.get("excursions") or []
+    if not ov and not exc and w:
+        rail.append(row("Over-voltage and excursions", "none", ok=True))
+    for o in ov[:20]:
+        rail.append(row("Over-voltage", f"{_iso(o.get('start'))}: {o.get('samples')} reading{'' if o.get('samples') == 1 else 's'} over "
+                        f"{duration(o.get('duration_s')) or '?'}, peak {_num(o.get('peak'))} V"
+                        + (" (suspect: an autorange glitch, set aside)" if o.get("suspect") else ""),
+                        ok=None if o.get("suspect") else False))
+    for e in exc[:20]:
+        rail.append(row("Excursion", f"{_iso(e.get('start'))}: outside the window for {duration(e.get('duration_s')) or '?'}, "
+                        f"worst {_num(e.get('worst'))} V", ok=False))
+    for g in (J.get("gaps") or [])[:20]:
+        rail.append(row("Gap in the log", f"{duration(g.get('duration_s')) or '?'} without a reading, to {_iso(g.get('end'))}"))
+    for wn in (J.get("warnings") or [])[:20]:
+        rail.append(row("Meter flag", f"{wn.get('flag')}: {wn.get('samples')} reading(s) from {_iso(wn.get('first'))}"
+                        + (f", {wn['effect']}" if wn.get("effect") else "")))
+    marks = [row("Mark" + (f" ({m['source']})" if m.get("source") else "") + (", before the start" if m.get("before_start") else ""),
+                 m.get("label") or "(no words)", m.get("epoch")) for m in (J.get("marks") or [])[:50]]
+    return {"kind": "session", "id": name, "title": f"RAIL SESSION · {mach or name}",
+            "sections": [{"title": "THE SESSION", "rows": rows}, {"title": "THE RAIL", "rows": rail},
+                         {"title": "MARKS", "rows": marks or [row("Marks", "none")]},
+                         {"title": "ON THE BENCH", "rows": [row(b) for b in BENCH]}]}
+
+
+# --- a ROM dump (a read: it has a record, and no line in WRITES) -----------------------------------------------------------------
+def dump(side, key, names=None):
+    """A dump's record from its sidecar (<roms>/<machine>/<label>_<sha1:8>.json) and its key (dump:<folder>/<name>.bin)."""
+    folder, file = key[len("dump:"):].split("/", 1)
+    ri, prog = side.get("romident") or {}, side.get("programmer") or {}
+    if ri.get("match"):
+        mame = row("MAME", "; ".join(f"{m.get('set')}/{m.get('rom')}" + (f" ({m['description']})" if m.get("description") else "")
+                                     for m in ri.get("matches") or []), ok=True)
+    elif ri.get("match") is False:
+        mame = row("MAME", "NO MATCH: MAME doesn't know this ROM (a revision, a modified dump, or a bad read)", ok=False)
+    else:
+        mame = row("MAME", "not identified" + (f": {ri['error']}" if ri.get("error") else ""))
+    reads, same = side.get("reads_compared"), side.get("identical")
+    chip = [row("Machine", machine_text(side.get("machine") or folder, names)), row("Label (as typed)", side.get("label")),
+            row("Part", side.get("part")), row("Size", nbytes(side.get("size"))),
+            row("Where it sits on the board"), row("The label on the chip")]
+    read = [row("Read", (f"{reads} reads, " + ("identical" if same else "they differ")) if isinstance(reads, int) else None,
+                side.get("epoch"), ok=bool(same) if same is not None else None),
+            row("Pin check", side.get("pin_check"), ok=True if side.get("pin_check") == "ok" else None),
+            row("ID check", side.get("id_check"), ok=True if side.get("id_check") == "ok" else None),
+            row("Blank", f"reads blank: {side['blank']}" if side.get("blank") else "no", ok=False if side.get("blank") else None),
+            row("SHA-1", side.get("sha1")), row("CRC32", side.get("crc32")), mame,
+            row("Clock", side.get("clock"), ok=False if side.get("clock") == "unverified" else None),
+            row("Programmer", " · ".join(x for x in (f"minipro {prog['minipro']}" if prog.get("minipro") else None, prog.get("found")) if x) or None),
+            row("Archive file", f"{folder}/{file}")]
+    if side.get("order") is not None:
+        read.append(row("For order", f"#{side['order']}"))
+    return {"kind": "dump", "id": key, "title": f"ROM DUMP · {side.get('label') or file}",
+            "sections": [{"title": "THE CHIP", "rows": chip}, {"title": "THE READ", "rows": read}]}
+
+
+# --- a burn (T48) ----------------------------------------------------------------------------------------------------------------
+def burn(line, key, image=None, names=None):
+    """A burn's record from its line in <roms>/burns.jsonl. IMAGE: the image's archive-relative path, when it is still there."""
+    ok = line.get("state") == "verified"
+    prog = line.get("programmer") or {}
+    blank = line.get("blank_ok")
+    rows = [row("Result", "verified: minipro's verify OK, 2 read-backs identical to the image" if ok
+                else stopped_text(line.get("error"), line.get("written"), "the chip"), line.get("epoch"), ok),
+            row("Machine", machine_text(line.get("machine"), names)),
+            row("Image", image or (f"{line['image']} (no longer in the archive)" if line.get("image") else None)),
+            row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("size"))),
+            row("Part", line.get("part")), row("VPP", line.get("vpp")),
+            row("Blank check", "blank" if blank else "not blank" if blank is False else None,
+                ok=True if blank else False if blank is False else None),
+            armed(line.get("armed"), "the part name"),
+            row("Programmer", " · ".join(x for x in (f"minipro {prog['minipro']}" if prog.get("minipro") else None, prog.get("found")) if x) or None)]
+    if line.get("order") is not None:
+        rows.append(row("For order", f"#{line['order']}"))
+    return {"kind": "burn", "id": key, "title": f"EPROM BURN · {line.get('part') or '?'}",
+            "sections": [{"title": "THE BURN", "rows": rows},
+                         {"title": "ON THE BOARD", "rows": [row("The socket it went into"), row("Did the board run with it")]}]}
+
+
+# --- a disk job from the store's writes.jsonl: WRITE, RESTORE, FORMAT, HOLES -------------------------------------------------------
+def disk(line, kind, key, names=None):
+    """A disk job's record from its line in <store>/writes.jsonl. KIND: write, restore, format or holes (writelog.kind_of)."""
+    ok = line.get("state") in ("verified", "done")
+    if kind == "holes":
+        imgs = line.get("images") or []
+        freed = line.get("freed")
+        rows = [row("Result", (f"done: {len(imgs)} image{'' if len(imgs) == 1 else 's'}, {freed:,} bytes freed on the store"
+                               if isinstance(freed, int) else "done") if ok else stopped_text(line.get("error"), None, "the images"),
+                    line.get("epoch"), ok),
+                row("What it does", "the all-zero blocks of each image made holes: the bytes and the hashes don't change, only the room the image takes")]
+        for i in imgs[:200]:
+            rows.append(row(i.get("image") or "?", i["error"] if "error" in i else
+                            f"takes {i.get('after', 0):,} of its {i.get('bytes', 0):,} bytes ({i.get('freed', 0):,} freed)"
+                            + ("" if i.get("ok", True) else "; this filesystem can't make holes"),
+                            ok=False if "error" in i else None))
+        return {"kind": kind, "id": key, "title": f"HOLES · {len(imgs)} image{'' if len(imgs) == 1 else 's'}",
+                "sections": [{"title": "THE PASS", "rows": rows}]}
+    target = drive_text(line.get("target"))
+    before = contents_text(line.get("contents"))
+    if kind == "format":
+        table = {"dos": "MBR", "gpt": "GPT"}.get(line.get("table"), line.get("table"))
+        made = " ".join(x for x in (f"{table}, one" if table else None, line.get("fs"),
+                                    f"partition labelled '{line['label']}'" if line.get("label") else "partition" if table else None) if x)
+        rows = [row("Result", "verified: read back twice, and the drive shows the partition and filesystem written" if ok
+                    else stopped_text(line.get("error"), line.get("written"), "the drive"), line.get("epoch"), ok),
+                row("Drive", target), row("Device", line.get("device")), row("Made", made or None),
+                row("On the drive before", (before + (", overwrite acknowledged" if line.get("ack") else "")) if before else None),
+                row("An image of it in the store", "yes" if line.get("has_image") else "no" if line.get("has_image") is False else None),
+                armed(line.get("armed"), "the drive's model")]
+        return {"kind": kind, "id": key, "title": f"DISK FORMAT · {(line.get('target') or {}).get('model') or line.get('device') or '?'}",
+                "sections": [{"title": "THE FORMAT", "rows": rows}]}
+    image = line.get("image")
+    rows = [row("Result", "verified: read back twice, both equal the image" if ok
+                else stopped_text(line.get("error"), line.get("written"), "the drive"), line.get("epoch"), ok),
+            row("Machine", machine_text(line.get("machine"), names)),
+            row("Image", image), row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("bytes"))),
+            row("Drive", target), row("Device", line.get("device")),
+            row("On the drive before", (before + (", overwrite acknowledged" if line.get("ack") else "")) if before else None)]
+    if kind == "restore":
+        rows.append(row("The drive the image came from", f"matched by its {line['restore_proof']}" if line.get("restore_proof") else None))
+    if isinstance(line.get("untouched_bytes"), int) and ok:
+        rows.append(row("Beyond the image, left as it was", nbytes(line["untouched_bytes"])))
+    rows.append(armed(line.get("armed"), "the drive's model"))
+    return {"kind": kind, "id": key, "image": image, "title": f"DISK {kind.upper()} · {image.rsplit('/', 1)[-1] if image else '?'}",
+            "sections": [{"title": "THE " + kind.upper(), "rows": rows}]}

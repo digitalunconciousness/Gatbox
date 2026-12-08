@@ -124,6 +124,8 @@ backend/gatboxlib/chd.py                        /usr/local/lib/gatbox/gatboxlib/
 backend/gatboxlib/railread.py                   /usr/local/lib/gatbox/gatboxlib/railread.py           644
 backend/gatboxlib/logic.py                      /usr/local/lib/gatbox/gatboxlib/logic.py              644
 backend/gatboxlib/logicio.py                    /usr/local/lib/gatbox/gatboxlib/logicio.py            644
+backend/gatboxlib/records.py                    /usr/local/lib/gatbox/gatboxlib/records.py            644
+backend/gatboxlib/writelog.py                   /usr/local/lib/gatbox/gatboxlib/writelog.py           644
 backend/gatboxweb/__init__.py                   /usr/local/lib/gatbox/gatboxweb/__init__.py           644
 backend/gatboxweb/config.py                     /usr/local/lib/gatbox/gatboxweb/config.py             644
 backend/gatboxweb/server.py                     /usr/local/lib/gatbox/gatboxweb/server.py             644
@@ -155,6 +157,7 @@ backend/gatboxweb/wifi.py                       /usr/local/lib/gatbox/gatboxweb/
 backend/gatboxweb/orders.py                     /usr/local/lib/gatbox/gatboxweb/orders.py             644
 backend/gatboxweb/hubs.py                       /usr/local/lib/gatbox/gatboxweb/hubs.py               644
 backend/gatboxweb/hubgames.py                   /usr/local/lib/gatbox/gatboxweb/hubgames.py           644
+backend/gatboxweb/writelog.py                   /usr/local/lib/gatbox/gatboxweb/writelog.py           644
 web/dash/index.html                             /usr/local/share/gatbox-web/dash/index.html           644
 web/dash/dash.css                               /usr/local/share/gatbox-web/dash/dash.css             644
 web/dash/dash.js                                /usr/local/share/gatbox-web/dash/dash.js              644

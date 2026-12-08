@@ -365,6 +365,13 @@ def main():
           and hj.get("freed", 1) < MiB)
     code, out = disk("holes", "-i", "../archive-queue.jsonl")
     check("HOLES refuses what isn't an image in the store", code != 0 and "isn't an image in the store" in out)
+    hl = [json.loads(l) for l in open(f"{STORE}/writes.jsonl")]
+    check("each HOLES pass leaves a line in writes.jsonl beside the writes: the images it looked at and the room freed",
+          [l.get("op") for l in hl] == ["holes"] * 3 and [l["state"] for l in hl] == ["done", "done", "stopped"]
+          and hl[0]["images"][0]["image"] == os.path.relpath(iimg, STORE) and hl[0]["freed"] >= 20 * MiB
+          and hl[0]["tool"] == "gatbox-disk" and isinstance(hl[0]["epoch"], float))
+    check("... and a stopped pass says why", "isn't an image in the store" in (hl[2].get("error") or "") and hl[2]["images"] == [])
+    os.remove(f"{STORE}/writes.jsonl")               # the WRITE checks below count their own lines
     for p_ in (rimg, iimg):
         for ext_ in (".img", ".json", ".map"):
             if os.path.exists(p_[:-4] + ext_):

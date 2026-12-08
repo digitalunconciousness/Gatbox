@@ -344,7 +344,7 @@ class Burn(Dump):
                 "state": "verified" if i.get("verified") else "stopped", "image": self.image, "sha1": i.get("sha1"),
                 "size": i.get("size"), "part": self.part, "vpp": i.get("vpp"), "machine": self.machine,
                 "blank_ok": i.get("blank_ok"), "armed": i.get("armed"), "error": i.get("error"),
-                "programmer": programmer(), "tool": "gatbox-dump --burn"}
+                "written": bool(i.get("written")), "programmer": programmer(), "tool": "gatbox-dump --burn"}
         if i.get("order") is not None:                       # the order it was made for (the dashboard's FOR ORDER)
             line["order"] = i["order"]
         os.makedirs(ROMS, exist_ok=True)
@@ -515,7 +515,9 @@ def burn_cli(args, ap):
         print(f"\n  image  {b.image}\n         {i['size']:,} bytes · SHA-1 {i['sha1']}" + (f" · MAME {ident}" if ident else ""))
         print(f"  chip   {b.part} · {i['part_size']:,} bytes · VPP {i['vpp']} · blank")
         print(f"\nType the part name ({b.part}) to write this chip; anything else cancels: ", end="", flush=True)
-        return sys.stdin.readline().strip() == b.part
+        ok = sys.stdin.readline().strip() == b.part
+        b.info["armed"] = {"by": "terminal", "typed": ok}   # the go-ahead, as gatbox-disk records its own
+        return ok
 
     b = Burn(args.burn, args.part, machine, confirm=confirm)
     b.info["non_jedec_ok"] = args.yes

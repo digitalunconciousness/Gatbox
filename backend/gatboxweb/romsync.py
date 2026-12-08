@@ -19,6 +19,8 @@ import os
 import re
 import threading
 
+from gatboxlib.writelog import burn_key as _burn_key   # the hubs and WRITES name a burn alike
+
 from . import config
 from .meter import Bad
 
@@ -97,10 +99,6 @@ def dumps():
                     "blank": bool(j.get("blank")), "epoch": j.get("epoch"), "clock": j.get("clock") or "unknown",
                     "order": j.get("order"), "hold": hold})
     return sorted(out, key=lambda d: (d["epoch"] or 0, d["key"]))
-
-
-def _burn_key(epoch, sha1):
-    return f"burn:{float(epoch):.3f}:{sha1}"
 
 
 def burns():

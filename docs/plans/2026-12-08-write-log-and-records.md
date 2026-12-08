@@ -87,6 +87,9 @@ has no printer, so no button). It stays exactly as it is (rule 14).
 
 ## Questions for the owner
 
+**Answered 2026-12-08: "OK on the note, go with your recommendations."** WRITES goes under SYSTEM; reads stay out of the
+log; the session record's blanks are what was found, what was done and tech; WRITES and every record are readable from a phone.
+
 1. **WRITES under SYSTEM?** (Recommended: a tenth tab won't fit beside the nine at 56 px, and SYSTEM already holds the deck's
    own facts.) The alternative is DEVICES.
 2. **Reads in the log too?** (Recommended: no. WRITES is the hardware-write log; dumps, READs and IMPORTs get their records on

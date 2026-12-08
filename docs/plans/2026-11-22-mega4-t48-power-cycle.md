@@ -1,5 +1,12 @@
 # MEGA4: POWER CYCLE for the T48 (design note, 2026-11-22)
 
+## Status: PAUSED (2026-11-22); nothing below is built
+
+Bench step 2 ran with the MEGA4 powered from the Pi: `uhubctl -l 1-1 -p 3 -a cycle -d 2` switched the T48 off, and
+switching it back on tripped over-current on every root port. The MEGA4, the store and the HAT dropped, and the MEGA4
+would not power up again until the T48 was unplugged. UUGear's manual limits a bus-powered MEGA4 to 1.2 A in total,
+and it has had its own 5 V supply since 2026-12-07. A retry needs that supply, the store unplugged, and the owner present.
+
 ## The owner's decisions (2026-11-22)
 
 - The UUGear MEGA4's per-port power switching (PPPS) is used, **for the T48 only.** This replaces "uhubctl / any USB

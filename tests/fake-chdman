@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for MAME's chdman, for the disk tests: `info -i X.chd` and `extracthd -i X.chd -o OUT [-f]`.
+"""A stand-in for MAME's chdman, for the disk tests: `info -i X.chd`, `verify -i X.chd` and `extracthd -i X.chd -o OUT [-f]`.
 
 A "CHD" here is a small JSON file: {"raw": "<path of the disk's data>", "cyls": .., "heads": .., "secs": ..}. `info` prints what
 chdman 0.289 prints (the format read off the owner's laptop, 2026-11-16): the combined SHA1 covers the data and the metadata line,
@@ -32,6 +32,17 @@ def main():
               f"Compression:  none\nCHD size:     {os.path.getsize(src):,} bytes\nRatio:        0.0%\n"
               f"SHA1:         {hashlib.sha1(data + meta.encode()).hexdigest()}\nData SHA1:    {hashlib.sha1(data).hexdigest()}\n"
               f"Metadata:     Tag='GDDD'  Index=0  Length={len(meta) + 1} bytes\n              {meta}.")
+        return 0
+    if cmd == "verify":
+        # chdman verify reads the data back and checks it against the SHA-1 in the CHD's header. Here the header's is "data_sha1"
+        # in the JSON when the test gives one (a CHD whose data changed after it was made), else the data's own.
+        data = open(c["raw"], "rb").read()
+        have = hashlib.sha1(data).hexdigest()
+        if c.get("data_sha1") and c["data_sha1"] != have:
+            print(f"Verifying, 100.0% complete...\rError: raw SHA1 in header = {c['data_sha1']}\n"
+                  f"              actual SHA1 = {have}")
+            return 1
+        print("Verifying, 100.0% complete...\rRaw SHA1 verification successful!\nOverall SHA1 verification successful!")
         return 0
     if cmd == "extracthd":
         out = a[a.index("-o") + 1]

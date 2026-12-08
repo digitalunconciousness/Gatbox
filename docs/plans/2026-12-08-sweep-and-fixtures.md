@@ -62,7 +62,10 @@ So a bad sector on the store is found at the worst moment: when the image is wan
 - **Each image:** "checked 2 days ago: matches", or "MISMATCH, 2026-12-08: its bytes no longer hash to the SHA-256 read on
   2026-11-15. Don't write it. The archive's copy (checked 2026-12-06) matches." On the image list and as a row in its job record
   (RECORDS).
-- **SWEEP NOW** (Q4): not in this note's recommendation. The sweep runs on its own; a check of one image on demand can come later.
+- **SWEEP NOW on SYSTEM** (the owner, Q4: "a sweep now button in the settings could be good"), on the Pi's own screen: a tile with
+  the last sweep and the button, which checks every image and CHD, due or not. gatbox-web leaves `now.json` in the sweep's own spool
+  (`/var/spool/gatbox-disk-sweep`), and `gatbox-disk-sweep.path` starts the sweep, which removes it as it begins. Pressed while a
+  sweep runs, the next one starts when it ends. A phone sees the tile without the button.
 
 ## The test-fixture library (REFERENCES)
 
@@ -76,7 +79,8 @@ So a bad sector on the store is found at the worst moment: when the image is wan
 - **CHECK AGAINST THE REFERENCES**, on a drive in the DISK list: one button. The disk job reads the drive once, read-only (O_DIRECT,
   as TARGET CHECK and the read-backs read), and hashes as it goes at each reference's size: a reference image by its SHA-256, a
   MAME CHD by its data SHA-1 over its logical size. Then one of:
-  - **MATCHES** the reference, exactly over its bytes, and whether the rest of the drive past it is zeros;
+  - **MATCHES** the reference, exactly over its bytes. A drive bigger than the reference is read only as far as the reference
+    goes, and the answer says how much of the drive wasn't read;
   - **DIFFERS**: a second pass against the reference of the drive's size says how many places differ and where, the way MAME CHECK
     says it (`chd.differences`), with WRITE THE REFERENCE beside it. That opens the usual WRITE with the reference picked: TARGET
     CHECK, the hold and two read-backs (rule 6 as it is);
@@ -93,8 +97,12 @@ So a bad sector on the store is found at the worst moment: when the image is wan
 Shown as a diff in the PR, and nothing installed before the owner's OK:
 
 - **sysusers:** a `gatbox-disk-sweep` user, in `gatbox-disk-queue`.
-- **units:** `gatbox-disk-sweep.service` and `.timer`, shaped like `gatbox-disk-send`'s: the store and the spool read-only, its own
-  state directory, no network (`IPAddressDeny=any`, `AF_UNIX` only), no devices, `Nice=19`, idle I/O, a memory cap.
+- **units:** `gatbox-disk-sweep.service`, `.timer` and `.path`, shaped like `gatbox-disk-send`'s: the store and the disk spool
+  read-only, its own state directory, no network (`IPAddressDeny=any`, `AF_UNIX` only), no devices, `Nice=19`, idle I/O, a memory
+  cap. The path unit is SWEEP NOW's.
+- **tmpfiles:** `/var/spool/gatbox-disk-sweep`, 2770 `gatbox-disk-sweep:gatbox-disk-queue`, where gatbox-web leaves `now.json`.
+- **gatbox-web.service:** `ReadWritePaths=-/var/spool/gatbox-disk-sweep` for that file, and `ReadOnlyPaths=-/var/lib/gatbox-disk-sweep`
+  for the results.
 - **gatbox-disk.service is unchanged:** the drive check and the marks are new ops in the job that already reads drives and edits
   sidecars.
 - **The archive's container:** `gatbox-archive-sweep.service` and `.timer` through `archive/install.sh`, run as `gatbox-archive`.
@@ -108,6 +116,13 @@ ls -lsh /srv/gatbox/disks/*/*.img
 time sha256sum /srv/gatbox/disks/<machine>/<the largest image>.img
 chdman verify -i /srv/gatbox/disks/_chd/<a CHD>.chd; echo "exit $?"
 ```
+
+**Run 2026-12-08** (the first and the listing; the timings follow): the store is on bus 2 behind the MEGA4's hub at 5000M,
+mounted from `/dev/sdb1` (ext4). Nine images, about 324 GB as files and about 169 GB on the drive: RUSH2049's 149 GB image takes
+1.8 GB (the rest are holes), and two 75 GB images (`simpsons/TEST2` and `unassigned/wd800jd-test`) both end in `_5706740a`, the
+same first eight digits of SHA-1, so they are likely the same bytes stored twice. Most images are `gatbox-disk:gatbox-disk-queue`
+0660; the CarnEvil image is the owner's (0644) and the WD800JD test image root's (0664 in the group), so the sweep's user, in the
+group, can read every one.
 
 The first two say the store is on the MEGA4 at 5000M; the listing gives each image's size and the room it takes (holes); the
 `sha256sum` time is the sweep's real rate on the MEGA4, and its output should equal the image's sidecar `sha256`; `chdman verify`
@@ -142,6 +157,10 @@ install waits for the owner's OK on the system-config diff above. The archive's 
 runs.
 
 ## Questions for the owner
+
+**Answered 2026-12-08: "Recommendations are fine. Although a sweep now button in the settings could be good."** Weekly; the deck
+sends a damaged archive copy again when its own matched; the FOR machine's references (all of them with none picked); a reference
+needs no MAME CHECK; and SWEEP NOW on SYSTEM (above).
 
 1. **How often should each image be re-hashed?** (Recommended: every week. The sweep runs every few hours and checks only what is
    due, so a store that's often unplugged still gets checked.)

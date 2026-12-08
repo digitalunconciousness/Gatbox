@@ -216,7 +216,9 @@ def run(tmp):
     tun, prv = make_servers(arc3)
     for s in (tun, prv):
         threading.Thread(target=s.serve_forever, daemon=True).start()
-    open(conf, "w").write(f"ARCHIVE_LAN_URL=http://127.0.0.1:{prv.server_address[1]}\nARCHIVE_TOKEN={dev}\n")
+    # The same deck, pointed at this archive: only the address changes (the token line stays as it is).
+    kept = [ln for ln in open(conf).read().splitlines() if not ln.startswith("ARCHIVE_LAN_URL=")]
+    open(conf, "w").write("\n".join([f"ARCHIVE_LAN_URL=http://127.0.0.1:{prv.server_address[1]}", *kept]) + "\n")
     for sha in (a_sha, b_sha):                                 # a bad sector under each of two copies
         with open(f"{tmp}/adisks/stored/{sha[:2]}/{sha}.img", "r+b") as f:
             f.write(b"\xff\x00\xff")

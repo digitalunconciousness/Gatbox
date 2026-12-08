@@ -437,7 +437,8 @@ The deck sends every disk image it reads here, but only over the private listene
    `sudo -u gatbox-disk-send gatbox-disk-send --status` says the same, and `journalctl -u gatbox-disk-send` names every image sent.
 
 Nothing here deletes an image. A stored one is `<folder>/stored/<first two hex>/<sha256>.img`, with the deck's sidecar beside it
-as `.json`.
+as `.json`. The integrity sweep (below) moves a copy that no longer hashes to its name into `<folder>/damaged/`, kept, and the deck
+sends it again by itself when its own copy matched at the deck's last check.
 
 ## 7. The apps (cabcrawl and the tracker)
 
@@ -503,7 +504,12 @@ Replace `widget-wars` with your key. `0 records` means the archive has nothing u
 - **Updating.** In the container: `cd Gatbox && git pull && bash archive/install.sh`.
 - **Logs.** `journalctl -u gatbox-archive`: the method, the path (no query) and the status of each request. It never logs a
   token, and never the `models=` list an app asks for.
-- **Status.** `gatbox-archive status` shows the library's size and counts.
+- **Status.** `gatbox-archive status` shows the library's size and counts, and the integrity sweep's last run.
+- **The integrity sweep.** `gatbox-archive-sweep.timer` (install.sh enables it) runs every 4 hours, at idle priority with no
+  network, and re-hashes each stored disk image and each file in the file store against the SHA-256 that names it, once a week
+  each. `sudo gatbox-archive sweep --all` checks everything now; `journalctl -u gatbox-archive-sweep` lists each one. A damaged
+  disk image goes to `<ARCHIVE_DISKS>/damaged/` (kept) and the deck sends it again. A damaged manual or ROM image in the file store
+  is only reported (`status` names how many): restore it from the container's backup.
 
 | Seen | Likely cause |
 |---|---|
@@ -512,6 +518,7 @@ Replace `widget-wars` with your key. `0 records` means the archive has nothing u
 | Upload says a PDF is too large | The pages take 90 MB a PDF (Cloudflare's request limit is 100 MB); the deck's own uploads go in 8 MiB parts and are not limited by it |
 | `gatbox-archive: command not found` | The shell's PATH lacks `/usr/local/bin`: use `/usr/local/bin/gatbox-archive` |
 | Pages show a plain font | The fonts couldn't be fetched at install time; run `bash archive/install.sh` again with internet |
+| `status` says a sweep found a problem, `unstable` in the journal | Two reads of the same file differed: the disk under the archive is failing. Check it in Proxmox before anything else |
 | `install.sh` says `/srv/archive` is not a mount point | The data volume from step 1 isn't mounted; check `pct config <VMID>` |
 | Every call through Access gets a `302`, the service token shows no "Last seen" | The secret was cut short in the copy, the policy's action isn't Service Auth, or the policy isn't ticked on the application (step 4) |
 | `/` answers `401` to someone who isn't signed in | Access doesn't cover that path; the pages would trust a forged header. Fix the application's destination now (step 4) |

@@ -38,6 +38,7 @@ from gatboxlib import library as L
 from gatboxlib.filestore import FileError, FileStore
 
 from . import api
+from . import sweep as SWEEP
 from .diskstore import DiskError, DiskStore
 from .tokens import TokenStore
 
@@ -372,7 +373,10 @@ def disks_begin(h, m, q):
 
 @route("GET", r"/api/v1/disks")
 def disks_list(h, m, q):
-    h.json(200, {"images": h.deck_at_home().list()})
+    """The stored images, each with the archive sweep's last check, and the ones it moved aside (additions: the deck sends those
+    again when its own copy matched)."""
+    store = h.deck_at_home()
+    h.json(200, {"images": store.list(SWEEP.checks(h.archive.cfg.data)), "damaged": SWEEP.damaged(store.root)})
 
 
 @route("GET", rf"/api/v1/disks/({SHA})")

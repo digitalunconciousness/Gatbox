@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(REPO, "archive"))
 sys.path.insert(0, os.path.join(REPO, "tests"))
 
 from gatboxarchive import diskstore as DS  # noqa: E402
+from gatboxarchive import sweep as SWEEP  # noqa: E402
 from gatboxarchive.server import Archive, Config, make_servers  # noqa: E402
 
 import importlib.util  # noqa: E402
@@ -119,7 +120,8 @@ def run(tmp):
     check("the private listener: no token 401, a reader 403", P.call("GET", "/api/v1/disks")[0] == 401 and P.call("GET", "/api/v1/disks", token=rd)[0] == 403)
     check("... and the deck's token is still refused for the library there (only the disk calls take it)",
           P.call("GET", "/api/v1/library/digest", token=dev)[0] == 401)
-    check("the deck's token on the private listener: an empty list", P.call("GET", "/api/v1/disks", token=dev)[:2] == (200, {"images": []}))
+    check("the deck's token on the private listener: an empty list, and none moved aside",
+          P.call("GET", "/api/v1/disks", token=dev)[:2] == (200, {"images": [], "damaged": []}))
 
     print("an image, part by part:")
     c, b, _ = P.call("POST", "/api/v1/disks", {"sha256": sha, "size": len(img), "side": side}, token=dev)
@@ -239,6 +241,104 @@ def run(tmp):
     check("asking for its state starts the check again, and it ends stored", settle(P, asha, dev)["state"] == "stored")
     c, b, _ = P.call("PUT", f"/api/v1/disks/{asha}/parts/0", raw=again, token=dev, ctype="application/octet-stream")
     check("a part for a stored image changes nothing", c == 200 and b["state"] == "stored" and open(f"{disks}/stored/{asha[:2]}/{asha}.img", "rb").read() == again)
+    for s in (tun, prv):
+        s.shutdown()
+
+    sweep(tmp, base, disks, img, sha, side)
+
+
+def sweep(tmp, base, disks, img, sha, side):
+    """The archive's integrity sweep (docs/plans/2026-12-08-sweep-and-fixtures.md, archive/gatboxarchive/sweep.py)."""
+    print("the integrity sweep (2026-12-08):")
+    data = base["ARCHIVE_DATA"]
+    arc, (tun, prv) = serve(dict(base, ARCHIVE_DISKS=disks))
+    dev = arc.tokens.add("deck-sweep", "device")
+    P = Client(prv.server_address[1])
+    manual = b"%PDF-1.4 an invented manual for Widget Wars\n" * 100
+    msha = arc.files.put_file(manual)
+    said = []
+    r = SWEEP.run(data, disks, arc.files.root, say=said.append)
+    st = SWEEP.load(data)
+    stored = sorted(SWEEP.stored_images(disks))
+    check("the first run checks every stored image and every file in the file store, and all match",
+          r["result"] == "done" and r["checked"] == len(stored) + 1 and len(stored) == 3
+          and all(st["images"][k]["state"] == "match" for k in stored) and st["files"][msha]["state"] == "match")
+    check("... and says so, one line each and a last line", len(said) == 5 and said[-1] == "4 checked, all good")
+    c, b, _ = P.call("GET", "/api/v1/disks", token=dev)
+    check("the list gives each image its last check (an addition: at and state), and nothing moved aside",
+          c == 200 and all(i["checked"]["state"] == "match" and i["checked"]["at"] for i in b["images"]) and b["damaged"] == [])
+    check("status has one line: the last sweep, all match", "all match" in SWEEP.summary(data, disks)
+          and "4 checked" in SWEEP.summary(data, disks))
+    r = SWEEP.run(data, disks, arc.files.root, say=lambda m: None)
+    check("run again at once: nothing is due (each is checked once a week)", r["checked"] == 0 and r["why"] == "nothing was due")
+
+    print("a damaged copy:")
+    path = f"{disks}/stored/{sha[:2]}/{sha}.img"
+    with open(path, "r+b") as f:                          # one byte flipped, the size unchanged: a bad sector, say
+        f.seek(PART + 5)
+        byte = f.read(1)
+        f.seek(PART + 5)
+        f.write(bytes([byte[0] ^ 0xFF]))
+    fpath = arc.files.path(msha)
+    with open(fpath, "r+b") as f:
+        f.write(b"%")                                     # the manual's first byte rewritten to the same: still matches
+    r = SWEEP.run(data, disks, arc.files.root, every=True, say=lambda m: None)
+    st = SWEEP.load(data)
+    row = st["images"][sha]
+    check("--all checks everything again; the damaged image is a MISMATCH (two reads alike) and the rest match",
+          r["checked"] == 4 and row["state"] == "mismatch" and row["moved"] is True and len(row["got"]) == 64
+          and row["got"] != sha and r["why"] == "4 checked, 1 with a problem")
+    check("it is moved aside, kept, with its sidecar saying what was found; nothing is deleted",
+          not os.path.exists(path) and os.path.getsize(f"{disks}/damaged/{sha}.img") == len(img)
+          and json.load(open(f"{disks}/damaged/{sha}.json"))["damaged"]["got"] == row["got"]
+          and json.load(open(f"{disks}/damaged/{sha}.json"))["label"] == "WW-HDD"
+          and not os.path.exists(f"{disks}/stored/{sha[:2]}/{sha}.json"))
+    c, b, _ = P.call("GET", "/api/v1/disks", token=dev)
+    check("it leaves the list, and the list's damaged names it (machine, label, size) for the deck to send again",
+          sha not in [i["sha256"] for i in b["images"]] and [(d["sha256"], d["machine"], d["label"], d["size"]) for d in b["damaged"]]
+          == [(sha, "widget-wars", "WW-HDD", len(img))])
+    check("status says it: a problem, and one image waiting to be sent again",
+          "1 with a problem" in SWEEP.summary(data, disks) and "1 disk image moved aside" in SWEEP.summary(data, disks))
+    c, b, _ = P.call("GET", f"/api/v1/disks/{sha}", token=dev)
+    check("asked about by its SHA-256, the archive doesn't have it", c == 404 or b.get("state") != "stored")
+
+    print("the deck sends it again:")
+    _, c, b = send(P, dev, img, side)
+    P.call("POST", f"/api/v1/disks/{sha}/finish", token=dev)
+    check("the archive asks for every part (nothing of the damaged copy is reused)", c == 200 and b["missing"] == [0, 1, 2])
+    check("it is stored again, the bytes good", settle(P, sha, dev)["state"] == "stored" and open(path, "rb").read() == img)
+    c, b, _ = P.call("GET", "/api/v1/disks", token=dev)
+    check("... and damaged no longer names it (the damaged copy is still kept)", b["damaged"] == []
+          and os.path.exists(f"{disks}/damaged/{sha}.img"))
+    r = SWEEP.run(data, disks, arc.files.root, say=lambda m: None)
+    st = SWEEP.load(data)
+    check("the next sweep checks the new copy at once (its old row was the damaged one) and it matches",
+          r["checked"] == 1 and st["images"][sha]["state"] == "match" and "moved" not in st["images"][sha])
+
+    print("a damaged file in the file store:")
+    with open(fpath, "r+b") as f:
+        f.write(b"X")
+    r = SWEEP.run(data, disks, arc.files.root, every=True, say=lambda m: None)
+    st = SWEEP.load(data)
+    check("a MISMATCH, reported and left where it is (a manual is named by its hash in the library; nothing sends it again)",
+          st["files"][msha]["state"] == "mismatch" and "moved" not in st["files"][msha] and os.path.exists(fpath))
+    with open(fpath, "r+b") as f:
+        f.write(b"%")
+
+    print("the rest:")
+    check("a file that went away while the sweep ran: gone", SWEEP.check(f"{tmp}/nowhere.img", "a" * 64) == {"state": "gone"})
+    os.makedirs(f"{tmp}/adir.img", exist_ok=True)
+    check("a read error: unreadable, with the error", SWEEP.check(f"{tmp}/adir.img", "a" * 64)["state"] == "unreadable")
+    import fcntl
+    lk = os.open(os.path.join(data, ".sweep.lock"), os.O_RDWR)
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    said = []
+    check("a second sweep while one runs: it says so and does nothing", SWEEP.run(data, disks, arc.files.root, say=said.append) is None
+          and said == ["a sweep is already running"])
+    os.close(lk)
+    check("no disks folder (ARCHIVE_DISKS unset): only the file store is swept",
+          SWEEP.run(data, None, arc.files.root, every=True, say=lambda m: None)["checked"] == 1)
+    check("before the first sweep, status says so", SWEEP.summary(f"{tmp}/fresh") == "integrity: not swept yet")
     for s in (tun, prv):
         s.shutdown()
 

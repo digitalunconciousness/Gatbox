@@ -191,14 +191,21 @@ def sweep_now():
 
 def images():
     """GET /api/disk/images: the store's images from their sidecars, newest first. Never their bytes. The archive state is
-    gatbox-disk-send's where it has one (the sidecar is the disk job's and stays "pending"); "check" is the sweep's last result."""
+    gatbox-disk-send's where it has one (the sidecar is the disk job's and stays "pending"); "check" is the sweep's last result, and
+    "archive_check" the archive's sweep's last check of its copy (gatbox-disk-send keeps it)."""
     if not dl.store_mounted():
         return []
     out, st, sw = dl.images(), send_state(), sweep_state()
     sent, cur = st.get("sent") or {}, st.get("current") or {}
+    checked, held = st.get("checked") or {}, st.get("held") or {}
     for i in out:
         i["check"] = image_check(i["image"], i.get("sha256"), sw)
-        if i.get("sha256") and i["sha256"] in sent:
+        if i.get("sha256") and isinstance(checked.get(i["sha256"]), dict):
+            i["archive_check"] = checked[i["sha256"]]           # the archive's sweep's last check of its copy: {at, state}
+        if i.get("sha256") and isinstance(held.get(i["sha256"]), dict):
+            i["archive"] = "held"                                # its copy there is damaged and this one isn't known good
+            i["archive_why"] = held[i["sha256"]].get("why")
+        elif i.get("sha256") and i["sha256"] in sent:
             i["archive"] = "uploaded"
         elif i.get("sha256") and i["sha256"] == cur.get("sha256"):
             i["archive"] = "sending"

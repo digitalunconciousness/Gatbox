@@ -1,0 +1,10 @@
+[Unit]
+Description=GATBOX archive: the integrity sweep every 4 hours (each file is checked once a week)
+
+[Timer]
+OnBootSec=45min
+OnUnitInactiveSec=4h
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

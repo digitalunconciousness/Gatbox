@@ -1,0 +1,33 @@
+[Unit]
+Description=GATBOX archive: re-hash the stored disk images and files against their SHA-256 (the integrity sweep)
+After=gatbox-archive.service
+
+[Service]
+# gatboxarchive/sweep.py: what is due (a week since its last check), at idle priority. A damaged disk image is moved to
+# <disks>/damaged/ and kept. It writes /srv/archive (sweep.json) and, through install.sh's drop-in, the disk images folder.
+Type=oneshot
+ExecStart=/usr/local/bin/gatbox-archive sweep
+EnvironmentFile=-/etc/gatbox-archive/archive.conf
+User=gatbox-archive
+Group=gatbox-archive
+UMask=0027
+TimeoutStartSec=infinity
+Nice=19
+IOSchedulingClass=idle
+ProtectSystem=strict
+ReadWritePaths=/srv/archive
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# It reads files and nothing else: no network at all.
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryMax=512M

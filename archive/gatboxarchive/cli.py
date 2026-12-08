@@ -4,7 +4,8 @@
     gatbox-archive token add NAME --role device|reader [--note TEXT]     prints the token ONCE
     gatbox-archive token list
     gatbox-archive token revoke NAME
-    gatbox-archive status                                                what's in the library and the files
+    gatbox-archive status                                                what's in the library and the files, and the last sweep
+    gatbox-archive sweep [--all]                                         re-hash what is due (--all: everything), at idle priority
 
 Settings come from the environment (the unit's EnvironmentFile, /etc/gatbox-archive/archive.conf): ARCHIVE_DATA,
 ARCHIVE_TUNNEL_BIND, ARCHIVE_PRIVATE_BIND, ARCHIVE_IDENTITY_HEADER, ARCHIVE_PEOPLE, ARCHIVE_MAX_FILE.
@@ -15,6 +16,7 @@ import pwd
 import sys
 import time
 
+from . import sweep as SWEEP
 from .server import Archive, Config, serve
 from .tokens import TokenError
 
@@ -43,6 +45,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("serve")
     sub.add_parser("status")
+    sw = sub.add_parser("sweep")
+    sw.add_argument("--all", action="store_true", help="every stored disk image and file, due or not")
     tk = sub.add_parser("token")
     tsub = tk.add_subparsers(dest="action", required=True)
     add = tsub.add_parser("add")
@@ -66,7 +70,12 @@ def main(argv=None):
     if args.cmd == "status":
         print(f"data   {arc.cfg.data}")
         print(f"library {arc.lib.counts()} · digest {arc.lib.digest()}")
+        print(SWEEP.summary(arc.cfg.data, arc.disks.root if arc.disks else None))
         return 0
+    if args.cmd == "sweep":
+        r = SWEEP.run(arc.cfg.data, arc.disks.root if arc.disks else None, arc.files.root, every=args.all,
+                      say=lambda m: print(f"gatbox-archive sweep: {m}", flush=True))
+        return 0 if r is not None else 1
     try:
         if args.action == "add":
             token = arc.tokens.add(args.name, args.role, args.note)

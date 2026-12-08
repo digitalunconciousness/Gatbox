@@ -130,7 +130,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       sync takes to the archive; one that reads like a game the library has waits under LIBRARY → FROM THE HUBS (N) for SAME AS (the key
       kept, retired onto that game, which the apps follow) or ADD AS NEW. The apps (cabcrawl and the tracker PRs) give a new machine a key
       from its name. No system config: one new file in the MANIFEST. `test-library-web.sh`: 150, `test-dash.sh`: 384.
-- [ ] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07 on `logic`, **not installed**).
+- [ ] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07, merged 2026-12-08, installed on the
+      Pi 2026-12-08 by the owner).
       [x] Task 0 on the Pi (2026-12-07): the analyzer is USB `0925:3881` "Lakeview Research Saleae Logic", straight into the
       Pi (bus 1, port 1, 480M; nothing on the MEGA4). sigrok-cli 0.7.2, libsigrok4t64 0.5.2, libsigrokdecode4 0.5.3 were
       there; `sigrok-firmware-fx2lafw` (0.1.7-3) and pulseview were not. uhubctl 2.6.0 is installed (the bootstrap installs it
@@ -147,10 +148,16 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       the missing HOME, so gatbox-web gives sigrok-cli `HOME=/tmp`. The job's sandbox ran a scan and captures; a cold
       firmware upload inside it is not tried yet.
       [x] the job, `gatboxlib/logic.py` + `logicio.py`, gatbox-web's `/api/logic/*`, the LOGIC tab, import, the desk tool
-      (`tools/gatbox-logic-desk`, the owner's Q2) [ ] ⏸ the owner's OK on the system-config diff (rule 5: the apt package,
-      the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web joining
-      the group for the spool, the owner joining it for import) [ ] ⏸ install and a first capture on the 7″
-      [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
+      (`tools/gatbox-logic-desk`, the owner's Q2) [x] the owner's OK on the system-config diff (2026-12-08; rule 5: the apt
+      package, the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web
+      joining the group for the spool, the owner joining it for import) [x] installed (2026-12-08, the owner's word)
+      [ ] ⏸ the post-install checks and a first capture on the 7″ (the job's cold firmware upload inside its sandbox is first
+      tried here; since the USB layout of 2026-12-08 the analyzer is behind the MEGA4, and Task 0b's rates were read straight
+      into the Pi, so the first capture uses 24 MHz) [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
+      CI (2026-12-08) failed the FOR row's two-line check: the runner's fallback font is wider than the container's, and the
+      Pi's Chakra Petch is wide too, so "FOR: Gauntlet Legends" beside CURRENT read "FOR: / Gauntlet…". CURRENT now takes FOR's
+      15 px and padding. The browser suites only render the real fonts when `GATBOX_WEB_FONTS` names a folder holding the
+      bootstrap's pinned files; without it the page falls back to whatever the machine has.
       Tests: `test-logic.sh` (logic.py 45, the job 49, the API 39, the desk's drift checks 3), `test-dash.sh` 415 (the
       LOGIC tab on the 7″ and a phone among them) then the desk tool in a browser 10, `test-dash-load.sh` 15, `test-web-api.sh`
       188; the whole suite passes. The 7″'s nav now runs the full height beside the

@@ -100,9 +100,9 @@ USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: th
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
 read them off it before anything relies on them) · an FX2 logic analyzer (a Saleae Logic clone, 8 channels, USB
 **0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; arrived 2026-12-06, read
-on the Pi 2026-12-07: straight into the Pi at 480M, not behind the MEGA4). uhubctl 2.6.0 is on the Pi: the bootstrap
-installs it for POWER CYCLE T48 (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`), and LOGIC doesn't use it (the analyzer
-is always powered). A CF reader is on order (the current one has a broken pin): read
+on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
+the Pi: the bootstrap installs it for POWER CYCLE T48 (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`, paused), and LOGIC
+doesn't use it (the analyzer is always powered). A CF reader is on order (the current one has a broken pin): read
 its USB ID on the Pi before code relies on it.
 **Not owned: don't write code that assumes these, don't ask the owner to test with them:** ADALM2000, INA226, relays,
 MAK Strike, GBS-Control, RP2350B bus driver, InfiRay P2 Pro. The build journal
@@ -194,7 +194,8 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
-**LOGIC (the logic analyzer), built 2026-12-07 on `logic`, not installed.** The FX2 analyzer's first job (2026-12-06) ran
+**LOGIC (the logic analyzer), built 2026-12-07, merged and installed on the Pi 2026-12-08 (the owner's word; the first capture
+on the 7″ and the import of the 12-06 captures are still to do).** The FX2 analyzer's first job (2026-12-06) ran
 from the owner's laptop with the stand-alone gatbox-logic 0.1.0; this ports it into a job, an archive, an API and a ninth
 tab (Components, above). The owner's answers (2026-12-07): no MEGA4 arming (the analyzer is always powered), the laptop
 tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed, the rule 6 line on firmware, meta edits

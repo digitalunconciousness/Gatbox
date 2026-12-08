@@ -199,7 +199,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
-      `test-dash.sh` DASHCOUNT (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
+      `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
       reading both without buttons).
       Task 0 (2026-12-08, the owner): the store is behind the MEGA4 at 5000M, ext4; nine images, about 324 GB as files and
       169 GB on the drive; two 75 GB images share the first eight digits of their SHA-1 (`_5706740a`), likely the same bytes

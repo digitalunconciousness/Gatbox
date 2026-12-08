@@ -1,0 +1,12 @@
+[Unit]
+Description=GATBOX: the image integrity sweep, 4 hours after the last run ended (each run checks what is due: a week since its last check)
+
+[Timer]
+# Long after boot: the logger, the kiosk and a disk job the owner starts first all come before it.
+OnBootSec=30min
+# From the end of the last run, not its start, as gatbox-disk-send's timer counts: a run can take hours.
+OnUnitInactiveSec=4h
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

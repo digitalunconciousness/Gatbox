@@ -657,7 +657,7 @@ def api_disk_get(h, m, q):
 
 
 def api_disk_images(h, m, q):
-    h.json(200, {"images": disk.images(), "mounted": disk.dl.store_mounted(), "send": disk.send_summary()})
+    h.json(200, {"images": disk.images(), "mounted": disk.dl.store_mounted(), "send": disk.send_summary(), "sweep": disk.sweep_summary()})
 
 
 def _disk_queued(h, req, what):
@@ -678,6 +678,17 @@ def api_disk_retry(h, m, q):
 
 def api_disk_chd(h, m, q):
     h.json(200, disk.chds())
+
+
+def api_disk_sweep_get(h, m, q):
+    h.json(200, disk.sweep_summary())
+
+
+def api_disk_sweep_post(h, m, q):
+    """SWEEP NOW: the Pi's own screen only (not in PHONE_WRITES). It reads the store; nothing is written but the request."""
+    s = disk.sweep_now()
+    h.log_line("disk: SWEEP NOW")
+    h.json(202, s)
 
 
 def api_disk_mame(h, m, q):
@@ -1271,6 +1282,8 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/disk/incoming", api_disk_incoming),
     ("POST", r"/api/disk/import", api_disk_import),
     ("GET", r"/api/disk/chd", api_disk_chd),
+    ("GET", r"/api/disk/sweep", api_disk_sweep_get),
+    ("POST", r"/api/disk/sweep", api_disk_sweep_post),
     ("POST", r"/api/disk/write", api_disk_write),
     ("POST", r"/api/disk/format-check", api_disk_format_check),
     ("POST", r"/api/disk/format", api_disk_format),

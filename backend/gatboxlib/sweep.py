@@ -2,7 +2,8 @@
 DISK tab and SYSTEM show. Pure: tools/gatbox-disk-sweep does the reading and keeps the state; gatbox-web and gatbox-disk only read it.
 
 The state (gatbox-disk-sweep's state.json):
-    {"run": {started, ended, result, why, all, checked}, "current": {image, bytes, done} or None,
+    {"run": {started, ended, result, why, all, checked}, "current": {kind, image, bytes, done} or None,
+     "all_since": the start of a full pass (SWEEP NOW) not finished yet, or absent,
      "images": {<store-relative .img>: {sha256, bytes, at, state, took, error, where, fails, got}},
      "chds": {<file in _chd/>: {bytes, mtime, at, state, took, error}}}
 
@@ -22,16 +23,18 @@ IMAGE_STATES = ("match", "mismatch", "unstable", "unreadable", "size", "gone", "
 CHD_STATES = ("ok", "bad", "unreadable")
 
 
-def due(entries, results, now, interval=INTERVAL, every=False):
+def due(entries, results, now, interval=INTERVAL, every=False, since=None):
     """The keys of ENTRIES ({key: {"sha256", "bytes"}} for images, {key: {"bytes", "mtime"}} for CHDs) to check in this run, the
     never-checked first and then the longest-unchecked. One is due when it was never checked, when what it is changed since (another
     SHA-256 in its sidecar, another size or time on a CHD), when its last check is INTERVAL old, or when the last read failed (a read
-    error is tried again at the next run before it counts twice). EVERY (SWEEP NOW): all of them."""
+    error is tried again at the next run before it counts twice). EVERY: all of them. SINCE (SWEEP NOW, a time): each one not checked
+    since then, so a full pass that a disk job stopped carries on where it was at the next run, rather than from the start."""
     out = []
     for key, e in entries.items():
         r = results.get(key) or {}
         same = all(r.get(k) == e.get(k) for k in e)
-        if every or not r.get("at") or not same or now - r["at"] >= interval or r.get("state") == "unreadable":
+        if (every or not r.get("at") or not same or now - r["at"] >= interval or r.get("state") == "unreadable"
+                or (since and r["at"] < since)):
             out.append((r.get("at") or 0, key))
     return [k for _, k in sorted(out)]
 

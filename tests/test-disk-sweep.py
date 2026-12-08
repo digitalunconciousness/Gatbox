@@ -61,6 +61,9 @@ def pure():
     check("due: never checked first, then the longest-unchecked; a week old, a changed SHA-256 and a read error are due; a day-old "
           "match isn't", d == ["e.img", "b.img", "c.img", "d.img"])
     check("due, every (SWEEP NOW): all of them", sorted(SW.due(ents, res, now, 7 * DAY, every=True)) == sorted(ents))
+    check("due, since (a full pass carried on): what wasn't checked since it began, and no day-old match from after it",
+          SW.due(ents, res, now, 7 * DAY, since=now - 2 * DAY) == ["e.img", "b.img", "c.img", "d.img"]
+          and "a.img" in SW.due(ents, res, now, 7 * DAY, since=now - DAY / 2))
     check("levels: a match is ok, one read error is to watch, two are bad, a mismatch is bad, no record is said but not a problem",
           SW.level({"state": "match"}) == "ok" and SW.level({"state": "unreadable", "fails": 1}) == "warn"
           and SW.level({"state": "unreadable", "fails": 2}) == "bad" and SW.level({"state": "mismatch"}) == "bad"
@@ -193,6 +196,12 @@ def run(tmp):
     s = st()
     check("a disk job queued: the run waits and checks nothing", s["run"]["result"] == "waiting" and s["run"]["checked"] == 0)
     os.remove(f"{spool}/request.json")
+    sweep()
+    s = st()
+    check("... and the full pass it was asked for is carried on by the next run, then finished with",
+          s["run"]["all"] is True and s["run"]["checked"] == 6 and "all_since" not in s)
+    sweep()
+    check("... so the run after that checks only what is due again", st()["run"]["checked"] == 0)
     big = f"{store}/widget-wars/BIG_20261201_12121212.img"
     with open(big, "wb") as f:
         f.truncate(1 << 30)                   # 1 GiB of holes: long enough to queue a job while it is read
@@ -235,6 +244,68 @@ def run(tmp):
           "last run: done" in r.stdout and "BAD   widget-wars/FLIP_20261201_bbbbbbbb.img: its bytes no longer hash" in r.stdout
           and "1 with no record" in r.stdout)
     check("--status --json is the state", json.loads(sweep("--status", "--json").stdout)["run"]["result"] == "done")
+
+    print("gatbox-web (GET and POST /api/disk/sweep, the images list, the record)")
+    os.environ.update(env)
+    from gatboxweb import disk as WD  # noqa: E402
+    from gatboxweb.meter import Bad  # noqa: E402
+    sm = WD.sweep_summary()
+    check("the summary: the last run, the counts and each problem; no sweep running, none asked for, the spool there",
+          sm["ran"] and sm["run"]["result"] == "done" and sm["counts"]["bad"] >= 3 and not sm["running"] and not sm["asked"]
+          and sm["installed"] and any(p["key"] == "widget-wars/FLIP_20261201_bbbbbbbb.img" for p in sm["problems"]))
+    ims = {i["image"]: i for i in WD.images()}
+    check("each image carries its last check: a match is ok, a flipped byte is bad, in words",
+          ims["widget-wars/GOOD_20261201_aaaaaaaa.img"]["check"]["level"] == "ok"
+          and ims["widget-wars/FLIP_20261201_bbbbbbbb.img"]["check"]["state"] == "mismatch"
+          and "no longer hash" in ims["widget-wars/FLIP_20261201_bbbbbbbb.img"]["check"]["words"])
+    check("... and a check made against another SHA-256 than the sidecar has now is no check at all",
+          WD.image_check("widget-wars/GOOD_20261201_aaaaaaaa.img", "f" * 64, st()) is None)
+
+    def check_row(rel):
+        rec = WD.record(rel)
+        return next(r for sec in rec["sections"] for r in sec["rows"] if r["label"] == "Last integrity check")
+    good_row, flip_row = check_row("widget-wars/GOOD_20261201_aaaaaaaa.img"), check_row("widget-wars/FLIP_20261201_bbbbbbbb.img")
+    check("the job record has a line for it: when, in words, and whether it passed",
+          good_row["ok"] is True and good_row["at"] and "matches" in good_row["value"] and flip_row["ok"] is False)
+    import fcntl  # noqa: E402
+    held = os.open(f"{state}/.lock", os.O_RDWR)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    check("a sweep that holds its lock is running", WD.sweep_summary()["running"] is True)
+    fcntl.flock(held, fcntl.LOCK_UN)
+    os.close(held)
+    saved = st()
+    json.dump(dict(saved, run=dict(saved["run"], result="running", ended=None)), open(f"{state}/state.json", "w"))
+    sm = WD.sweep_summary()
+    check("'running' in the state with nobody holding the lock: stopped (a power cut), and the next run carries on",
+          sm["run"]["result"] == "stopped" and "carries on" in sm["run"]["why"] and not sm["running"])
+    json.dump(saved, open(f"{state}/state.json", "w"))
+    sm = WD.sweep_now()
+    check("SWEEP NOW leaves now.json in the sweep's spool and says it is asked for",
+          sm["asked"] and json.load(open(f"{sspool}/now.json"))["at"] > 0)
+    WD.sweep_now()
+    check("... pressed again before it starts: still one request", os.listdir(sspool) == ["now.json"])
+    os.remove(f"{sspool}/now.json")
+    F.mount_table(store=False)
+    try:
+        WD.sweep_now()
+        got = None
+    except Bad as e:
+        got = e.code
+    check("... refused with the store unplugged (409), and nothing left behind", got == 409 and not os.listdir(sspool))
+    F.mount_table()
+    os.environ["GATBOX_DISK_SWEEP_SPOOL"] = f"{tmp}/no-such-spool"
+    try:
+        WD.sweep_now()
+        got = None
+    except Bad as e:
+        got = e.code
+    check("... and 503 when the sweep isn't installed (no spool)", got == 503 and WD.sweep_summary()["installed"] is False)
+    os.environ["GATBOX_DISK_SWEEP_SPOOL"] = sspool
+    os.environ["GATBOX_DISK_SWEEP_STATE"] = f"{tmp}/never"
+    sm = WD.sweep_summary()
+    check("before the sweep ever ran: nothing to say, and no image claims a check", sm["ran"] is False and sm["run"] is None
+          and all(i["check"] is None for i in WD.images()))
+    os.environ["GATBOX_DISK_SWEEP_STATE"] = state
 
     print("two reads that disagree")
     loader = importlib.machinery.SourceFileLoader("gatbox_disk_sweep", TOOL)

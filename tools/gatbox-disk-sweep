@@ -221,15 +221,20 @@ def run(every=False):
 
 def _run(every):
     st = load_state()
+    started = time.time()
     now_file = os.path.join(SW.SPOOL, SW.NOW_FILE)
     if os.path.exists(now_file):              # SWEEP NOW: every image and CHD, due or not
         every = True
         try:
+            # Removed before anything else, whatever this run then finds: left in place, the path unit would start the sweep again
+            # the moment it ended. The pass itself is kept in all_since below until it is finished.
             os.remove(now_file)
         except OSError:
             pass
-    started = time.time()
-    st["run"] = {"started": round(started, 3), "ended": None, "result": "running", "why": "", "all": every, "checked": 0}
+    if every:
+        st["all_since"] = round(started, 3)
+    since = st.get("all_since")               # a full pass that a disk job or an unplugged store stopped: carried on now
+    st["run"] = {"started": round(started, 3), "ended": None, "result": "running", "why": "", "all": bool(since), "checked": 0}
     st["current"] = None
     last = [0.0]
 
@@ -248,7 +253,7 @@ def _run(every):
     if not DL.store_mounted():
         return end("no_store", "the image store isn't connected: its images are checked the next time it is")
     if disk_job_waiting():
-        return end("waiting", "a disk job is queued or running: the sweep waits for it")
+        return end("waiting", "a disk job is queued or running: the sweep waits for it" + (" (SWEEP NOW too)" if since else ""))
     store = os.path.realpath(DL.DISKS)
     ents, norecord, gone = entries(store)
     imgs, chds = st.setdefault("images", {}), st.setdefault("chds", {})
@@ -264,8 +269,8 @@ def _run(every):
     for k in list(chds):
         if k not in cents:
             del chds[k]
-    todo = [("image", k) for k in SW.due(ents, imgs, started, SW.INTERVAL, every)]
-    todo += [("chd", k) for k in SW.due(cents, chds, started, SW.INTERVAL, every)]
+    todo = [("image", k) for k in SW.due(ents, imgs, started, SW.INTERVAL, since=since)]
+    todo += [("chd", k) for k in SW.due(cents, chds, started, SW.INTERVAL, since=since)]
     save(force=True)
     bad = 0
     for kind, key in todo:
@@ -282,7 +287,7 @@ def _run(every):
         try:
             r = check_image(store, key, e, progress) if kind == "image" else verify_chd(os.path.join(store, CHD.CHD_DIR, key))
         except Waiting:
-            return end("waiting", f"a disk job was queued: the sweep stopped at {key} and checks it next time")
+            return end("waiting", f"a disk job was queued: the sweep stopped at {key} and carries on from there next time")
         except StoreGone:
             return end("no_store", f"the image store went away during the sweep, at {key}")
         except OSError as err:                # the file went away between the listing and the read
@@ -294,6 +299,7 @@ def _run(every):
         st["run"]["checked"] += 1
         bad += SW.level(r) in ("warn", "bad")
         log(f"{key}: {r['state']} ({r['took']} s){': ' + SW.words(r) if r['state'] not in ('match', 'ok') else ''}")
+    st.pop("all_since", None)
     n = st["run"]["checked"]
     if not n:
         return end("done", "nothing was due")

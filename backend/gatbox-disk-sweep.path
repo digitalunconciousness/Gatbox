@@ -1,0 +1,12 @@
+# Installed by gatbox-bootstrap.sh (docs/plans/2026-12-08-sweep-and-fixtures.md). SWEEP NOW on SYSTEM (the Pi's own screen):
+# gatbox-web leaves now.json in the sweep's spool, and this starts a sweep of every image and CHD, due or not. The sweep removes the
+# file as it starts. Pressed while a sweep runs, the file is still there when that run ends, and systemd starts the next one then.
+[Unit]
+Description=GATBOX: SWEEP NOW from the dashboard (now.json in /var/spool/gatbox-disk-sweep)
+
+[Path]
+PathExists=/var/spool/gatbox-disk-sweep/now.json
+Unit=gatbox-disk-sweep.service
+
+[Install]
+WantedBy=multi-user.target

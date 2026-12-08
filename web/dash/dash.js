@@ -669,6 +669,9 @@
     if (J.powered) head.appendChild(el("div", null,
         `powered ${si(J.powered.min, "V", 0.001)} – ${si(J.powered.max, "V", 0.001)}, mean ${si(J.powered.mean, "V", 0.0001)} · ${J.powered.in_window_pct != null ? J.powered.in_window_pct.toFixed(2) + "% in window" : ""}`));
     const btns = el("div", "btnrow");
+    const rec = el("button", null, "RECORD");   // the session's printable record: the report's numbers and the bench's blanks
+    rec.addEventListener("click", () => openRecord("session", name));
+    btns.appendChild(rec);
     if (!S.local && !BOX) {                     // on the kiosk a PDF has no way back: phone only
       const pdf = el("a", null, "PDF"); pdf.href = J.pdf; pdf.target = "_blank";
       const csv = el("a", null, "CSV"); csv.href = J.csv;
@@ -892,7 +895,7 @@
         d.appendChild(el("div", null, `${k.iso.replace("T", " ")}  ${k.label}  ${savedText(k)}  (${modeLabel(k.mode)}${k.flags ? ", " + k.flags : ""})`));
     };
     const dumpsInto = d => {
-      if (dumps) { dumpList(d, dumps); burnList(d, burns); } else d.appendChild(el("div", "mut", "No dump archive on this Pi yet."));
+      if (dumps) { dumpList(d, dumps, e.slug); burnList(d, burns); } else d.appendChild(el("div", "mut", "No dump archive on this Pi yet."));
     };
     if (!BOX) {
       details(c); critical(c); rails(c);
@@ -1375,6 +1378,8 @@
     } catch (e) { return; }
     renderHeader();
     if (S.view !== "system") return;
+    S.writes = await api("GET", "/api/writes?limit=1").catch(() => null);   // the WRITES tile: how many, and the last
+    if (S.view !== "system") return;
     const d = S.sys, G = clear($("#sy-grid"));
     const tile = (title, rows, cls) => {
       const c = el("div", "card " + (cls || ""));
@@ -1566,6 +1571,14 @@
       ? ["GATBOX", `${ins.describe}${ins.branch ? " on " + ins.branch : ""}${ins.local_changes ? " (local changes)" : ""}`,
          ins.local_changes ? "warn" : null]
       : ["GATBOX", "not recorded yet: the next bootstrap run records it"];
+    const wt = tile("Hardware writes", S.writes ? [
+      ["logged", String(S.writes.total)],
+      ["last", S.writes.writes[0] ? `${S.writes.writes[0].kind.toUpperCase()} ${S.writes.writes[0].ok ? "" : "STOPPED "}· ${stamp(S.writes.writes[0].epoch)}`
+        : "nothing yet", S.writes.writes[0] && !S.writes.writes[0].ok ? "warn" : null],
+      ["disk writes", S.writes.store ? null : "logged on the image store: plug it in to list them", "warn"]] : [["log", "couldn't be read", "warn"]]);
+    const wb = el("button", null, "WRITES");
+    wb.addEventListener("click", () => openWrites(""));
+    wt.appendChild(add(el("div", "btnrow"), wb));
     tile("Software", [installedRow, ...Object.entries(v).map(([k, x]) => [k, x])]);
     if (d.errors && Object.keys(d.errors).length) tile("Couldn't read", Object.entries(d.errors).map(([k, x]) => [k, x, "warn"]));
     if (!BOX) {                                     // the 7" has no way back from a page it leaves for
@@ -2982,6 +2995,8 @@
       if (/--yes/.test(s.hint || "") && D.bimage) btn("I CHECKED: BLANK CHECK AGAIN", () => { D.byes = D.part; burnReq("/api/burn/blank"); });
       if (again.childNodes.length) c.appendChild(again);
     }
+    if (s.op === "burn" && s.log_error)               // the result stands; WRITES won't have it
+      c.appendChild(el("div", "warn", `This burn isn't in the burn log (burns.jsonl couldn't be written), so WRITES won't list it: ${s.log_error}`));
     return c;
   }
   function resultCard(s) {
@@ -3030,7 +3045,7 @@
       r.style.margin = "4px 0";
       add(r, el("b", null, d.label + " "), el("span", d.match ? "tag ok" : "tag warn", d.match ? "MATCH" : "NO MATCH"),
           el("div", "mut", `${(d.matches[0] && d.matches[0].set + "/" + d.matches[0].rom) || ""} ${d.part} · ${(d.date || "").slice(0, 16).replace("T", " ")} · ${d.sha1.slice(0, 8)}`),
-          d.file ? checkButton(`${machine}/${d.file}`) : null);
+          add(el("div", "btnrow"), d.file ? checkButton(`${machine}/${d.file}`) : null, d.key ? recordButton("dump", d.key) : null));
       sentBadge(r, d.sent);
       box.appendChild(r);
     }
@@ -3043,7 +3058,8 @@
       r.style.margin = "4px 0";
       const when = b.epoch ? new Date(b.epoch * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "";
       add(r, el("b", null, b.part + " "), el("span", b.state === "verified" ? "tag ok" : "tag bad", String(b.state).toUpperCase()),
-          el("div", "mut", `${b.image || "image gone"} · ${when}${b.vpp ? " · VPP " + b.vpp : ""}${b.error ? " · " + b.error : ""}`));
+          el("div", "mut", `${b.image || "image gone"} · ${when}${b.vpp ? " · VPP " + b.vpp : ""}${b.error ? " · " + b.error : ""}`),
+          b.key ? add(el("div", "btnrow"), recordButton("burn", b.key)) : null);
       sentBadge(r, b.sent);
       box.appendChild(r);
     }
@@ -3797,41 +3813,118 @@
     return c;
   }
 
+  // --- RECORDS and WRITES (docs/plans/2026-12-08-write-log-and-records.md) ------------------------------------------------
+  // A record is sections of rows from what the deck wrote down. A row it doesn't know is blank: write it in (printed as a line).
+  // DISK's job record, SESSIONS, DUMP and WRITES all draw one here. On a phone, PRINT saves it as a PDF; the 7" has no printer,
+  // so it has no button.
+  function recordInto(c, rec, title) {
+    c.classList.add("dk-rec");
+    c.appendChild(el("h2", null, title));
+    for (const sec of rec.sections) {
+      c.appendChild(el("h3", null, sec.title));
+      const t = el("table", "dk-rt");
+      for (const r of sec.rows) {
+        const v = el("td", r.ok === false ? "bad" : r.ok === true ? "ok" : null);
+        if (r.value == null) v.appendChild(el("span", "dk-blank", "not recorded"));
+        else v.appendChild(document.createTextNode(r.value));
+        if (r.at) v.appendChild(el("div", "mut", stamp(r.at)));
+        add(t, add(el("tr"), el("th", null, r.label), v));
+      }
+      c.appendChild(t);
+    }
+    return c;
+  }
+  // CLS marks the body while the browser prints: dk-printing prints DISK's card in its tab, rec-printing the card in a sheet.
+  function printButton(cls) {
+    const pr = el("button", null, "PRINT OR SAVE AS PDF");
+    pr.addEventListener("click", () => {
+      document.body.classList.add(cls);
+      window.addEventListener("afterprint", () => document.body.classList.remove(cls), {once: true});
+      window.print();
+    });
+    return pr;
+  }
+  // One record in a sheet. KIND and ID as /api/record takes them, or kind "image" for a stored image's own job record
+  // (/api/disk/record). BACK, when given, goes back to the list the record was opened from.
+  function openRecord(kind, id, back) {
+    sheet("RECORD", pane => {
+      const body = add(el("div", "rec-scroll"), el("div", "mut", "Reading the record…"));
+      pane.appendChild(body);
+      const url = kind === "image" ? "/api/disk/record?image=" + encodeURIComponent(id)
+        : `/api/record?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`;
+      api("GET", url).then(rec => {
+        const c = recordInto(el("div", "card rec-card"), rec, rec.title || `JOB RECORD · ${rec.label || base(rec.image)}`);
+        const row = el("div", "btnrow dk-noprint");
+        if (back) { const b = el("button", null, "BACK"); b.addEventListener("click", back); row.appendChild(b); }
+        if (rec.image && kind !== "image") {           // a WRITE or RESTORE: the record of the image it put on the drive
+          const b = el("button", null, "THE IMAGE'S RECORD");
+          b.addEventListener("click", () => openRecord("image", rec.image, () => openRecord(kind, id, back)));
+          row.appendChild(b);
+        }
+        if (!S.local) row.appendChild(printButton("rec-printing"));
+        if (row.childNodes.length) c.appendChild(row);
+        add(clear(body), c);
+      }).catch(e => add(clear(body), el("div", "bad", String(e.message || e))));
+    });
+  }
+  // A RECORD button for a list row: full size on the 7", the row's small size on a phone.
+  function recordButton(kind, id) {
+    const b = el("button", BOX ? null : "mini", "RECORD");
+    b.addEventListener("click", () => openRecord(kind, id));
+    return b;
+  }
+  // WRITES: every hardware write the deck logged, newest first (gatbox-dump's burns; gatbox-disk's writes, restores, formats
+  // and HOLES passes, on the image store). Each row opens its record. Read-only, on the 7" and a phone alike.
+  const WR_KINDS = [["", "ALL"], ["burn", "BURN"], ["write", "WRITE"], ["restore", "RESTORE"], ["format", "FORMAT"], ["holes", "HOLES"]];
+  function openWrites(kind) {
+    kind = kind || "";
+    sheet("WRITES", pane => {
+      const bar = el("div", "seg wr-kinds");
+      for (const [k, t] of WR_KINDS) {
+        const b = el("button", k === kind ? "on" : null, t);
+        b.setAttribute("aria-pressed", String(k === kind));
+        b.addEventListener("click", () => openWrites(k));
+        bar.appendChild(b);
+      }
+      const list = add(el("div", "rec-scroll"), el("div", "mut", "Reading the logs…"));
+      add(pane, bar, list);
+      api("GET", "/api/writes?limit=200" + (kind ? "&kind=" + kind : "")).then(r => {
+        clear(list);
+        if (!r.store) list.appendChild(el("div", "warn", "The image store isn't plugged in. Its disk writes, restores, formats and HOLES "
+                                                         + "passes are logged on it, so only the burns are listed."));
+        if (r.total > r.writes.length) list.appendChild(el("div", "mut", `The newest ${r.writes.length} of ${r.total}.`));
+        if (!r.writes.length) {
+          list.appendChild(el("div", "mut", kind ? `No ${kind.toUpperCase()} logged yet.` : "Nothing logged yet: a burn or a disk write adds a line here."));
+          return;
+        }
+        for (const w of r.writes) {
+          const row = el("button", "row wr-row");
+          add(row, add(el("div", "wr-top"), el("span", "tag cy", w.kind.toUpperCase()),
+                       el("span", "tag " + (w.ok ? "ok" : "bad"), w.ok ? (w.kind === "holes" ? "DONE" : "VERIFIED") : "STOPPED"),
+                       el("b", null, w.what)),
+              el("div", "mut", [stamp(w.epoch), w.machine, w.armed].filter(Boolean).join(" · ")),
+              w.ok ? null : el("div", "bad", w.result));
+          Object.assign(row.dataset, {kind: w.kind, id: w.id});
+          row.addEventListener("click", () => openRecord(w.kind, w.id, () => openWrites(kind)));
+          list.appendChild(row);
+        }
+      }).catch(e => add(clear(list), el("div", "bad", String(e.message || e))));
+    });
+  }
+
   // --- the job record (the bench procedure's Appendix B) ---------------------------------------------------------------
-  // One image's record, filled in from what the deck wrote down. A line the deck doesn't know is blank: write it in. On a
-  // phone, PRINT saves it as a PDF; the 7" has no printer, so it has no button.
+  // One image's record, filled in from what the deck wrote down, drawn by recordInto() above.
   function loadRecord(rel) {
     api("GET", "/api/disk/record?image=" + encodeURIComponent(rel)).then(r => { K.rec = r; renderDisk(); }).catch(fail);
   }
   function recordCard() {
     const c = el("div", "card"), imgs = K.images, rec = K.rec;
     if (rec) {
-      c.classList.add("dk-rec");
-      c.appendChild(el("h2", null, `JOB RECORD · ${rec.label || base(rec.image)}`));
-      for (const sec of rec.sections) {
-        c.appendChild(el("h3", null, sec.title));
-        const t = el("table", "dk-rt");
-        for (const r of sec.rows) {
-          const v = el("td", r.ok === false ? "bad" : r.ok === true ? "ok" : null);
-          if (r.value == null) v.appendChild(el("span", "dk-blank", "not recorded"));
-          else v.appendChild(document.createTextNode(r.value));
-          if (r.at) v.appendChild(el("div", "mut", stamp(r.at)));
-          add(t, add(el("tr"), el("th", null, r.label), v));
-        }
-        c.appendChild(t);
-      }
+      recordInto(c, rec, `JOB RECORD · ${rec.label || base(rec.image)}`);
       const row = el("div", "btnrow dk-noprint"), back = el("button", null, "ALL RECORDS");
       back.addEventListener("click", () => { K.rec = null; renderDisk(); });
       row.appendChild(back);
-      if (!S.local) {
-        const pr = el("button", null, "PRINT OR SAVE AS PDF");
-        pr.addEventListener("click", () => {
-          document.body.classList.add("dk-printing");
-          window.addEventListener("afterprint", () => document.body.classList.remove("dk-printing"), {once: true});
-          window.print();
-        });
-        row.appendChild(pr);
-      }
+      if (!S.local) row.appendChild(printButton("dk-printing"));
       c.appendChild(row);
       return c;
     }

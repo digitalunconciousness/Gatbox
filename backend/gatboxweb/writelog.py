@@ -50,8 +50,8 @@ def writes(kind=None, limit=None):
         raise Bad(400, "limit: a number")
     burns, store = _burns(), _store()
     names = _names({x.get("machine") for x in burns + (store or [])})
-    return {"store": store is not None, "kinds": list(W.KINDS),
-            "writes": W.entries(burns, store, kind=kind, limit=max(1, min(n, 1000)), names=names)}
+    every = W.entries(burns, store, kind=kind, names=names)
+    return {"store": store is not None, "kinds": list(W.KINDS), "total": len(every), "writes": every[:max(1, min(n, 1000))]}
 
 
 def _side(key):
@@ -103,4 +103,18 @@ def record(kind, key):
     hit = W.find(None, store, kind, key)
     if hit is None:
         raise Bad(404, f"no {kind} {key!r} in the store's log")
-    return R.disk(hit[0], kind, key, _names({hit[0].get("machine")}))
+    line = hit[0]
+    rel = _store_rel(line.get("image"))
+    if rel:
+        line = dict(line, image=rel)
+    return R.disk(line, kind, key, _names({line.get("machine")}), kept=dl.sidecar(rel) is not None)
+
+
+def _store_rel(path):
+    """The store-relative name of an image a write line names (gatbox-disk logs its real, absolute path), or None for a path
+    that isn't inside the store."""
+    if not isinstance(path, str) or not path:
+        return None
+    store = os.path.realpath(dl.DISKS)
+    real = os.path.realpath(path if os.path.isabs(path) else os.path.join(store, path))
+    return os.path.relpath(real, store) if real.startswith(store + os.sep) else None

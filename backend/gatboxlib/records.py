@@ -218,8 +218,9 @@ def burn(line, key, image=None, names=None):
 
 
 # --- a disk job from the store's writes.jsonl: WRITE, RESTORE, FORMAT, HOLES -------------------------------------------------------
-def disk(line, kind, key, names=None):
-    """A disk job's record from its line in <store>/writes.jsonl. KIND: write, restore, format or holes (writelog.kind_of)."""
+def disk(line, kind, key, names=None, kept=True):
+    """A disk job's record from its line in <store>/writes.jsonl. KIND: write, restore, format or holes (writelog.kind_of).
+    KEPT: the image a WRITE or RESTORE put on the drive is still in the store (its own job record can be opened)."""
     ok = line.get("state") in ("verified", "done")
     if kind == "holes":
         imgs = line.get("images") or []
@@ -253,7 +254,8 @@ def disk(line, kind, key, names=None):
     rows = [row("Result", "verified: read back twice, both equal the image" if ok
                 else stopped_text(line.get("error"), line.get("written"), "the drive"), line.get("epoch"), ok),
             row("Machine", machine_text(line.get("machine"), names)),
-            row("Image", image), row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("bytes"))),
+            row("Image", f"{image} (no longer in the store)" if image and not kept else image),
+            row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("bytes"))),
             row("Drive", target), row("Device", line.get("device")),
             row("On the drive before", (before + (", overwrite acknowledged" if line.get("ack") else "")) if before else None)]
     if kind == "restore":
@@ -261,5 +263,6 @@ def disk(line, kind, key, names=None):
     if isinstance(line.get("untouched_bytes"), int) and ok:
         rows.append(row("Beyond the image, left as it was", nbytes(line["untouched_bytes"])))
     rows.append(armed(line.get("armed"), "the drive's model"))
-    return {"kind": kind, "id": key, "image": image, "title": f"DISK {kind.upper()} · {image.rsplit('/', 1)[-1] if image else '?'}",
+    return {"kind": kind, "id": key, "image": image if kept else None,
+            "title": f"DISK {kind.upper()} · {image.rsplit('/', 1)[-1] if image else '?'}",
             "sections": [{"title": "THE " + kind.upper(), "rows": rows}]}

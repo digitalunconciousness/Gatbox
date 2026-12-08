@@ -119,15 +119,19 @@ def main():
 
     FD = FakeDisks(f"{T}/fd")
     FD.mount_table(store=True)
+    os.makedirs(f"{FD.store}/widget-wars")                 # the WRITE's image is still in the store; the RESTORE's isn't
+    open(f"{FD.store}/widget-wars/cf-u10.img", "wb").write(b"\0" * 512)
+    with open(f"{FD.store}/widget-wars/cf-u10.json", "w") as f:
+        json.dump({"label": "cf-u10", "machine": "widget-wars", "sha1": "a" * 40, "bytes": 512}, f)
     card = {"vendor": "SanDisk", "model": "SDCFH-004G", "serial": "WW0001", "bytes": 4004511744, "logical": 512}
     store = [
-        {"date": "x", "epoch": 1790001000.0, "state": "verified", "image": "widget-wars/cf-u10.img", "sha1": "a" * 40, "bytes": 65536000,
+        {"date": "x", "epoch": 1790001000.0, "state": "verified", "image": f"{FD.store}/widget-wars/cf-u10.img",   # as gatbox-disk logs it "sha1": "a" * 40, "bytes": 65536000,
          "target": card, "device": "sdb", "machine": "widget-wars", "ack": True, "armed": {"by": "screen", "at": 1790000990.0, "until": 1790001020.0},
          "contents": {"blank": False, "table": "dos", "partitions": [{}]}, "untouched_bytes": 3938975744, "written": True,
          "verify_only": False, "error": None, "restore": False, "restore_proof": None, "tool": "gatbox-disk"},
         {"epoch": 1790001100.0, "state": "verified", "image": "widget-wars/cf-u10.img", "sha1": "a" * 40, "target": card, "device": "sdb",
          "verify_only": True, "written": False, "tool": "gatbox-disk"},
-        {"epoch": 1790001200.0, "state": "verified", "image": "widget-wars/cf-u10.img", "sha1": "a" * 40, "bytes": 65536000, "target": card,
+        {"epoch": 1790001200.0, "state": "verified", "image": f"{FD.store}/widget-wars/old-card.img", "sha1": "b" * 40, "bytes": 65536000, "target": card,
          "device": "sdb", "machine": "widget-wars", "ack": True, "armed": {"by": "terminal", "typed": True}, "contents": {"blank": False, "fs": "vfat"},
          "written": True, "verify_only": False, "restore": True, "restore_proof": "serial", "tool": "gatbox-disk"},
         {"op": "format", "epoch": 1790001300.0, "state": "stopped", "device": "sdb", "target": card, "fs": "FAT32", "table": "dos",
@@ -208,7 +212,8 @@ def main():
     code, body = jget("/api/writes?kind=burn")
     check("the filter: only burns", code == 200 and len(body["writes"]) == 4 and {w["kind"] for w in body["writes"]} == {"burn"})
     code, body = jget("/api/writes?limit=2")
-    check("the limit: the newest two", code == 200 and [w["epoch"] for w in body["writes"]] == [1790001500.0, 1790001400.0])
+    check("the limit: the newest two, and how many there are in all", code == 200 and body["total"] == 9
+          and [w["epoch"] for w in body["writes"]] == [1790001500.0, 1790001400.0])
     check("an unknown kind is refused", jget("/api/writes?kind=dump")[0] == 400)
     check("a limit that isn't a number is refused", jget("/api/writes?limit=lots")[0] == 400)
     code, sync = jget("/api/sync/burns")
@@ -251,13 +256,15 @@ def main():
           and [(x["label"], x["value"]) for x in r["ON THE BENCH"]["all"]] == [("What was found", None), ("What was done", None), ("Tech", None)])
     code, rec = jget("/api/record?kind=write&id=1790001000.000")
     r = rows(rec or {})
-    check("a WRITE's record: the image (its own job record's name), the drive, what was on it", code == 200
-          and rec["image"] == "widget-wars/cf-u10.img" and r["THE WRITE"]["Result"]["ok"] is True
+    check("a WRITE's record: the image by its name in the store (its own job record's), the drive, what was on it", code == 200
+          and rec["image"] == "widget-wars/cf-u10.img" and rows(rec)["THE WRITE"]["Image"]["value"] == "widget-wars/cf-u10.img" and r["THE WRITE"]["Result"]["ok"] is True
           and r["THE WRITE"]["On the drive before"]["value"] == "a dos partition table with 1 partition, overwrite acknowledged"
           and r["THE WRITE"]["Beyond the image, left as it was"]["value"] == "3,938,975,744 bytes")
     code, rec = jget("/api/record?kind=restore&id=1790001200.000")
     check("a RESTORE's record: how the drive was matched", code == 200
           and rows(rec)["THE RESTORE"]["The drive the image came from"]["value"] == "matched by its serial")
+    check("... and an image deleted from the store since: said, and no link to a record that's gone", code == 200
+          and rec["image"] is None and rows(rec)["THE RESTORE"]["Image"]["value"] == "widget-wars/old-card.img (no longer in the store)")
     code, rec = jget("/api/record?kind=format&id=1790001300.000")
     r = rows(rec or {})
     check("a FORMAT's record", code == 200 and r["THE FORMAT"]["Made"]["value"] == "MBR, one FAT32 partition labelled 'WIDGET'"

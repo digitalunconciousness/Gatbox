@@ -180,8 +180,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
 - [ ] **The integrity sweep and REFERENCES** (the owner's picks of 2026-12-08: the image integrity sweep and the test-fixture
-      library; design note `docs/plans/2026-12-08-sweep-and-fixtures.md`; built 2026-12-08 on `sweep-fixtures`, **not
-      installed**). `gatbox-disk-sweep` (+ `.timer` every 4 hours, `.path` for SWEEP NOW) re-hashes each stored image against
+      library; design note `docs/plans/2026-12-08-sweep-and-fixtures.md`; built 2026-12-08 on `sweep-fixtures`, merged #111,
+      installed on both sides 2026-12-08). `gatbox-disk-sweep` (+ `.timer` every 4 hours, `.path` for SWEEP NOW) re-hashes each stored image against
       its sidecar's SHA-256 once a week, reading twice on a difference, and runs `chdman verify` on the CHDs in `_chd/`; it
       stops for any disk job and writes only its own state (`/var/lib/gatbox-disk-sweep`). The DISK tab's store line says
       INTEGRITY, each image carries its last check (a MISMATCH says not to write it, and whether the archive's copy matches),
@@ -195,8 +195,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       System config (rule 5, shown in the PR): the `gatbox-disk-sweep` user in the `gatbox-disk-queue` group (sysusers), its
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
-      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [ ] ⏸ install (the bootstrap from main;
-      `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
+      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [x] installed on the Pi (the bootstrap from main) and the archive
+      (`archive/install.sh`), 2026-12-08 [ ] a look at DISK and SYSTEM on the 7", and a sweep that reaches the CHD.
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
@@ -211,6 +211,14 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       journal line gives each matched image's size, the part on the drive and the rate (`journalctl -u gatbox-disk-sweep`).
       `chdman verify -i` of the CarnEvil CHD (1.6 GB): "Raw SHA1 verification successful!", "Overall SHA1 verification
       successful!", exit 0; the sweep goes by the exit status.
+      First runs (2026-12-08, times UTC). The Pi, 20:56 to 21:28: eight images matched their sidecars. Images that are nearly
+      all data read at 91 to 108 MB/s: CARDGL 16.0 GB in 168 s, `simpsons/TEST2` 80.0 GB (76.8 GB on the drive) in
+      842 s, the CarnEvil Quantum image 3.2 GB in 30 s, the two 65 MB CF cards under a second each. RUSH2049's 160 GB image
+      (1.8 GB on the drive) took 196 s, its holes hashed as zeros; 6 min 28 s of CPU for the whole run. At 21:27:55 a disk job
+      was queued and the sweep stopped, as it should, ten minutes into `unassigned/wd800jd-test` (80 GB): it said it stopped
+      there and carries on from there. The next run (4 h after that) reads that image again from its start, then verifies
+      `_chd/carnevil.chd`, which comes after the images. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
+      images and stored files), 11 min 11 s of CPU, 59 MB at most; nothing moved to `damaged/`.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

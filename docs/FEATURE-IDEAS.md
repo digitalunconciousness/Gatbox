@@ -1,8 +1,8 @@
 # GATBOX: features for the next phase
 
 The owner's picks on 2026-11-17, from a list written at the end of phase 2. Each one gets its own plan note and the owner's OK
-before any code, as every milestone has. As of 2026-12-08 four are built and merged, none of them installed yet, and three are
-still to start.
+before any code, as every milestone has. As of 2026-12-08 four are built and merged, and three are still to start. The sweep
+and REFERENCES are installed on the Pi and the archive.
 
 ## Built
 
@@ -17,22 +17,23 @@ DUMP tab and the MACHINE fold opens a session's, a dump's or a burn's record, an
 blank on the sheet is a rule to write on; a session's blanks are what was found, what was done, and the tech. A phone prints it
 black on white; the 7" has no PRINT. Same plan note as WRITES.
 
-**An image integrity sweep** (built 2026-12-08, merged #111, follow-ups in #112, not installed). `gatbox-disk-sweep` wakes
+**An image integrity sweep** (built 2026-12-08, merged #111, follow-ups in #112, installed 2026-12-08). `gatbox-disk-sweep` wakes
 every 4 hours and re-hashes each stored image against its sidecar's SHA-256 once a week, and runs `chdman verify` on the CHDs.
 It reads only, and stops for any disk job. The DISK tab's store line shows the result, each image carries its last check (a
 MISMATCH says not to write it), and SYSTEM has an Image integrity tile with SWEEP NOW on the Pi's own screen. The archive sweeps
 its copies too: a damaged copy there is kept aside, and the deck sends it again when its own copy matched at the last check.
-Task 0 timed the store at about 5 GB a minute, so a first sweep of today's 169 GB takes about 33 minutes.
+The first runs, the evening it was installed: eight images matched on the Pi at 91 to 108 MB/s before a disk job stopped it
+at the ninth, and the archive checked 387 files and images, all good.
 Plan: `docs/plans/2026-12-08-sweep-and-fixtures.md`.
 
-**A test-fixture library: REFERENCES** (built 2026-12-08, merged #111, not installed). A segment on the DISK tab: MARK a stored
+**A test-fixture library: REFERENCES** (built 2026-12-08, merged #111, installed 2026-12-08). A segment on the DISK tab: MARK a stored
 image as known good (its sidecar only), the CHDs beside them, and CHECK AGAINST THE REFERENCES, a disk job that reads a drive
 once and answers MATCHES, DIFFERS (where, and whether it reads as the game's own writes) or NO REFERENCE. It writes nothing.
 It checks against the FOR machine's references, or every one for NOT ARCADE. One change from the idea above: the owner decided
 a reference needs no MAME CHECK result. Same plan note as the sweep.
 
-Left on these four: the install (the bootstrap from main on the Pi, and `archive/install.sh` in the archive's container for the
-archive's sweep), then a look at SYSTEM and DISK on the 7".
+Left on these four: a look at SYSTEM and DISK on the 7", and confirming WRITES and RECORDS are on the Pi (the bootstrap from
+main carries them; `--check` shows whether anything is still to install).
 
 ## Still to do
 

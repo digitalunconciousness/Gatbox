@@ -5,8 +5,8 @@ integrity sweep" and "a test-fixture library". They lean on each other. A refere
 if its own bytes are known to be intact, and both features work by re-reading images against the SHA-256 recorded when they were
 read. Nothing here writes to a drive.
 
-**Status: built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's answers are under Questions. The install waits for her
-OK on the system-config diff (System config, below), shown in the pull request; progress is in BRINGUP.md.
+**Status: built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's answers are under Questions. She OK'd the
+system-config diff (System config, below) on 2026-12-08; the install follows the merge. Progress is in BRINGUP.md.
 
 ## What the deck and the archive do today
 
@@ -165,8 +165,8 @@ successful!" and exited 0. The sweep goes by chdman's exit status, so nothing in
 ## Build order
 
 One branch (`sweep-fixtures`) and one PR, in three parts: the deck's sweep, then REFERENCES, then the archive's sweep. The deck's
-install waits for the owner's OK on the system-config diff above. The archive's is `archive/install.sh` in its container, which she
-runs.
+install is the bootstrap from main (the owner OK'd the system-config diff above on 2026-12-08). The archive's is `archive/install.sh`
+in its container, which she runs.
 
 ## Questions for the owner
 

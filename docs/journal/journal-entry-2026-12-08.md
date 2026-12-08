@@ -62,5 +62,5 @@
 - The archive sweeps its copies the same way, a disk image that fails is moved aside and kept, and the deck sends it again or
   holds it and says why.
 - Built on `sweep-fixtures`, not installed. It needs system config (a user, a spool, three units, two lines in gatbox-web's
-  unit; two units on the archive), shown in the pull request for her OK.
-- Next: her review of the diff, the install on both sides, the Task 0 timing, and a first SWEEP NOW on the 7″.
+  unit; two units on the archive), shown in the pull request; she OK'd it the same evening.
+- Next: the merge, the install on both sides, and a first SWEEP NOW on the 7″.

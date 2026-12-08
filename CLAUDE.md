@@ -217,8 +217,9 @@ so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer 
 
 **The integrity sweep and REFERENCES, built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's picks of 2026-12-08 (Components,
 above). Her answers: weekly per image, the deck sends a damaged archive copy again when its own matched, the FOR machine's references
-(every one for NOT ARCADE), no MAME CHECK needed for a reference, and SWEEP NOW on SYSTEM. The install waits for her OK on the
-system-config diff in the PR (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units).
+(every one for NOT ARCADE), no MAME CHECK needed for a reference, and SWEEP NOW on SYSTEM. She OK'd the system-config diff in the
+PR on 2026-12-08 (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units); the install follows the
+merge.
 
 **WRITES and RECORDS, built 2026-12-08 on `write-log`, not installed.** The owner's picks of 2026-12-08: an audit log of every
 hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of

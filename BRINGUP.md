@@ -195,7 +195,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       System config (rule 5, shown in the PR): the `gatbox-disk-sweep` user in the `gatbox-disk-queue` group (sysusers), its
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
-      [x] code and tests [ ] ⏸ the owner's OK on the system-config diff [ ] ⏸ install (the bootstrap from main once it's
+      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [ ] ⏸ install (the bootstrap from main once it's
       merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,

@@ -18,7 +18,8 @@
 #      re-run needs nothing) and /etc/gatbox-archive/archive.conf (only if absent)
 #   4  the service: enabled, started, restarted only when its files or archive.conf changed (the service reads the conf
 #      when it starts, so an edit to it means nothing until then; /var/lib/gatbox-archive/conf.sha256 remembers which
-#      conf the service was last started with)
+#      conf the service was last started with). And gatbox-archive-sweep.timer, enabled: the integrity sweep every 4 hours,
+#      each stored file re-hashed once a week (gatboxarchive/sweep.py)
 #
 # Test knobs: ARCHIVE_PREFIX=DIR installs under DIR and ARCHIVE_NO_SYSTEM=1 skips users, packages and systemctl;
 # ARCHIVE_FONTS_BASE=URL and ARCHIVE_FONTS_TABLE=FILE point the font fetch at a local copy and its own checksums.
@@ -44,6 +45,7 @@ backend/gatboxlib/__init__.py                  /usr/local/lib/gatbox/gatboxlib/_
 backend/gatboxlib/library.py                   /usr/local/lib/gatbox/gatboxlib/library.py            644
 backend/gatboxlib/filestore.py                 /usr/local/lib/gatbox/gatboxlib/filestore.py          644
 backend/gatboxlib/sparse.py                    /usr/local/lib/gatbox/gatboxlib/sparse.py             644
+backend/gatboxlib/sweep.py                     /usr/local/lib/gatbox/gatboxlib/sweep.py              644
 archive/gatboxarchive/__init__.py              /usr/local/lib/gatbox/gatboxarchive/__init__.py       644
 archive/gatboxarchive/api.py                   /usr/local/lib/gatbox/gatboxarchive/api.py            644
 archive/gatboxarchive/cli.py                   /usr/local/lib/gatbox/gatboxarchive/cli.py            644
@@ -51,10 +53,13 @@ archive/gatboxarchive/pages.py                 /usr/local/lib/gatbox/gatboxarchi
 archive/gatboxarchive/server.py                /usr/local/lib/gatbox/gatboxarchive/server.py         644
 archive/gatboxarchive/tokens.py                /usr/local/lib/gatbox/gatboxarchive/tokens.py         644
 archive/gatboxarchive/diskstore.py             /usr/local/lib/gatbox/gatboxarchive/diskstore.py      644
+archive/gatboxarchive/sweep.py                 /usr/local/lib/gatbox/gatboxarchive/sweep.py          644
 archive/static/archive.css                     /usr/local/share/gatbox-archive/static/archive.css    644
 archive/static/archive.js                      /usr/local/share/gatbox-archive/static/archive.js     644
 archive/gatbox-archive                         /usr/local/bin/gatbox-archive                         755
 archive/gatbox-archive.service                 /etc/systemd/system/gatbox-archive.service            644
+archive/gatbox-archive-sweep.service           /etc/systemd/system/gatbox-archive-sweep.service      644
+archive/gatbox-archive-sweep.timer             /etc/systemd/system/gatbox-archive-sweep.timer        644
 "
 # The pages' fonts: Chakra Petch + Share Tech Mono (SIL OFL, the design tokens' fonts), the same google/fonts commit and
 # checksums as the deck's bootstrap. The archive serves them itself (no CDN); without them the pages use system fonts.
@@ -73,10 +78,12 @@ CONF_EXAMPLE=archive/archive.conf.example
 CONF=/etc/gatbox-archive/archive.conf
 UNIT=/etc/systemd/system/gatbox-archive.service
 DROPIN=/etc/systemd/system/gatbox-archive.service.d/private.conf
+SWEEP_DROPIN=/etc/systemd/system/gatbox-archive-sweep.service.d/disks.conf
 STAMP=/var/lib/gatbox-archive/conf.sha256       # the checksum of the archive.conf the service was last started with
 
 log() { printf '  %s\n' "$*"; }
 changed_files=()
+sweep_changed=()     # the sweep's own units: they need a daemon-reload and the timer, not a restart of the archive
 DIFFS=()
 
 conf_sum() {   # the checksum of archive.conf; prints nothing and fails when there is none yet
@@ -112,7 +119,10 @@ fetch_font() {   # <path in google/fonts> <local name> <sha256>
 while read -r src dst mode; do
     [ -n "$src" ] || continue
     [ -f "$REPO/$src" ] || { echo "the checkout has no $src" >&2; exit 1; }
-    if differs "$src" "$dst"; then DIFFS+=("install    $dst"); changed_files+=("$dst"); fi
+    if differs "$src" "$dst"; then
+        DIFFS+=("install    $dst")
+        case "$dst" in */gatbox-archive-sweep.*) sweep_changed+=("$dst") ;; *) changed_files+=("$dst") ;; esac
+    fi
 done <<<"$MANIFEST"
 [ -f "$PREFIX$CONF" ] || DIFFS+=("create     $CONF (from $CONF_EXAMPLE; never overwritten after this)")
 if [ "$WANT_FONTS" = 1 ]; then
@@ -143,6 +153,13 @@ fi
 have_dropin=""
 [ -f "$PREFIX$DROPIN" ] && have_dropin=$(cat "$PREFIX$DROPIN")
 [ "$want_dropin" = "$have_dropin" ] || DIFFS+=("drop-in    $DROPIN (${want_dropin:+$(printf '%s' "$want_dropin" | tail -n +2 | tr '\n' ' ')}${want_dropin:-removed})")
+# The sweep moves a damaged disk image aside, into <disks>/damaged/, so it may write the disk images folder too.
+want_sweep_dropin=""
+[ -z "$disks_dir" ] || want_sweep_dropin=$(printf '[Service]\nReadWritePaths=%s' "$disks_dir")
+have_sweep_dropin=""
+[ -f "$PREFIX$SWEEP_DROPIN" ] && have_sweep_dropin=$(cat "$PREFIX$SWEEP_DROPIN")
+[ "$want_sweep_dropin" = "$have_sweep_dropin" ] \
+    || DIFFS+=("drop-in    $SWEEP_DROPIN (${want_sweep_dropin:+ReadWritePaths=$disks_dir}${want_sweep_dropin:-removed})")
 # The folder must be the service's: a fresh Proxmox mount point is root's, and the archive would then fail to start (the owner's
 # container, 2026-11-17). So an existing folder with another owner is put right too, not only a missing one.
 disks_owner_ok() { [ "$(stat -c %U:%G "$disks_dir" 2>/dev/null)" = "gatbox-archive:gatbox-archive" ]; }
@@ -156,6 +173,7 @@ if [ -z "$NO_SYSTEM" ]; then
     command -v pdftoppm >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v curl >/dev/null 2>&1 \
         || DIFFS+=("apt        python3 poppler-utils curl ca-certificates")
     getent passwd gatbox-archive >/dev/null || DIFFS+=("create     user gatbox-archive")
+    systemctl is-enabled --quiet gatbox-archive-sweep.timer 2>/dev/null || DIFFS+=("enable     gatbox-archive-sweep.timer")
     mountpoint -q "$DATA" 2>/dev/null || { [ "$UNMOUNTED" = 1 ] || DIFFS+=("REFUSE     $DATA is not a mount point (--allow-unmounted for a test box)"); }
 fi
 
@@ -215,6 +233,15 @@ if [ "$want_dropin" != "$have_dropin" ]; then
     fi
     changed_files+=("$DROPIN")
 fi
+if [ "$want_sweep_dropin" != "$have_sweep_dropin" ]; then
+    if [ -n "$want_sweep_dropin" ]; then
+        mkdir -p "$(dirname "$PREFIX$SWEEP_DROPIN")" && printf '%s\n' "$want_sweep_dropin" > "$PREFIX$SWEEP_DROPIN" \
+            && log "drop-in $SWEEP_DROPIN: ReadWritePaths=$disks_dir"
+    else
+        rm -f "$PREFIX$SWEEP_DROPIN" && log "removed $SWEEP_DROPIN"
+    fi
+    sweep_changed+=("$SWEEP_DROPIN")
+fi
 
 # --- 4: the service ----------------------------------------------------------------------------------------------------------
 # The conf is read when the service starts. If it is not the one the service was last started with, restart. The stamp is
@@ -232,6 +259,12 @@ if [ -z "$NO_SYSTEM" ]; then
             log "!! gatbox-archive did not restart: journalctl -u gatbox-archive"
         fi
     fi
+    # The sweep: a timer, never started here (a first sweep of a full archive reads every image; it waits for the timer).
+    if [ "${#sweep_changed[@]}" -gt 0 ] || ! systemctl is-enabled --quiet gatbox-archive-sweep.timer 2>/dev/null; then
+        systemctl daemon-reload
+        if systemctl enable --now gatbox-archive-sweep.timer >/dev/null 2>&1; then log "gatbox-archive-sweep.timer enabled"
+        else log "!! gatbox-archive-sweep.timer was not enabled: systemctl status gatbox-archive-sweep.timer"; fi
+    fi
     # "active" is true for a moment even when the service is about to crash and restart (Restart=always), so ask it: health
     # on the tunnel port, a few tries while it starts.
     bind=$(sed -n 's/^ARCHIVE_TUNNEL_BIND=//p' "$PREFIX$CONF" | head -1 | tr -d ' "'); bind=${bind:-127.0.0.1:8080}
@@ -246,7 +279,8 @@ elif [ "$restart_conf" = 1 ]; then
     stamp_conf                    # a test run has no service: take the conf as the one it started with
 fi
 
-if [ "${#changed_files[@]}" = 0 ] && [ "$fonts_fetched" = 0 ] && [ "$restart_conf" = 0 ] && [ -f "$PREFIX$CONF" ]; then
+if [ "${#changed_files[@]}" = 0 ] && [ "${#sweep_changed[@]}" = 0 ] && [ "$fonts_fetched" = 0 ] && [ "$restart_conf" = 0 ] \
+        && [ -f "$PREFIX$CONF" ]; then
     echo "archive: nothing to change"
 fi
 echo "Next: archive/RUNBOOK.md (the Cloudflare tunnel and Access, the tokens)."

@@ -20,7 +20,9 @@ out=$(run)
 check "installs the library, the file store, the server and the launcher" '[ -f "$L/gatboxlib/library.py" ] && [ -f "$L/gatboxlib/filestore.py" ] && [ -f "$L/gatboxarchive/server.py" ] && [ -x "$T/root/usr/local/bin/gatbox-archive" ]'
 check "the unit goes in, mode 644; the launcher 755" '[ "$(stat -c %a "$T/root/etc/systemd/system/gatbox-archive.service")" = 644 ] && [ "$(stat -c %a "$T/root/usr/local/bin/gatbox-archive")" = 755 ]'
 check "the config is created from the example" 'cmp -s "$REPO/archive/archive.conf.example" "$T/root/etc/gatbox-archive/archive.conf"'
-check "nothing from tests or docs leaks in: only the manifest's files" '[ "$(find "$L" -type f | wc -l)" = 11 ]'
+check "nothing from tests or docs leaks in: only the manifest's files" '[ "$(find "$L" -type f | wc -l)" = 13 ]'
+check "the integrity sweep: its module, the shared due-list and its two units (2026-12-08)" \
+    '[ -f "$L/gatboxarchive/sweep.py" ] && [ -f "$L/gatboxlib/sweep.py" ] && [ "$(stat -c %a "$T/root/etc/systemd/system/gatbox-archive-sweep.service")" = 644 ] && [ -f "$T/root/etc/systemd/system/gatbox-archive-sweep.timer" ]'
 S="$T/root/usr/local/share/gatbox-archive/static"
 check "the pages' stylesheet and script are installed, mode 644, and no font was fetched in a test run" 'cmp -s "$REPO/archive/static/archive.css" "$S/archive.css" && cmp -s "$REPO/archive/static/archive.js" "$S/archive.js" && [ "$(stat -c %a "$S/archive.css")" = 644 ] && [ ! -d "$S/fonts" ]'
 
@@ -80,6 +82,9 @@ check "ARCHIVE_DISKS set (the deck's disk images, 2026-11-17): --check sees a dr
     'run --check | grep -q "drop-in    .*ReadWritePaths=/srv/archive-disks"'
 run >/dev/null
 check "... the drop-in has only that line (no private network set)" '[ "$(cat "$DROP")" = "$(printf "[Service]\nReadWritePaths=/srv/archive-disks")" ]'
+SDROP="$T/root/etc/systemd/system/gatbox-archive-sweep.service.d/disks.conf"
+check "... and the sweep gets the same folder (it moves a damaged image into damaged/ there), and nothing else" \
+    '[ "$(cat "$SDROP")" = "$(printf "[Service]\nReadWritePaths=/srv/archive-disks")" ]'
 sed -i 's|^ARCHIVE_PRIVATE_ALLOW=.*|ARCHIVE_PRIVATE_ALLOW=192.0.2.0/24|' "$CONFF0"
 run >/dev/null
 check "... and with the private network too: both lines, and a re-run leaves it alone" \
@@ -88,7 +93,7 @@ sed -i 's|^ARCHIVE_DISKS=.*|ARCHIVE_DISKS=relative/path|' "$CONFF0"
 check "ARCHIVE_DISKS that is not an absolute path: refused, nothing written" '! run >/dev/null 2>&1 && grep -q "^ReadWritePaths=/srv/archive-disks$" "$DROP"'
 sed -i 's|^ARCHIVE_DISKS=.*|ARCHIVE_DISKS=|; s|^ARCHIVE_PRIVATE_ALLOW=.*|ARCHIVE_PRIVATE_ALLOW=|' "$CONFF0"
 run >/dev/null
-check "both emptied: the drop-in is removed again" '[ ! -e "$DROP" ]'
+check "both emptied: the drop-in is removed again, the sweep's too" '[ ! -e "$DROP" ] && [ ! -e "$SDROP" ]'
 
 echo "archive.conf and the service's restart (the service reads the conf only when it starts):"
 CONFF="$T/root/etc/gatbox-archive/archive.conf"
@@ -118,16 +123,26 @@ check "a token can be minted from it" 'cd "$T" && ARCHIVE_DATA="$T/data" python3
 import sys; sys.path.insert(0, \"$L\")
 from gatboxarchive.cli import main
 sys.exit(main([\"token\", \"add\", \"deck\", \"--role\", \"device\"]))" | grep -q "gbx_"'
+check "the sweep runs from it, and status reports it" 'cd "$T" && ARCHIVE_DATA="$T/data" python3 -c "
+import sys; sys.path.insert(0, \"$L\")
+from gatboxarchive.cli import main
+main([\"sweep\"]); sys.exit(main([\"status\"]))" | grep -q "integrity: last sweep"'
 
 echo "the unit and the real thing's guards:"
 if command -v systemd-analyze >/dev/null 2>&1; then
     # Only what it says about this unit: verify also reports on the host's own units (a CI
     # runner's xfs_scrub_all.service and walinuxagent.service warn about CPUAccounting=).
-    v=$(cd "$T" && systemd-analyze verify "$REPO/archive/gatbox-archive.service" 2>&1 | grep "gatbox-archive" | grep -v "is not executable\|Command /usr/local/bin\|User gatbox-archive\|Group gatbox-archive\|EnvironmentFile" )
-    check "systemd-analyze finds nothing to complain about in the unit" '[ -z "$v" ]'
-    [ -z "$v" ] || printf '        %s\n' "$v"
+    for u in gatbox-archive.service gatbox-archive-sweep.service gatbox-archive-sweep.timer; do
+        v=$(cd "$T" && systemd-analyze verify "$REPO/archive/$u" 2>&1 | grep "gatbox-archive" | grep -v "is not executable\|Command /usr/local/bin\|User gatbox-archive\|Group gatbox-archive\|EnvironmentFile" )
+        check "systemd-analyze finds nothing to complain about in $u" '[ -z "$v" ]'
+        [ -z "$v" ] || printf '        %s\n' "$v"
+    done
 else echo "  skip  no systemd-analyze"; fi
 check "the unit never lets the archive call out or see the system" 'grep -q "^IPAddressDeny=any" "$REPO/archive/gatbox-archive.service" && grep -q "^ProtectSystem=strict" "$REPO/archive/gatbox-archive.service" && grep -q "^NoNewPrivileges=yes" "$REPO/archive/gatbox-archive.service"'
+SW="$REPO/archive/gatbox-archive-sweep.service"
+check "the sweep: no network at all, idle priority, the archive's user, a memory cap, and it writes /srv/archive only (the rest by drop-in)" \
+    'grep -qx "PrivateNetwork=yes" "$SW" && grep -qx "IPAddressDeny=any" "$SW" && grep -qx "RestrictAddressFamilies=AF_UNIX" "$SW" && grep -qx "IOSchedulingClass=idle" "$SW" && grep -qx "Nice=19" "$SW" && grep -qx "User=gatbox-archive" "$SW" && grep -qx "MemoryMax=512M" "$SW" && [ "$(grep -c "^ReadWritePaths=" "$SW")" = 1 ] && grep -qx "ReadWritePaths=/srv/archive" "$SW" && grep -qx "ProtectSystem=strict" "$SW"'
+check "the timer: every 4 hours after the last run" 'grep -qx "OnUnitInactiveSec=4h" "$REPO/archive/gatbox-archive-sweep.timer" && grep -qx "WantedBy=timers.target" "$REPO/archive/gatbox-archive-sweep.timer"'
 out=$(ARCHIVE_PREFIX="$T/real" bash "$INSTALL" --check 2>&1)
 check "without the test knobs, --check says a data directory that isn't a mount would be refused" 'echo "$out" | grep -q "REFUSE .*not a mount point"'
 check "and a real run as a non-root user refuses before changing anything" '! ARCHIVE_PREFIX="$T/real" bash "$INSTALL" >/dev/null 2>&1 || [ "$(id -u)" = 0 ]; [ ! -e "$T/real/usr" ]'

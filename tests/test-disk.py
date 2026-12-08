@@ -1474,6 +1474,38 @@ def web_side(image):
         ff = done()
         check("... and back under widget-wars", code == 202 and ff.get("state") == "done"
               and any(i["image"] == image and i["machine"] == "widget-wars" for i in call("GET", "/api/disk/images")[1]["images"]))
+        # REFERENCES through gatbox-web (docs/plans/2026-12-08-sweep-and-fixtures.md; the job's own tests are tests/test-disk-refs.py)
+        code, r = call("GET", "/api/disk/references")
+        check("GET /api/disk/references: none marked yet", code == 200 and r["mounted"] and r["references"] == [])
+        check("POST /api/disk/reference: no mark -> 400; an image not in the store -> 400",
+              [call("POST", "/api/disk/reference", {"image": image})[0],
+               call("POST", "/api/disk/reference", {"image": "../x.img", "mark": True})[0]] == [400, 400])
+        code, r = call("POST", "/api/disk/reference", {"image": image, "mark": True, "note": "ran the game"})
+        rf = done()
+        code2, refs = call("GET", "/api/disk/references")
+        check("POST /api/disk/reference {mark: true} -> 202, the job marks it, and the list shows it with its note",
+              code == 202 and rf.get("op") == "reference" and rf.get("state") == "done" and code2 == 200
+              and [x["key"] for x in refs["references"]] == [image] and refs["references"][0]["note"] == "ran the game"
+              and refs["references"][0]["distrust"] is None
+              and any(i["image"] == image and i["reference"]["note"] == "ran the game" for i in call("GET", "/api/disk/images")[1]["images"]))
+        data = open(f"{STORE}/{image}", "rb").read()
+        usb_disk("sdr", len(data) + MiB, "WIDGET", "WIDGETDRIVE 1000", port=22, devnum="8:352", data=data)
+        dr = disk_of("sdr")
+        check("POST /api/disk/refcheck: a machine not on the roster -> 404",
+              call("POST", "/api/disk/refcheck", {"device": "sdr", "identity": dr["identity"], "machine": "nope"})[0] == 404)
+        code, r = call("POST", "/api/disk/refcheck", {"device": "sdr", "identity": dr["identity"], "machine": "widget-wars"})
+        rc = done()
+        check("POST /api/disk/refcheck -> 202 for the FOR machine (its MAME disks go along), and the job says MATCH with the reference",
+              code == 202 and r["machine"] == "widget-wars" and "disks" in r and rc.get("op") == "refcheck"
+              and rc["refcheck"]["state"] == "match" and rc["refcheck"]["ref"]["key"] == image and rc["refcheck"]["unread"] == MiB)
+        code, r = call("POST", "/api/disk/refcheck", {"device": "sdr", "identity": dr["identity"]})
+        rc = done()
+        check("... with no machine: every reference, and no MAME list sent (the job reads them all)",
+              code == 202 and r["machine"] == "unassigned" and "disks" not in r and rc["refcheck"]["state"] == "match")
+        call("POST", "/api/disk/reference", {"image": image, "mark": False})
+        rf = done()
+        check("... and UNMARK takes it off the list", rf.get("state") == "done" and call("GET", "/api/disk/references")[1]["references"] == [])
+        F.unplug("sdr")
         # IMPORT through gatbox-web (the owner, 2026-11-17)
         inc_ = f"{STORE}/_incoming"
         os.makedirs(inc_, exist_ok=True)

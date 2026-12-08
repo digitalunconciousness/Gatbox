@@ -14,6 +14,10 @@ against its SHA-256 (archive/gatboxarchive/diskstore.py); only "stored" counts a
 It reads the store and writes nothing to it. What it has sent and where it is, it keeps in its own state.json, which gatbox-web
 reads for the DISK tab (ARCHIVED, SENDING n %, and a line saying why nothing is moving).
 
+The archive re-hashes its copies once a week (its integrity sweep, docs/plans/2026-12-08-sweep-and-fixtures.md) and moves a damaged
+one aside. Each run keeps the archive's last check of each copy ("checked"), and sends a damaged one again when the deck's own copy
+matched at the deck's last sweep (the owner, 2026-12-08). Otherwise it is held, and the DISK tab says why ("held").
+
   gatbox-disk-send          one run (the timer's)
   gatbox-disk-send --status what state.json says
 """
@@ -28,6 +32,7 @@ import urllib.request
 
 sys.path.insert(0, os.environ.get("GATBOX_LIB", "/usr/local/lib/gatbox"))
 from gatboxlib import disks as DL  # noqa: E402
+from gatboxlib import sweep as SW  # noqa: E402
 
 PART = 8 * 1024 * 1024                       # the archive's part size (it says so in every answer; checked)
 SPOOL = os.environ.get("GATBOX_DISK_SPOOL", "/var/spool/gatbox-disk")
@@ -123,6 +128,46 @@ def save_state(st):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(st, f, indent=1)
     os.replace(tmp, os.path.join(STATE_DIR, "state.json"))
+
+
+def deck_checks():
+    """{sha256: the deck's sweep's last result for the image with that SHA-256}, from gatbox-disk-sweep's state.json (read-only)."""
+    try:
+        with open(os.path.join(os.environ.get("GATBOX_DISK_SWEEP_STATE", SW.STATE_DIR), "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    imgs = st.get("images") if isinstance(st, dict) else None
+    return {r["sha256"]: dict(r, image=k) for k, r in (imgs if isinstance(imgs, dict) else {}).items()
+            if isinstance(r, dict) and r.get("sha256")}
+
+
+def damaged_again(st, damaged, mine, ours):
+    """The archive's damaged copies (its sweep moved them aside): each one the deck's own copy matched at its last sweep comes out
+    of "sent", to be sent again, and is noted in "resent"; the rest are "held", with why. MINE: deck_checks(). OURS: {sha256: image}
+    of the store's images."""
+    sent, held = st.setdefault("sent", {}), {}
+    for d in damaged:
+        sha = d.get("sha256") if isinstance(d, dict) else None
+        if not sha:
+            continue
+        img = ours.get(sha)
+        r = mine.get(sha) or {}
+        if img is None:
+            held[sha] = {"image": None, "why": "the archive's copy is damaged and this deck no longer has the image"}
+        elif r.get("state") == "match":
+            if sha in sent:
+                sent.pop(sha)
+                st.setdefault("resent", {})[sha] = {"at": round(time.time(), 3), "image": img["image"], "damaged_at": d.get("at")}
+                log(f"{img['image']}: the archive's copy is damaged; this deck's matched at its last check, so it is sent again")
+        elif not r:
+            held[sha] = {"image": img["image"], "why": "the archive's copy is damaged; this deck's own copy hasn't been checked "
+                         "yet, so it waits for the deck's sweep (or SWEEP NOW)"}
+        else:
+            held[sha] = {"image": img["image"], "why": f"the archive's copy is damaged and this deck's own copy didn't match at its "
+                         f"last check ({r.get('state')}): not sent again"}
+    st["held"] = held
+    return held
 
 
 def disk_job_waiting():
@@ -257,11 +302,20 @@ def run():
         return end("off", "the archive has disk images off (ARCHIVE_DISKS, its RUNBOOK step 6b)")
     if code != 200:
         return end("error", f"the archive answered HTTP {code}: {b.get('error', '')}")
-    there = {i.get("sha256") for i in b.get("images", [])}
+    listed = [i for i in b.get("images", []) if isinstance(i, dict)]
+    there = {i.get("sha256") for i in listed}
+    # The archive's sweep's last check of each copy (an archive older than the sweep sends none: nothing is kept).
+    st["checked"] = {i["sha256"]: i["checked"] for i in listed if i.get("sha256") and isinstance(i.get("checked"), dict)}
     sent = st.setdefault("sent", {})
     for sha in there:                              # stored by an earlier run that stopped before it could say so
         sent.setdefault(sha, {"at": round(time.time(), 3)})
-    todo = sorted((i for i in DL.images() if i.get("sha256") and i["sha256"] not in sent), key=lambda i: i.get("started") or 0)
+    ours = DL.images()
+    held = damaged_again(st, [d for d in b.get("damaged") or [] if isinstance(d, dict) and d.get("sha256") not in there],
+                         deck_checks(), {i["sha256"]: i for i in ours if i.get("sha256")})
+    # A held one stays out even when this deck's state lost it from "sent": the archive would refuse bad bytes anyway (it checks
+    # every image against its SHA-256), but not sending them saves hours of the home network.
+    todo = sorted((i for i in ours if i.get("sha256") and i["sha256"] not in sent and i["sha256"] not in held),
+                  key=lambda i: i.get("started") or 0)
     if not todo:
         st.pop("current", None)
         return end("done", f"every image is on the archive ({len(sent)})")

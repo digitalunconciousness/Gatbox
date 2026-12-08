@@ -61,6 +61,10 @@ ReadWritePaths=-/var/spool/gatbox-logic
 ReadOnlyPaths=-/var/lib/gatbox-sync
 # gatbox-disk-send's state, for the DISK tab's ARCHIVED / SENDING and its line about the drain. Read-only, fails soft.
 ReadOnlyPaths=-/var/lib/gatbox-disk-send
+# The image integrity sweep: its results for the DISK tab and SYSTEM (read-only, fails soft), and SWEEP NOW's request, left in its
+# spool (the disk queue's group, setgid, which this service already holds). "-": start anyway before either exists.
+ReadOnlyPaths=-/var/lib/gatbox-disk-sweep
+ReadWritePaths=-/var/spool/gatbox-disk-sweep
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

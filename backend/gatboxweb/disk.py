@@ -12,6 +12,7 @@ armed for 30 seconds. The job checks all of that again before it writes. The spo
 gatbox-web joins; the devices' group is the job's alone (§9.3). The swap checklist is kept here, in gatbox-web's
 state, one record per write (keyed by its job id) or per checklist started on its own: the store is the job's to write.
 """
+import fcntl
 import json
 import os
 import re
@@ -22,6 +23,8 @@ import uuid
 
 from gatboxlib import disks as dl
 from gatboxlib import records as R
+from gatboxlib import refs as RF
+from gatboxlib import sweep as SW
 
 from . import config, hubs, roster
 from .live import LIVE
@@ -110,15 +113,99 @@ def send_summary(st=None):
                         "checking": bool(cur.get("checking"))} if cur else None}
 
 
+# --- the image integrity sweep (gatbox-disk-sweep: docs/plans/2026-12-08-sweep-and-fixtures.md) -----------------------------
+# gatbox-web only reads its state and leaves SWEEP NOW's request in its spool; the sweep is the one writer of its results.
+
+def _sweep_dir():
+    return os.environ.get("GATBOX_DISK_SWEEP_STATE", SW.STATE_DIR)
+
+
+def _sweep_spool():
+    return os.environ.get("GATBOX_DISK_SWEEP_SPOOL", SW.SPOOL)
+
+
+def sweep_state():
+    """gatbox-disk-sweep's state.json: {} before it ever ran."""
+    try:
+        with open(os.path.join(_sweep_dir(), "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _sweep_running():
+    """A sweep holds an exclusive lock on its .lock for the whole run: if a shared one can't be had now, one is running. A lock,
+    not the state's "running", because a power cut leaves that word behind, and chdman verify can go hours without a save."""
+    try:
+        fd = os.open(os.path.join(_sweep_dir(), ".lock"), os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def sweep_summary(st=None):
+    """GET /api/disk/sweep: the last run, the counts, each problem in words, what it is on now, and whether SWEEP NOW is waiting."""
+    st = sweep_state() if st is None else st
+    s = SW.summary(st, time.time())
+    s["running"] = _sweep_running()
+    run = s.get("run") or {}
+    if run.get("result") == "running" and not s["running"]:
+        s["run"] = dict(run, result="stopped", why="the sweep stopped without finishing (the Pi was restarted, or power was cut): "
+                                                     "the next run carries on")
+        s["current"] = None
+    s.update(asked=os.path.exists(os.path.join(_sweep_spool(), SW.NOW_FILE)), installed=os.path.isdir(_sweep_spool()),
+             all_since=st.get("all_since"), ran=bool(st))
+    return s
+
+
+def image_check(rel, sha256, st):
+    """One image's last sweep result, if it was checked against the SHA-256 its sidecar has now: {state, at, level, words}."""
+    r = ((st or {}).get("images") or {}).get(rel)
+    if not r or (r.get("sha256") and sha256 and r["sha256"] != sha256):
+        return None
+    return {"state": r.get("state"), "at": r.get("at"), "level": SW.level(r), "words": SW.words(r)}
+
+
+def sweep_now():
+    """POST /api/disk/sweep (SWEEP NOW, the Pi's own screen: the write gate): now.json in the sweep's spool. gatbox-disk-sweep.path
+    starts the sweep; pressed while one runs, the next one starts when it ends. Every image and CHD, due or not."""
+    sp = _sweep_spool()
+    if not os.path.isdir(sp):
+        raise Bad(503, "the sweep isn't installed (no spool)")
+    _store()
+    now = os.path.join(sp, SW.NOW_FILE)
+    if not os.path.exists(now):
+        tmp = os.path.join(sp, f".now-{uuid.uuid4().hex[:12]}.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"at": round(time.time(), 3)}, f)
+        os.replace(tmp, now)
+    return sweep_summary()
+
+
 def images():
     """GET /api/disk/images: the store's images from their sidecars, newest first. Never their bytes. The archive state is
-    gatbox-disk-send's where it has one (the sidecar is the disk job's and stays "pending")."""
+    gatbox-disk-send's where it has one (the sidecar is the disk job's and stays "pending"); "check" is the sweep's last result, and
+    "archive_check" the archive's sweep's last check of its copy (gatbox-disk-send keeps it)."""
     if not dl.store_mounted():
         return []
-    out, st = dl.images(), send_state()
+    out, st, sw = dl.images(), send_state(), sweep_state()
     sent, cur = st.get("sent") or {}, st.get("current") or {}
+    checked, held = st.get("checked") or {}, st.get("held") or {}
     for i in out:
-        if i.get("sha256") and i["sha256"] in sent:
+        i["check"] = image_check(i["image"], i.get("sha256"), sw)
+        if i.get("sha256") and isinstance(checked.get(i["sha256"]), dict):
+            i["archive_check"] = checked[i["sha256"]]           # the archive's sweep's last check of its copy: {at, state}
+        if i.get("sha256") and isinstance(held.get(i["sha256"]), dict):
+            i["archive"] = "held"                                # its copy there is damaged and this one isn't known good
+            i["archive_why"] = held[i["sha256"]].get("why")
+        elif i.get("sha256") and i["sha256"] in sent:
             i["archive"] = "uploaded"
         elif i.get("sha256") and i["sha256"] == cur.get("sha256"):
             i["archive"] = "sending"
@@ -348,6 +435,63 @@ def mame_request(body):
     return _queue({"op": "mame", "image": path, "machine": machine, "disks": disks})
 
 
+def references():
+    """GET /api/disk/references: the test-fixture library. Each image marked as a reference and each CHD in _chd/, with its MAME
+    answer, its last sweep check, and why the sweep says not to trust it (a phone reads this too)."""
+    if not dl.store_mounted():
+        return {"mounted": False, "references": [], "chds": []}
+    sw = sweep_state()
+    refs = []
+    for i in dl.images():
+        if i.get("reference"):
+            r = RF.image_ref(i["image"], i)
+            r.update(check=image_check(i["image"], i.get("sha256"), sw), distrust=RF.distrust(r, sw))
+            refs.append(r)
+    cs = []
+    for row in chds()["chds"]:
+        r = RF.chd_ref(row)
+        c = (sw.get("chds") or {}).get(row["file"])
+        r.update(check={"state": c.get("state"), "at": c.get("at"), "level": SW.level(c), "words": SW.words(c)} if c else None,
+                 distrust=RF.distrust(r, sw))
+        cs.append(r)
+    refs.sort(key=lambda r: (r["machine"] or "", r["label"] or ""))
+    return {"mounted": True, "references": refs, "chds": cs}
+
+
+def reference_request(body):
+    """POST /api/disk/reference {image, mark, note?}: MARK AS REFERENCE (mark true) or UNMARK, a disk job (the sidecar is the job's to
+    write, as FILE UNDER). The Pi's own screen (the write gate)."""
+    body = _obj(body)
+    _store()
+    path, img = _image(body.get("image"))
+    mark, note = body.get("mark"), body.get("note") or ""
+    if not isinstance(mark, bool):
+        raise Bad(400, "mark: true (a reference) or false (not one)")
+    if not isinstance(note, str) or len(note) > 500:
+        raise Bad(400, "note: at most 500 characters")
+    if mark and not img.get("sha256"):
+        raise Bad(409, "this image's record has no SHA-256, so a drive can't be checked against it")
+    return _queue({"op": "reference", "image": path, "mark": mark, "note": note.strip()})
+
+
+def refcheck_request(body):
+    """POST /api/disk/refcheck {device, identity, machine?}: CHECK AGAINST THE REFERENCES, a disk job that reads the drive and writes
+    nothing. MACHINE is the FOR machine; none or unassigned: every reference (the owner's answer, 2026-12-08). That machine's MAME
+    disks go with the request, as for MAME CHECK."""
+    from gatboxlib import chd
+    body = _obj(body)
+    _store()
+    d = _disk(body.get("device"), body.get("identity"))
+    machine = body.get("machine") or "unassigned"
+    if machine != "unassigned" and machine not in (roster.slugs() or set()):
+        raise Bad(404, f"not in the roster: {machine!r}")
+    req = {"op": "refcheck", "device": d["name"], "identity": d["identity"], "machine": machine}
+    if machine != "unassigned":
+        lib = roster.library(machine)
+        req["disks"] = chd.mame_disks(_mame_roms(), lib) if lib else {}
+    return _queue(req)
+
+
 def incoming():
     """GET /api/disk/incoming: the files waiting in the store's _incoming folder for IMPORT, and a label made from each name."""
     if not dl.store_mounted():
@@ -493,6 +637,13 @@ def tick(body):
 _row, _took, _drive_text, _contents_text = R.row, R.took, R.drive_text, R.contents_text   # shared with every record (gatboxlib/records.py)
 
 
+def _check_row(c):
+    """The record's line for the sweep: blank until the image's first check."""
+    if not c:
+        return _row("Last integrity check", None)
+    return _row("Last integrity check", c["words"], c["at"], {"ok": True, "bad": False}.get(c["level"]))
+
+
 def record(rel):
     """GET /api/disk/record?image=REL: the job record of one stored image, as sections of rows."""
     _store()
@@ -517,6 +668,7 @@ def record(rel):
             _row("Image bytes", f"{side['bytes']:,}" if isinstance(side.get("bytes"), int) else None),
             _row("Image SHA-256", side.get("sha256")), _row("Image SHA-1", side.get("sha1")),
             _row("Copied to the archive", {"pending": "queued, not sent yet", "uploaded": "in the archive", "none": "no: not for a machine, so it is not queued"}.get(arch, arch)),
+            _check_row(image_check(rel, side.get("sha256"), sweep_state())),
             _row("Notes", side.get("note") or None)]
     sections = [{"title": "THE READ", "rows": read}]
 

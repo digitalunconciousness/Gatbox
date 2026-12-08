@@ -79,7 +79,8 @@ def main():
                    ("POST", "/api/wifi", {}), ("DELETE", "/api/wifi/x", None), ("POST", "/api/specs/widget-wars/confirm", {}),
                    ("PUT", "/api/actuals/widget-wars", {}), ("DELETE", "/api/actuals/widget-wars", None),
                    ("POST", "/api/library/games", {}), ("POST", "/api/scan", {"code": "widget-wars"}),
-                   ("POST", "/kiosk/shutdown", None), ("POST", "/api/browse/index", {})]
+                   ("POST", "/kiosk/shutdown", None), ("POST", "/api/browse/index", {}), ("POST", "/api/disk/sweep", {}),
+                   ("POST", "/api/disk/reference", {}), ("POST", "/api/disk/refcheck", {})]
         got = {(m, p): phone(m, p, b) for m, p, b in refused}
         check("every one of them: 403", all(c == 403 for c in got.values()))
         for k, c in got.items():

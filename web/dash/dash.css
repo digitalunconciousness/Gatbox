@@ -144,6 +144,9 @@ ul.plain{margin:4px 0;padding-left:18px}
 .fld>b.mut{font:15px var(--mono)}
 .seg{display:flex;gap:8px}
 .seg button{flex:1}
+/* DISK's eight modes in one row on the 7": the labels stay 17 px, the padding gives */
+html.box .dk-modes{gap:6px}
+html.box .dk-modes button{padding:6px 8px}
 .seg button.on{color:var(--mag);border-color:var(--mag);box-shadow:0 0 10px rgba(255,46,159,.35) inset}
 .idline{font:15px var(--mono);min-height:22px}
 /* the one action a card is for: filled, so it stands apart from the plain buttons beside it */

@@ -205,7 +205,7 @@ check "the job runs as gatbox-disk with the queue group" \
     'grep -qx "User=gatbox-disk" "$DISKU" && grep -qx "SupplementaryGroups=gatbox-disk-queue" "$DISKU"'
 check "the job is ordered after the store's mount and never requires it (an unplugged drive must not jam the spool)" \
     'grep -qx "After=srv-gatbox-disks.mount" "$DISKU" && ! grep -qE "^(Requires|RequiresMountsFor|BindsTo)=" "$DISKU"'
-check "gatbox-disk.path is enabled and --check lists it" 'grep -q "svc gatbox-disk.path" "$BOOT" && grep -q "gatbox-disk.path gatbox-manuals.path gatbox-mame-roms.path gatbox-browse.socket gatbox-disk-send.timer; do" "$BOOT"'
+check "gatbox-disk.path is enabled and --check lists it" 'grep -q "svc gatbox-disk.path" "$BOOT" && grep -q "gatbox-disk.path gatbox-manuals.path gatbox-mame-roms.path gatbox-browse.socket gatbox-disk-send.timer" "$BOOT"'
 all_in() { local f=$1 w; shift; for w in "$@"; do grep -qF -- "$w" "$f" || return 1; done; }     # every string is in the file
 # FIND A MANUAL (the owner, 2026-11-16): the manuals job, which was written in the repo (2026-11-05) and never wired into the bootstrap, so
 # nothing on the Pi made its user, its spool or its units. It is installed the way the disk job is, and the owner reads the diff first.
@@ -224,7 +224,7 @@ check "the job runs as gatbox-fetch with the manuals group, no capabilities, and
 check "the user is made before gatbox-web restarts with that group (a missing group would stop it starting), and the sysusers step runs when the user is missing" \
     '[ "$(grep -n "systemd-sysusers /etc/sysusers.d" "$BOOT" | head -1 | cut -d: -f1)" -lt "$(grep -n "^svc gatbox-web.service" "$BOOT" | head -1 | cut -d: -f1)" ] && grep -q "! getent passwd gatbox-fetch" "$BOOT"'
 check "gatbox-manuals.path is enabled and --check lists it, the user and the spool" \
-    'grep -q "^svc gatbox-manuals.path" "$BOOT" && grep -q "gatbox-manuals.path gatbox-mame-roms.path gatbox-browse.socket gatbox-disk-send.timer; do" "$BOOT" && all_in "$BOOT" "user gatbox-fetch" "/var/spool/gatbox-manuals"'
+    'grep -q "^svc gatbox-manuals.path" "$BOOT" && grep -q "gatbox-manuals.path gatbox-mame-roms.path gatbox-browse.socket gatbox-disk-send.timer" "$BOOT" && all_in "$BOOT" "user gatbox-fetch" "/var/spool/gatbox-manuals"'
 # ROM lists for games added after the seed (phase D4, the owner, 2026-11-16: "wire in the ROM-list job"): the units were in the repo
 # marked NOT INSTALLED, and nothing in the bootstrap installed them.
 MRU="$REPO/backend/gatbox-mame-roms.service"
@@ -240,7 +240,7 @@ check "gatbox-web holds the group and may write the spool, nothing more" \
 check "the job: a DynamicUser with the spool's group, no network, no devices, no capabilities, writing only its spool" \
     'grep -qx "DynamicUser=yes" "$MRU" && grep -qx "SupplementaryGroups=gatbox-mame" "$MRU" && grep -qx "PrivateNetwork=yes" "$MRU" && grep -qx "PrivateDevices=yes" "$MRU" && grep -qx "CapabilityBoundingSet=" "$MRU" && grep -qx "ReadWritePaths=/var/spool/gatbox-mame" "$MRU"'
 check "gatbox-mame-roms.path is enabled and restarted on change, sysusers and tmpfiles run when the group or spool is missing, and --check lists them" \
-    'grep -q "^svc gatbox-mame-roms.path" "$BOOT" && grep -q "getent group gatbox-mame >/dev/null || ! getent passwd gatbox-disk-send >/dev/null; then" "$BOOT" && grep -q "\[ ! -d /var/spool/gatbox-mame \]" "$BOOT" && all_in "$BOOT" "group gatbox-mame" "/var/spool/gatbox-mame (tmpfiles.d)"'
+    'grep -q "^svc gatbox-mame-roms.path" "$BOOT" && grep -q "getent group gatbox-mame >/dev/null || ! getent passwd gatbox-disk-send >/dev/null" "$BOOT" && grep -q "\[ ! -d /var/spool/gatbox-mame \]" "$BOOT" && all_in "$BOOT" "group gatbox-mame" "/var/spool/gatbox-mame (tmpfiles.d)"'
 check "--check reports the user, group, spool, mountpoint and the owner's group" \
     'all_in "$BOOT" "user gatbox-disk" "group gatbox-disk-queue (sysusers" "/var/spool/gatbox-disk" "/srv/gatbox/disks" "+= gatbox-disk-queue"'
 # udev works out GROUP= when it loads a rule. On the Pi (2026-11-14) telling the running udevd to reload did not make it see the
@@ -313,13 +313,32 @@ for f in "tools/gatbox-disk-send +/usr/local/bin/gatbox-disk-send +755" "backend
     check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
 done
 check "the sender's timer is enabled by svc and listed by --check" \
-    'grep -q "^svc gatbox-disk-send.timer" "$BOOT" && grep -q "gatbox-browse.socket gatbox-disk-send.timer; do" "$BOOT" && grep -q "user gatbox-disk-send" "$BOOT"'
+    'grep -q "^svc gatbox-disk-send.timer" "$BOOT" && grep -q "gatbox-browse.socket gatbox-disk-send.timer" "$BOOT" && grep -q "user gatbox-disk-send" "$BOOT"'
 check "sysusers: its own user, in the disk spool's group only (to read the images), never the devices' group" \
     'grep -qE "^u gatbox-disk-send - " "$SYSU" && grep -qx "m gatbox-disk-send gatbox-disk-queue" "$SYSU" && ! grep -qE "^m gatbox-disk-send gatbox-disk$" "$SYSU"'
 check "the sender: the store and the spool read-only, nothing writable but its own state" \
     'grep -qx "ProtectSystem=strict" "$DSS" && grep -qx "ReadOnlyPaths=/srv/gatbox/disks" "$DSS" && grep -qx "StateDirectory=gatbox-disk-send" "$DSS" && ! grep -qE "^ReadWritePaths=" "$DSS"'
 check "... every address denied in the unit itself; only the bootstrap's drop-in opens the archive's one address" \
     'grep -qx "IPAddressDeny=any" "$DSS" && grep -qx "IPAddressAllow=localhost" "$DSS"'
+# The image integrity sweep (docs/plans/2026-12-08-sweep-and-fixtures.md): its own user, the store read-only, no network, SWEEP NOW's spool.
+DWS="$REPO/backend/gatbox-disk-sweep.service"; DWP="$REPO/backend/gatbox-disk-sweep.path"; WEB="$REPO/backend/gatbox-web.service"
+for f in "tools/gatbox-disk-sweep +/usr/local/bin/gatbox-disk-sweep +755" "backend/gatbox-disk-sweep.service +/etc/systemd/system/gatbox-disk-sweep.service +644" \
+         "backend/gatbox-disk-sweep.timer +/etc/systemd/system/gatbox-disk-sweep.timer +644" \
+         "backend/gatbox-disk-sweep.path +/etc/systemd/system/gatbox-disk-sweep.path +644" \
+         "backend/gatboxlib/sweep.py +/usr/local/lib/gatbox/gatboxlib/sweep.py +644" \
+         "backend/gatboxlib/refs.py +/usr/local/lib/gatbox/gatboxlib/refs.py +644"; do
+    check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
+done
+check "the sweep's timer and path unit are enabled by svc and listed by --check, with its user and spool" \
+    'grep -q "^svc gatbox-disk-sweep.timer .*gatboxlib" "$BOOT" && grep -q "^svc gatbox-disk-sweep.path" "$BOOT" && grep -q "gatbox-disk-sweep.timer gatbox-disk-sweep.path; do" "$BOOT" && all_in "$BOOT" "user gatbox-disk-sweep" "/var/spool/gatbox-disk-sweep (tmpfiles.d: SWEEP NOW)" "! getent passwd gatbox-disk-sweep" "[ ! -d /var/spool/gatbox-disk-sweep ]"'
+check "sysusers: its own user, in the disk spool's group only (to read the images), never the devices' group" \
+    'grep -qE "^u gatbox-disk-sweep - " "$SYSU" && grep -qx "m gatbox-disk-sweep gatbox-disk-queue" "$SYSU" && ! grep -qE "^m gatbox-disk-sweep gatbox-disk$" "$SYSU"'
+check "tmpfiles: SWEEP NOW's spool, 2770 and the queue's group, so gatbox-web can leave a request and the sweep remove it" \
+    'grep -qE "^d /var/spool/gatbox-disk-sweep +2770 gatbox-disk-sweep gatbox-disk-queue -$" "$REPO/bootstrap/files/tmpfiles-gatbox.conf"'
+check "the sweep: the store and the disk spool read-only, writable only its own state and SWEEP NOW's spool, no network, idle I/O" \
+    'grep -qx "ProtectSystem=strict" "$DWS" && grep -qx "ReadOnlyPaths=/srv/gatbox/disks" "$DWS" && grep -qx "ReadOnlyPaths=-/var/spool/gatbox-disk" "$DWS" && grep -qx "StateDirectory=gatbox-disk-sweep" "$DWS" && [ "$(grep -c "^ReadWritePaths=" "$DWS")" = 1 ] && grep -qx "ReadWritePaths=-/var/spool/gatbox-disk-sweep" "$DWS" && grep -qx "PrivateNetwork=yes" "$DWS" && grep -qx "RestrictAddressFamilies=AF_UNIX" "$DWS" && grep -qx "PrivateDevices=yes" "$DWS" && grep -qx "IOSchedulingClass=idle" "$DWS" && ! grep -qxE "(Supplementary)?Groups?=(.* )?gatbox-disk( .*)?" "$DWS"'
+check "SWEEP NOW: the path unit watches now.json and starts the sweep; gatbox-web may write that spool and read the results" \
+    'grep -qx "PathExists=/var/spool/gatbox-disk-sweep/now.json" "$DWP" && grep -qx "Unit=gatbox-disk-sweep.service" "$DWP" && grep -qx "ReadWritePaths=-/var/spool/gatbox-disk-sweep" "$WEB" && grep -qx "ReadOnlyPaths=-/var/lib/gatbox-disk-sweep" "$WEB"'
 # LOGIC (docs/plans/2026-12-07-logic.md): the analyzer's firmware, the job's own user, the archive and the spool.
 LGS="$REPO/backend/gatbox-logic.service"; LGP="$REPO/backend/gatbox-logic.path"
 for f in "tools/gatbox-logic +/usr/local/bin/gatbox-logic +755" "backend/gatbox-logic.service +/etc/systemd/system/gatbox-logic.service +644" \
@@ -394,13 +413,15 @@ check "the camera-raw preview reader is in the manifest: the browser imports it 
 check "the COMPARE module is in the manifest: gatbox-browse imports it at start, and a missing file would stop the whole drive browser, not only COMPARE" \
     'grep -q "^backend/gatboxlib/browsehash.py " "$BOOT"'
 check "the bootstrap enables and starts the socket, and --check lists it and the user" \
-    'grep -q "^svc gatbox-browse.socket" "$BOOT" && grep -q "gatbox-browse.socket gatbox-disk-send.timer; do" "$BOOT" && grep -q "create     user gatbox-browse" "$BOOT"'
+    'grep -q "^svc gatbox-browse.socket" "$BOOT" && grep -q "gatbox-browse.socket gatbox-disk-send.timer" "$BOOT" && grep -q "create     user gatbox-browse" "$BOOT"'
 if command -v systemd-analyze >/dev/null 2>&1; then
     # the unit files read cleanly: no unknown directive and no syntax error (an unknown user or a missing program is fine here)
     out=$(systemd-analyze verify "$BRK" "$BRS" 2>&1 | grep -iE "unknown (key|section|lvalue)|failed to parse|bad (unit|setting)|invalid" | head -3)
     check "systemd-analyze reads both units with no unknown directive or syntax error" '[ -z "$out" ]'
     out=$(systemd-analyze verify "$REPO/backend/gatbox-manuals.path" "$MANU" "$REPO/backend/gatbox-mame-roms.path" "$MRU" 2>&1 | grep -iE "unknown (key|section|lvalue)|failed to parse|bad (unit|setting)|invalid" | head -3)
     check "systemd-analyze reads the manuals job's and the chip-list job's units with no unknown directive or syntax error" '[ -z "$out" ]'
+    out=$(systemd-analyze verify "$DWS" "$REPO/backend/gatbox-disk-sweep.timer" "$DWP" 2>&1 | grep -iE "unknown (key|section|lvalue)|failed to parse|bad (unit|setting)|invalid" | head -3)
+    check "systemd-analyze reads the sweep's service, timer and path unit with no unknown directive or syntax error" '[ -z "$out" ]'
 else
     echo "  skip  systemd-analyze verify of the drive browser's and the manuals job's units (systemd-analyze not installed)"
 fi

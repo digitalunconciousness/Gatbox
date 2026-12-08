@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "backend"))
@@ -205,6 +206,61 @@ def run(tmp):
     code, out = tool()
     check("an image the archive already holds (its state lost): taken as sent, nothing uploaded",
           st().get("result") == "done" and a_sha in st()["sent"] and "sent " not in out)
+    for s in (tun, prv):
+        s.shutdown()
+
+    print("a damaged copy on the archive (its integrity sweep, 2026-12-08):")
+    from gatboxarchive import sweep as ASWEEP  # noqa: E402
+    arc3 = Archive(Config({"ARCHIVE_DATA": f"{tmp}/adata", "ARCHIVE_TUNNEL_BIND": "127.0.0.1:0", "ARCHIVE_PRIVATE_BIND": "127.0.0.1:0",
+                           "ARCHIVE_DISKS": f"{tmp}/adisks"}))
+    tun, prv = make_servers(arc3)
+    for s in (tun, prv):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    # The same deck, pointed at this archive: only the address changes (the token line stays as it is).
+    kept = [ln for ln in open(conf).read().splitlines() if not ln.startswith("ARCHIVE_LAN_URL=")]
+    open(conf, "w").write("\n".join([f"ARCHIVE_LAN_URL=http://127.0.0.1:{prv.server_address[1]}", *kept]) + "\n")
+    for sha in (a_sha, b_sha):                                 # a bad sector under each of two copies
+        with open(f"{tmp}/adisks/stored/{sha[:2]}/{sha}.img", "r+b") as f:
+            f.write(b"\xff\x00\xff")
+    ASWEEP.run(f"{tmp}/adata", f"{tmp}/adisks", arc3.files.root, every=True, say=lambda m: None)
+    check("(the archive's sweep moved both aside)", sorted(d["sha256"] for d in ASWEEP.damaged(f"{tmp}/adisks")) == sorted([a_sha, b_sha]))
+    dsweep = f"{tmp}/dsweep"
+    os.makedirs(dsweep)
+    now = time.time()
+    json.dump({"images": {"widget-wars/WW-HDD.img": {"sha256": a_sha, "bytes": len(a), "at": now, "state": "match"},
+                          "unassigned/CAMERA-CARD.img": {"sha256": b_sha, "bytes": len(b), "at": now, "state": "mismatch"}}},
+              open(f"{dsweep}/state.json", "w"))
+    code, out = tool(GATBOX_DISK_SWEEP_STATE=dsweep)
+    s_ = st()
+    check("the one this deck's sweep found matching is sent again, and stored: the archive's copy is good again",
+          code == 0 and s_.get("result") == "done" and a_sha in s_["sent"] and a_sha in s_.get("resent", {})
+          and open(f"{tmp}/adisks/stored/{a_sha[:2]}/{a_sha}.img", "rb").read() == a
+          and "WW-HDD.img: the archive's copy is damaged; this deck's matched at its last check, so it is sent again" in out)
+    check("the one whose own copy didn't match is held, not sent, saying why",
+          b_sha not in [i["sha256"] for i in arc3.disks.list()] and "mismatch" in s_["held"][b_sha]["why"]
+          and s_["held"][b_sha]["image"] == "unassigned/CAMERA-CARD.img")
+    check("the archive's last check of each copy is kept (the new copy not checked yet)",
+          s_["checked"].get(c_sha, {}).get("state") == "match" and a_sha not in s_["checked"])
+    os.environ["GATBOX_DISK_SEND_STATE"] = state
+    ims = {i["label"]: i for i in WD.images()}
+    check("gatbox-web: the held one says HELD and why; another shows the archive's check of its copy",
+          ims["CAMERA-CARD"]["archive"] == "held" and "didn't match" in ims["CAMERA-CARD"]["archive_why"]
+          and ims["WW-LATER"]["archive_check"]["state"] == "match" and ims["WW-HDD"]["archive"] == "uploaded")
+    os.remove(f"{dsweep}/state.json")
+    s_ = st()
+    s_["sent"].pop(b_sha)                                      # and even with this deck's state lost
+    json.dump(s_, open(f"{state}/state.json", "w"))
+    code, out = tool(GATBOX_DISK_SWEEP_STATE=dsweep)
+    check("this deck's sweep has never run: still held, waiting for it", b_sha in st()["held"] and "hasn't been checked" in st()["held"][b_sha]["why"]
+          and b_sha not in [i["sha256"] for i in arc3.disks.list()] and "sending unassigned/CAMERA-CARD.img" not in out)
+    json.dump({"images": {"unassigned/CAMERA-CARD.img": {"sha256": b_sha, "bytes": len(b), "at": time.time(), "state": "match"}}},
+              open(f"{dsweep}/state.json", "w"))
+    s_ = st()
+    s_["sent"][b_sha] = {"at": 1}
+    json.dump(s_, open(f"{state}/state.json", "w"))
+    tool(GATBOX_DISK_SWEEP_STATE=dsweep)
+    check("once it matches at the deck's next check, the next run sends it again and nothing is held",
+          b_sha in [i["sha256"] for i in arc3.disks.list()] and st()["held"] == {} and ASWEEP.damaged(f"{tmp}/adisks") == [])
     for s in (tun, prv):
         s.shutdown()
 

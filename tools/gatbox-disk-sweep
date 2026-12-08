@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""gatbox-disk-sweep: re-hash the image store's images against the SHA-256 they were read with, and verify the reference CHDs.
+
+The owner's pick of 2026-11-17, built 2026-12-08 (docs/plans/2026-12-08-sweep-and-fixtures.md): a bad sector on the store is found
+before the image is wanted for a WRITE, not by WRITE's own check before its first byte.
+
+gatbox-disk-sweep.timer starts it some hours after the last run ended, and gatbox-disk-sweep.path when SWEEP NOW leaves now.json in
+its spool. Each run checks what is due (gatboxlib/sweep.py: a week since the last check, or never checked), the longest-unchecked
+first: each image's bytes against its sidecar's SHA-256 (twice when they differ, so a mismatch is two reads alike), each CHD in
+_chd/ with `chdman verify`. It stops the moment a disk job is queued or running, as gatbox-disk-send does, and never takes the disk
+job's lock: imaging always comes first.
+
+It reads the store and writes nothing to it. Its one write is its own state.json (format in gatboxlib/sweep.py), which gatbox-web
+reads for the DISK tab and SYSTEM, and the disk job for which references can be trusted.
+
+  gatbox-disk-sweep            one run: what is due
+  gatbox-disk-sweep --all      every image and CHD, due or not (SWEEP NOW)
+  gatbox-disk-sweep --status   what state.json says (--json for all of it)
+"""
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.environ.get("GATBOX_LIB", "/usr/local/lib/gatbox"))
+from gatboxlib import chd as CHD  # noqa: E402
+from gatboxlib import disks as DL  # noqa: E402
+from gatboxlib import sweep as SW  # noqa: E402
+
+DISK_SPOOL = os.environ.get("GATBOX_DISK_SPOOL", "/var/spool/gatbox-disk")
+STATE_DIR = os.environ.get("STATE_DIRECTORY") or SW.STATE_DIR
+CHUNK = 4 << 20
+SAVE_EVERY = 5.0                          # seconds between writes of where the current image has got to
+CHD_TIMEOUT = float(os.environ.get("GATBOX_SWEEP_CHD_TIMEOUT", str(6 * 3600)))
+
+
+class Waiting(Exception):
+    """A disk job was queued or started: the sweep stops where it is."""
+
+
+class StoreGone(Exception):
+    """The store was unplugged during the sweep."""
+
+
+class ReadError(Exception):
+    def __init__(self, where, why):
+        super().__init__(why)
+        self.where, self.why = where, why
+
+
+def log(msg):
+    print(f"gatbox-disk-sweep: {msg}", flush=True)
+
+
+def disk_job_waiting():
+    return any(os.path.exists(os.path.join(DISK_SPOOL, n)) for n in ("request.json", "running.json"))
+
+
+def load_state():
+    try:
+        with open(os.path.join(STATE_DIR, "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = os.path.join(STATE_DIR, "state.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, indent=1)
+    os.chmod(tmp, 0o644)                  # gatbox-web and the disk job read it
+    os.replace(tmp, os.path.join(STATE_DIR, "state.json"))
+
+
+# --- what is on the store --------------------------------------------------------------------------------------------------
+
+def entries(store):
+    """({image: {"sha256" (or "sha1" on a sidecar too old for one), "bytes"}}, [images with no sidecar], [sidecars with no image]),
+    all store-relative. Folders whose names start with "_" are the store's own (_chd, _browse, _exports, _incoming), not images."""
+    ents, gone = {}, []
+    for side in sorted(glob.glob(os.path.join(store, "*", "*.json"))):
+        rel_dir = os.path.basename(os.path.dirname(side))
+        if rel_dir.startswith("_") or side.endswith(".read.json") or not os.path.realpath(side).startswith(store + os.sep):
+            continue
+        try:
+            with open(side, encoding="utf-8") as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(j, dict) or not (j.get("sha256") or j.get("sha1")):
+            continue
+        rel = os.path.relpath(side[:-5] + ".img", store)
+        if not os.path.isfile(side[:-5] + ".img"):
+            gone.append(rel)
+            continue
+        e = {"sha256": j["sha256"]} if j.get("sha256") else {"sha1": j["sha1"]}
+        e["bytes"] = j.get("bytes") if isinstance(j.get("bytes"), int) else None
+        ents[rel] = e
+    norecord = []
+    for img in sorted(glob.glob(os.path.join(store, "*", "*.img"))):
+        rel = os.path.relpath(img, store)
+        if not rel.startswith("_") and rel not in ents and os.path.realpath(img).startswith(store + os.sep):
+            norecord.append(rel)
+    return ents, norecord, gone
+
+
+def chd_entries(store):
+    out = {}
+    for p in sorted(glob.glob(os.path.join(store, CHD.CHD_DIR, "*"))):
+        if p.lower().endswith(".chd") and os.path.isfile(p):
+            st = os.stat(p)
+            out[os.path.basename(p)] = {"bytes": st.st_size, "mtime": int(st.st_mtime)}
+    return out
+
+
+def size_words(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
+
+
+# --- reading ---------------------------------------------------------------------------------------------------------------
+
+def hash_file(path, algo, progress):
+    """The file's digest, read 4 MiB at a time. A hole reads as zeros without touching the drive. What has been read is dropped from
+    the page cache as it goes (a sweep reads more than the Pi's memory, and a second read must come from the drive). Raises Waiting
+    when a disk job is queued, StoreGone when the store went away, ReadError for a read error that isn't that."""
+    h = hashlib.new(algo)
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)
+        except (AttributeError, OSError):
+            pass
+        buf = bytearray(CHUNK)
+        view = memoryview(buf)
+        done = 0
+        while True:
+            if disk_job_waiting():
+                raise Waiting()
+            try:
+                n = os.preadv(fd, [view], done)
+            except OSError as e:
+                if not DL.store_mounted():
+                    raise StoreGone() from None
+                raise ReadError(done, e.strerror or str(e)) from None
+            if n == 0:
+                break
+            h.update(view[:n])
+            try:
+                os.posix_fadvise(fd, done, n, os.POSIX_FADV_DONTNEED)
+            except (AttributeError, OSError):
+                pass
+            done += n
+            progress(done)
+        view.release()
+        return h.hexdigest()
+    finally:
+        os.close(fd)
+
+
+def check_image(store, rel, e, progress):
+    """One image against its sidecar: {"state", ...} (gatboxlib/sweep.py says what each state means)."""
+    path = os.path.join(store, rel)
+    size = os.path.getsize(path)
+    if e.get("bytes") is not None and size != e["bytes"]:
+        return {"state": "size", "error": f"{size:,} bytes; its record says {e['bytes']:,}"}
+    algo = "sha256" if e.get("sha256") else "sha1"
+    want = e[algo]
+    try:
+        first = hash_file(path, algo, progress)
+        if first == want:
+            return {"state": "match"}
+        second = hash_file(path, algo, progress)          # read again before saying the bytes changed
+    except ReadError as r:
+        return {"state": "unreadable", "where": r.where, "error": r.why}
+    if second != first:
+        return {"state": "unstable", "got": [first, second]}
+    return {"state": "mismatch", "got": first}
+
+
+def verify_chd(path):
+    """`chdman verify -i PATH`: the CHD's own checksums. Its output goes to a file, not a pipe: a long verify prints a progress line
+    a moment, and a pipe nobody reads would stop it. Stopped (Waiting) when a disk job is queued."""
+    with tempfile.TemporaryFile(mode="w+") as out:
+        p = subprocess.Popen([CHD.CHDMAN, "verify", "-i", path], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        t0 = time.monotonic()
+        while p.poll() is None:
+            if disk_job_waiting():
+                p.kill()
+                p.wait()
+                raise Waiting()
+            if time.monotonic() - t0 > CHD_TIMEOUT:
+                p.kill()
+                p.wait()
+                return {"state": "unreadable", "error": f"chdman verify took more than {CHD_TIMEOUT / 3600:g} hours"}
+            time.sleep(0.5)
+        out.seek(0)
+        lines = [ln.strip() for ln in out.read().replace("\r", "\n").splitlines() if ln.strip()]
+    if p.returncode == 0:
+        return {"state": "ok"}
+    return {"state": "bad", "error": (lines[-1] if lines else f"exit {p.returncode}")[:300]}
+
+
+# --- a run -----------------------------------------------------------------------------------------------------------------
+
+def run(every=False):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    lock = os.open(os.path.join(STATE_DIR, ".lock"), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log("a sweep is already running")
+        return 0
+    try:
+        return _run(every)
+    finally:
+        os.close(lock)
+
+
+def _run(every):
+    st = load_state()
+    started = time.time()
+    now_file = os.path.join(SW.SPOOL, SW.NOW_FILE)
+    if os.path.exists(now_file):              # SWEEP NOW: every image and CHD, due or not
+        every = True
+        try:
+            # Removed before anything else, whatever this run then finds: left in place, the path unit would start the sweep again
+            # the moment it ended. The pass itself is kept in all_since below until it is finished.
+            os.remove(now_file)
+        except OSError:
+            pass
+    if every:
+        st["all_since"] = round(started, 3)
+    since = st.get("all_since")               # a full pass that a disk job or an unplugged store stopped: carried on now
+    st["run"] = {"started": round(started, 3), "ended": None, "result": "running", "why": "", "all": bool(since), "checked": 0}
+    st["current"] = None
+    last = [0.0]
+
+    def save(force=False):
+        if force or time.monotonic() - last[0] >= SAVE_EVERY:
+            last[0] = time.monotonic()
+            save_state(st)
+
+    def end(result, why):
+        st["run"].update(ended=round(time.time(), 3), result=result, why=why)
+        st["current"] = None
+        save(force=True)
+        log(f"{result}: {why}")
+        return 0
+
+    if not DL.store_mounted():
+        return end("no_store", "the image store isn't connected: its images are checked the next time it is")
+    if disk_job_waiting():
+        return end("waiting", "a disk job is queued or running: the sweep waits for it" + (" (SWEEP NOW too)" if since else ""))
+    store = os.path.realpath(DL.DISKS)
+    ents, norecord, gone = entries(store)
+    imgs, chds = st.setdefault("images", {}), st.setdefault("chds", {})
+    for k in list(imgs):                      # an image taken away with its record: nothing left to say about it
+        if k not in ents and k not in norecord and k not in gone:
+            del imgs[k]
+    for k in norecord:
+        imgs[k] = {"state": "no_record", "at": round(started, 3)}
+    for k in gone:
+        if (imgs.get(k) or {}).get("state") != "gone":
+            imgs[k] = {"state": "gone", "at": round(started, 3)}
+    cents = chd_entries(store)
+    for k in list(chds):
+        if k not in cents:
+            del chds[k]
+    todo = [("image", k) for k in SW.due(ents, imgs, started, SW.INTERVAL, since=since)]
+    todo += [("chd", k) for k in SW.due(cents, chds, started, SW.INTERVAL, since=since)]
+    save(force=True)
+    bad = 0
+    for kind, key in todo:
+        old = (imgs if kind == "image" else chds).get(key) or {}
+        e = ents[key] if kind == "image" else cents[key]
+        cur = {"kind": kind, "image": key, "bytes": e.get("bytes"), "done": 0}
+        st["current"] = cur
+        save(force=True)
+
+        def progress(done, cur=cur):
+            cur["done"] = done
+            save()
+        size = on_drive = None
+        if kind == "image":
+            try:
+                fst = os.stat(os.path.join(store, key))
+                size, on_drive = fst.st_size, fst.st_blocks * 512
+            except OSError:
+                pass
+        t0 = time.monotonic()
+        try:
+            r = check_image(store, key, e, progress) if kind == "image" else verify_chd(os.path.join(store, CHD.CHD_DIR, key))
+        except Waiting:
+            return end("waiting", f"a disk job was queued: the sweep stopped at {key} and carries on from there next time")
+        except StoreGone:
+            return end("no_store", f"the image store went away during the sweep, at {key}")
+        except OSError as err:                # the file went away between the listing and the read
+            r = {"state": "unreadable", "error": err.strerror or str(err)}
+        took = time.monotonic() - t0
+        r.update(e, at=round(time.time(), 3), took=round(took, 1))
+        if r["state"] == "unreadable":
+            r["fails"] = (old.get("fails") or 1) + 1 if old.get("state") == "unreadable" else 1
+        (imgs if kind == "image" else chds)[key] = r
+        st["run"]["checked"] += 1
+        bad += SW.level(r) in ("warn", "bad")
+        # A match read the file once: its size, the part on the drive (the rest are holes, read as zeros without the drive) and the
+        # rate, so the journal times the store where it is plugged in now.
+        rate = (f"; {size_words(size)}, {size_words(on_drive)} of it on the drive, {size / took / 1e6:.0f} MB/s"
+                if r["state"] == "match" and size and on_drive is not None and took > 0 else "")
+        log(f"{key}: {r['state']} ({r['took']} s{rate}){': ' + SW.words(r) if r['state'] not in ('match', 'ok') else ''}")
+    st.pop("all_since", None)
+    n = st["run"]["checked"]
+    if not n:
+        return end("done", "nothing was due")
+    return end("done", f"{n} checked, " + (f"{bad} with a problem" if bad else "all good"))
+
+
+def status(as_json):
+    st = load_state()
+    if as_json:
+        print(json.dumps(st, indent=1))
+        return 0
+    s = SW.summary(st, time.time())
+    r = s["run"] or {}
+    print(f"last run: {r.get('result', 'never')}{': ' + r['why'] if r.get('why') else ''}")
+    c = s["counts"]
+    print(f"{s['images']} images and {s['chds']} CHDs: {c['ok']} good, {c['warn']} to watch, {c['bad']} bad, "
+          f"{c['info']} with no record, {c['unchecked']} not checked yet")
+    for p in s["problems"]:
+        print(f"  {p['level'].upper():5} {p['key']}: {p['words']}")
+    return 0
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__)
+        return 0
+    if "--status" in argv:
+        return status("--json" in argv)
+    return run(every="--all" in argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -16,7 +16,8 @@ as zeros and takes no room, so an 80 GB image with 10 GB on it takes about 10 GB
 back the same way, so the SHA-256 is still the one announced.
 
 Room: a new image is refused (507) when it would leave less than `reserve` bytes free, counting what the images still arriving
-have yet to write. Nothing here deletes a stored image.
+have yet to write. Nothing here deletes a stored image. The archive's sweep (sweep.py) moves one whose bytes no longer hash to its
+name into <root>/damaged/, kept, and the deck sends it again.
 """
 import hashlib
 import json
@@ -240,8 +241,9 @@ class DiskStore:
             out["why"] = meta["why"]
         return out
 
-    def list(self):
-        """What is stored, newest first: each image's SHA-256, size, and what its sidecar says it is."""
+    def list(self, checked=None):
+        """What is stored, newest first: each image's SHA-256, size, and what its sidecar says it is. CHECKED ({sha256: {at,
+        state}}, the archive's sweep): each image's last check, an addition the deck keeps."""
         out = []
         base = os.path.join(self.root, "stored")
         for d in sorted(os.listdir(base)):
@@ -257,5 +259,8 @@ class DiskStore:
                         side = json.load(f)
                 except (OSError, ValueError):
                     side = {}
-                out.append(dict(st, machine=side.get("machine"), label=side.get("label"), sha1=side.get("sha1")))
+                row = dict(st, machine=side.get("machine"), label=side.get("label"), sha1=side.get("sha1"))
+                if checked is not None:
+                    row["checked"] = checked.get(sha)
+                out.append(row)
         return sorted(out, key=lambda r: r.get("stored_at") or 0, reverse=True)

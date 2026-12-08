@@ -1379,6 +1379,7 @@
     renderHeader();
     if (S.view !== "system") return;
     S.writes = await api("GET", "/api/writes?limit=1").catch(() => null);   // the WRITES tile: how many, and the last
+    S.sweep = await api("GET", "/api/disk/sweep").catch(() => null);        // the Image integrity tile
     if (S.view !== "system") return;
     const d = S.sys, G = clear($("#sy-grid"));
     const tile = (title, rows, cls) => {
@@ -1579,6 +1580,7 @@
     const wb = el("button", null, "WRITES");
     wb.addEventListener("click", () => openWrites(""));
     wt.appendChild(add(el("div", "btnrow"), wb));
+    integrityTile(tile);
     tile("Software", [installedRow, ...Object.entries(v).map(([k, x]) => [k, x])]);
     if (d.errors && Object.keys(d.errors).length) tile("Couldn't read", Object.entries(d.errors).map(([k, x]) => [k, x, "warn"]));
     if (!BOX) {                                     // the 7" has no way back from a page it leaves for
@@ -1588,6 +1590,33 @@
       G.appendChild(lk);
     }
     $("#sy-kiosk").classList.toggle("hide", !S.local);
+  }
+  // SYSTEM's Image integrity tile: the sweep's last run, what it found, and SWEEP NOW (the owner, 2026-12-08), which checks every
+  // image and CHD, due or not. The Pi's own screen only (the server's write gate); a phone reads the tile.
+  function integrityTile(tile) {
+    const sw = S.sweep;
+    if (!sw) return tile("Image integrity", [["sweep", "couldn't be read", "warn"]]);
+    if (!sw.installed) return tile("Image integrity", [["sweep", "not installed yet: the next bootstrap run installs it", "mut"]]);
+    const run = sw.run || {}, n = sw.counts || {}, cur = sw.current;
+    const rows = [
+      ["last sweep", !sw.ran ? "not run yet" : sw.running ? "running now"
+        : `${stamp(run.ended || run.started)} · ` + (run.result === "done" ? (run.checked ? `${run.checked} checked` : "nothing was due") : run.why || run.result),
+       run.result === "no_store" ? "warn" : null],
+      ["now", sw.running && cur ? `checking ${base(cur.image || cur.key || "")}` + (cur.bytes ? ` (${Math.floor(100 * (cur.done || 0) / cur.bytes)} %)` : "") : null, "cy"],
+      ["checked", sw.ran ? `${sw.images} image${sw.images === 1 ? "" : "s"}, ${sw.chds} CHD${sw.chds === 1 ? "" : "s"}` : null],
+      ["found", sw.ran ? (n.bad ? `${n.bad} failed` : n.warn ? `${n.warn} read error${n.warn === 1 ? "" : "s"}: tried again next run` : "all match") : null,
+       n.bad ? "bad" : n.warn ? "warn" : "ok"],
+      ...(sw.problems || []).slice(0, 6).map(p => [p.kind === "chd" ? "CHD" : "image", `${base(p.key)}: ${p.words}`, p.level]),
+      ["each one", "re-hashed once a week; the sweep looks every 4 hours"],
+      ["SWEEP NOW", sw.asked ? "asked: it starts within a few seconds, or when the running one ends" : null, "cy"]];
+    const c = tile("Image integrity", rows);
+    if (!S.local) { c.appendChild(el("div", "mut", "SWEEP NOW is on the Pi's own screen.")); return c; }
+    const b = el("button", null, "SWEEP NOW");
+    b.disabled = !!sw.asked;
+    b.addEventListener("click", () => api("POST", "/api/disk/sweep", {})
+      .then(() => { toast("SWEEP NOW: every image and CHD, at the lowest priority. A disk job pauses it."); loadSystem(); }).catch(fail));
+    c.appendChild(add(el("div", "btnrow"), b));
+    return c;
   }
   // EXIT KIOSK / SHUT DOWN: this screen only (the server refuses them from anywhere else), hold to confirm
   document.querySelectorAll("#sy-kiosk .hold").forEach(b => {
@@ -3115,10 +3144,14 @@
   const DISK_MEDIA = [["hdd", "HDD"], ["cf", "CF"], ["sd", "SD"], ["ssd", "SSD"]];
   const DISK_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
   const DISK_DOING = {read: "READING", retry: "RETRYING", check: "CHECKING", write: "WRITING", format_check: "CHECKING", format: "FORMATTING", mame: "MAME CHECK OF",
-                      file: "FILING", import: "IMPORTING"};
+                      file: "FILING", import: "IMPORTING", refcheck: "CHECKING", reference: "MARKING"};
 
   const loadImages = () => Promise.all([api("GET", "/api/disk/images"), api("GET", "/api/disk/incoming").catch(() => null)])
-    .then(([r, inc]) => { K.images = r.images; K.send = r.send; K.incoming = inc; renderDisk(); }).catch(() => {});
+    .then(([r, inc]) => {
+      K.images = r.images; K.send = r.send; K.sweep = r.sweep; K.incoming = inc;
+      if (K.refs !== undefined) loadRefs();          // a MARK or UNMARK just ended, or the store came back
+      renderDisk();
+    }).catch(() => {});
   async function loadDisk() {
     let st;
     try { st = await api("GET", "/api/disk"); } catch (e) { return; }
@@ -3189,11 +3222,13 @@
       const c = el("div", "card");
       add(c, el("h2", null, "Drives on USB"), driveTiles(st, null, null, 0), driveInfoBlock(st),
           el("div", "mut", "READ, WRITE and FORMAT are on the Pi's own screen."));
-      add(B, c, checklistCard(), recordCard(), el("div", "card mut", "FILES, for looking inside an image, is on the Pi's own screen."), diskImagesCard(st));
+      add(B, c, checklistCard(), recordCard(), el("div", "card mut", "FILES, for looking inside an image, is on the Pi's own screen."), diskImagesCard(st),
+          referencesCard(st));
       return;
     }
-    const seg = el("div", "seg");
-    for (const [k, t] of [["read", "READ"], ["write", "WRITE"], ["format", "FORMAT"], ["swap", "SWAP"], ["records", "RECORDS"], ["files", "FILES"], ["checklist", "CHECKLIST"]]) {
+    const seg = el("div", "seg dk-modes");
+    for (const [k, t] of [["read", "READ"], ["write", "WRITE"], ["format", "FORMAT"], ["swap", "SWAP"], ["refs", "REFERENCES"], ["records", "RECORDS"],
+                          ["files", "FILES"], ["checklist", "CHECKLIST"]]) {
       const b = el("button", K.mode === k ? "on" : null, t);
       b.addEventListener("click", () => { K.mode = k; if (k === "files" || k === "records") loadImages(); if (k === "files") fbIndexLoad(); if (k === "format") loadFormats(); renderDisk(); });
       seg.appendChild(b);
@@ -3203,6 +3238,7 @@
     else if (K.mode === "format") diskFormatPanel(B, st);
     else if (K.mode === "swap") B.appendChild(swapCard(st));
     else if (K.mode === "records") B.appendChild(recordCard());
+    else if (K.mode === "refs") B.appendChild(referencesCard(st));
     else if (K.mode === "files") B.appendChild(filesCard(st));
     else if (K.mode === "checklist") B.appendChild(checklistCard());
     else diskReadPanel(B, st);
@@ -3215,6 +3251,8 @@
         el("span", sto.mounted ? "mut" : "warn", sto.mounted ? (sto.total ? `${GB(sto.free)} free of ${GB(sto.total)}` : "")
                                                        : "Plug in the image-store drive: READ and WRITE wait for it."));
     if (!st.spool) c.appendChild(el("span", "bad", "The disk service isn't installed yet (no spool)."));
+    const it = sto.mounted ? integrityText(K.sweep, K.images) : null;
+    if (it) c.appendChild(el("span", "dk-integrity " + it[1], it[0]));
     return c;
   }
   // the drives on USB as tiles: a drive that can be picked is a button; the store, an empty slot, a mounted drive or
@@ -3243,6 +3281,7 @@
     const what = r.op === "check" || r.op === "format_check" || r.op === "format" ? r.device : r.op === "write" ? `${base(r.image)} → ${r.device}`
                : r.op === "mame" ? base(r.image) : r.op === "file" ? `${base(r.image)} under ${machineWord(r.machine)}`
                : r.op === "import" ? `${r.file} as ${machineWord(r.machine)}/${r.label}`
+               : r.op === "refcheck" ? `${r.device} against the references` : r.op === "reference" ? base(r.image)
                : `${r.label || ""}${r.device ? " · " + r.device : ""}`;
     c.appendChild(el("h2", null, `${s.verify_only ? "VERIFYING" : DISK_DOING[r.op] || "WORKING"} ${what}`));
     const bar = el("div", "dk-bar"), fill = el("div");
@@ -3308,6 +3347,24 @@
       line(m.why, m.state === "match" ? "mut" : "warn");
       if (m.where && m.where.length) line("Where: " + m.where.slice(0, 6).map(([o, n]) => `${GB(o)} (${n.toLocaleString("en-US")} bytes)`).join(", ")
                                           + (m.places > 6 ? ` and ${m.places - 6} more` : ""), "mut");
+    } else if (s.op === "refcheck" && s.state === "done" && s.refcheck) {
+      const r = s.refcheck, written = r.verdict === "written";
+      const [word, cls] = {match: ["MATCHES A REFERENCE", "ok"], differs: [written ? "DIFFERS: WRITTEN TO" : "DIFFERS", written ? "cy" : "warn"],
+                           none: ["NO REFERENCE", "mut"]}[r.state] || ["CHECKED", "mut"];
+      big(word, cls);
+      line(`${s.device} · ${driveName(s.identity)} · ${exact(r.drive_bytes)} · for ${machineWord(r.machine)}`);
+      line(r.why, r.state === "differs" && !written ? "warn" : "mut");
+      if (r.where && r.where.length) line("Where: " + r.where.slice(0, 6).map(([o, n]) => `${GB(o)} (${n.toLocaleString("en-US")} bytes)`).join(", ")
+                                          + (r.places > 6 ? ` and ${r.places - 6} more` : ""), "mut");
+      if ((r.tried || []).length > 1 || (r.state !== "match" && (r.tried || []).length))
+        line("Tried: " + r.tried.map(t => t.name + (t.match ? " (matches)" : "")).join(", "), "mut");
+      for (const k of r.skipped || []) line(`Left out: ${k.name}: ${k.why}`, "mut");
+      line("Only read: nothing was written to the drive.", "mut");
+    } else if (s.op === "reference" && s.state === "done") {
+      big(s.reference ? "MARKED AS A REFERENCE" : "NOT A REFERENCE", s.reference ? "ok" : "mut");
+      line(base(s.image));
+      line(s.reference ? (s.reference.note ? "note: " + s.reference.note : "Its record changed; its bytes didn't.")
+                       : "Its record changed; its bytes didn't. Drives are no longer checked against it.", "mut");
     } else if (s.op === "import" && s.state === "done") {
       big("IMPORTED", "ok");
       line(base((s.stored || {}).path || ""));
@@ -3441,6 +3498,7 @@
     pick.addEventListener("click", pickDiskImage);
     ir.appendChild(pick);
     p.appendChild(ir);
+    if (K.image) p.appendChild(checkLine(K.image) || el("span"));
     if (!imgs.length) p.appendChild(el("div", "mut", st.store.mounted ? "No images in the store yet: READ a drive first."
                                                                     : "The images are on the image store: plug it in."));
     add(p, el("h2", null, "2 · TARGET"),
@@ -3609,6 +3667,131 @@
   const MAME_WORD = {match: ["MAME DISK: MATCH", "ok"], written: ["MAME DISK, WRITTEN TO", "cy"], other: ["NOT MAME'S DISK", "warn"],
                      shorter: ["SHORTER THAN MAME'S DISK", "warn"], no_reference: ["NO REFERENCE CHD", "mut"], no_disk: ["NO MAME DISK", "mut"]};
   const loadChds = () => api("GET", "/api/disk/chd").then(r => { K.chds = r; renderDisk(); }).catch(() => {});
+
+  // --- the integrity sweep and REFERENCES (docs/plans/2026-12-08-sweep-and-fixtures.md) --------------------------------------
+  // gatbox-disk-sweep re-hashes each stored image once a week and verifies the CHDs; gatbox-web only reads what it found. A
+  // reference is an image marked as known good, or a CHD in _chd/: a drive is checked against them by reading it, never writing.
+  const CHECK_WORD = {mismatch: "MISMATCH", unstable: "READS DIFFER", unreadable: "READ ERROR", size: "WRONG SIZE", gone: "IMAGE GONE",
+                      no_record: "NO RECORD", bad: "CHD FAILED"};
+  const day = t => stamp(t).slice(0, 10);
+  const daysAgo = t => {
+    const d = Math.floor(((Date.now() + S.offset) / 1000 - t) / 86400);
+    return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  };
+  function checkTag(c) {                             // one image's or CHD's last check, as a tag; nothing before the sweep's first run
+    if (!c || !c.state) return K.sweep && K.sweep.ran ? el("span", "tag mut", "NOT CHECKED YET") : null;
+    if (c.level === "ok") return el("span", "tag ok", "CHECKED " + daysAgo(c.at).toUpperCase());
+    return el("span", "tag " + (c.level === "info" ? "mut" : c.level), CHECK_WORD[c.state] || c.state.toUpperCase());
+  }
+  function checkLine(x) {                            // a failed check in words, with the archive's copy beside it
+    const c = x.check;
+    if (!c || (c.level !== "bad" && c.level !== "warn")) return null;
+    if (c.level === "warn") return el("div", "warn", `Its last check: ${c.words}.`);
+    const ac = x.archive_check;
+    return el("div", "bad", `${CHECK_WORD[c.state] || c.state.toUpperCase()}, ${day(c.at)}: ${c.words}`
+              + (x.started ? ` (read ${day(x.started)})` : "") + ". Don't write it."
+              + (ac && ac.state === "match" ? ` The archive's copy (checked ${day(ac.at)}) matches.`
+                 : x.archive === "uploaded" ? " The archive has a copy." : ""));
+  }
+  function integrityText(sw, imgs) {                 // [text, class] for the store line; null when the sweep isn't installed
+    if (!sw || !sw.installed) return null;
+    const n = sw.counts || {}, run = sw.run || {}, cur = sw.current;
+    if (sw.running && cur) return [`INTEGRITY: checking ${base(cur.image || cur.key || "")}`
+                                   + (cur.bytes ? ` (${Math.floor(100 * (cur.done || 0) / cur.bytes)} %)` : ""), "cy"];
+    if (!sw.ran) return [`INTEGRITY: not checked yet${sw.asked ? " · SWEEP NOW asked" : " (the sweep runs every 4 hours)"}`, "mut"];
+    const what = `${sw.images} image${sw.images === 1 ? "" : "s"} and ${sw.chds} CHD${sw.chds === 1 ? "" : "s"}`;
+    const state = n.bad ? `${n.bad} FAILED` : n.warn ? `${n.warn} read error${n.warn === 1 ? "" : "s"}, tried again next run` : "all match";
+    const arc = (imgs || []).filter(x => x.archive_check && x.archive_check.at), held = (imgs || []).filter(x => x.archive === "held");
+    const arcBad = arc.filter(x => x.archive_check.state !== "match").length;
+    return [`INTEGRITY: ${what}, ${state} · last check ${stamp(run.ended || run.started)}`
+            + (arc.length ? ` · the archive's copies: ${arc.length} checked, ${arcBad ? arcBad + " with a problem" : "all match"}` : "")
+            + (held.length ? ` · ${held.length} damaged there, held` : ""),
+            n.bad ? "bad" : n.warn || arcBad || held.length ? "warn" : "mut"];
+  }
+  const loadRefs = () => api("GET", "/api/disk/references").then(r => { K.refs = r; renderDisk(); }).catch(() => {});
+  function refcheckFor() {                           // the FOR machine; NOT ARCADE (unassigned): every reference
+    return K.machine || (S.st && S.st.machine) || "unassigned";
+  }
+  async function markReference() {
+    const imgs = (K.images || []).filter(x => !x.reference && x.sha256);
+    const pick = await pickFrom("Which image is known good?", imgs.map(x => ({
+      key: x.image, title: x.label || base(x.image), find: [x.image.toLowerCase(), (x.label || "").toLowerCase(), x.machine || ""],
+      sub: `${machineWord(x.machine)} · ${GB(x.bytes)} · ${(x.media || "").toUpperCase()} · ${stamp(x.started)}`})));
+    if (!pick) return;
+    const note = await keypad({title: "Where it's known good (e.g. RAN IN THE CABINET): optional", max: 120, keep: true});
+    if (note === null) return;
+    api("POST", "/api/disk/reference", {image: pick, mark: true, note})
+      .then(() => toast(`MARK queued: ${base(pick)}`)).catch(fail);
+  }
+  function referencesCard(st) {
+    const c = el("div", "card dk-refs"), ctl = S.local, R = K.refs;
+    add(c, el("h2", null, "References"),
+        el("div", "mut", "Known-good copies a drive is checked against: images marked here, and MAME's own disks in the store's _chd folder."));
+    if (!st.store.mounted) { c.appendChild(el("div", "mut", "Plug in the image store to see them.")); return c; }
+    if (R === undefined) { K.refs = null; loadRefs(); }
+    if (!R) { c.appendChild(el("div", "mut", "Reading the references…")); return c; }
+    if (ctl) {                                       // CHECK A DRIVE: reads it, writes nothing
+      add(c, el("h3", null, "Check a drive"));
+      const ds = st.disks || [];
+      const src = K.rsrc && ds.find(d => d.name === K.rsrc.name && d.role === "ok" && sameDrive(d.identity, K.rsrc.identity));
+      if (K.rsrc && !src) K.rsrc = null;
+      add(c, driveTiles(st, d => { K.rsrc = {name: d.name, identity: d.identity}; renderDisk(); }, src, 0), machineRow());
+      const go = el("button", "primary", "CHECK AGAINST THE REFERENCES");
+      go.disabled = !(src && st.spool && !st.busy);
+      go.addEventListener("click", () => api("POST", "/api/disk/refcheck", {device: src.name, identity: src.identity, machine: refcheckFor()})
+        .then(() => toast(`CHECK queued: ${src.name}`)).catch(e => { fail(e); loadDisk(); }));
+      const m = refcheckFor();
+      add(c, add(el("div", "btnrow"), go), el("div", "mut", (m === "unassigned" ? "Against every reference (NOT ARCADE)." : `Against ${machineWord(m)}'s references.`)
+                                              + " It reads the drive once and writes nothing to it."));
+    }
+    const refs = R.references || [], chds = R.chds || [];
+    add(c, el("h3", null, `Marked images (${refs.length})`));
+    if (!refs.length) c.appendChild(el("div", "mut", "None yet. Mark an image you know works, such as a card that ran the game."));
+    for (const r of refs) {
+      const row = el("div", "dk-img");
+      add(row, el("b", null, (r.label || base(r.key)) + " "),
+          r.media ? el("span", "tag cy", r.media.toUpperCase()) : null,
+          MAME_WORD[r.mame] ? el("span", "tag " + MAME_WORD[r.mame][1], MAME_WORD[r.mame][0]) : null,
+          checkTag(r.check),
+          el("div", "mut", `${machineWord(r.machine)} · ${GB(r.bytes)} · SHA-256 ${(r.sha256 || "").slice(0, 8)}${r.at ? " · marked " + day(r.at) : ""}`),
+          r.note ? el("div", null, "note: " + r.note) : null,
+          r.distrust ? el("div", "warn", `Left out of every check: ${r.distrust}.`) : null);
+      if (ctl) {
+        const img = (K.images || []).find(x => x.image === r.key);
+        const w = el("button", null, "WRITE IT"), nb = el("button", null, "NOTE"), ub = el("button", null, "UNMARK");
+        w.disabled = !img || !!r.distrust;
+        w.addEventListener("click", () => { K.image = img; K.mode = "write"; renderDisk(); });
+        nb.disabled = ub.disabled = st.busy;
+        nb.addEventListener("click", async () => {
+          const note = await keypad({title: "Where it's known good", max: 120, value: r.note || "", keep: true});
+          if (note === null) return;
+          api("POST", "/api/disk/reference", {image: r.key, mark: true, note}).then(() => toast("NOTE queued")).catch(fail);
+        });
+        ub.addEventListener("click", async () => {
+          if (!await confirmBox(`UNMARK ${r.label || base(r.key)}?`, "Drives are no longer checked against it. The image stays in the store.", "UNMARK")) return;
+          api("POST", "/api/disk/reference", {image: r.key, mark: false}).then(() => toast(`UNMARK queued: ${r.label || base(r.key)}`)).catch(fail);
+        });
+        row.appendChild(add(el("div", "btnrow"), w, nb, ub));
+      }
+      c.appendChild(row);
+    }
+    if (ctl) {
+      const mk = el("button", null, "MARK AN IMAGE AS A REFERENCE");
+      mk.disabled = st.busy || !(K.images || []).some(x => !x.reference && x.sha256);
+      mk.addEventListener("click", markReference);
+      c.appendChild(add(el("div", "btnrow"), mk));
+    }
+    add(c, el("h3", null, `MAME's disks in _chd (${chds.length})`));
+    if (!chds.length) c.appendChild(el("div", "mut", "None. Copy MAME's CHD for a game into the store's _chd folder."));
+    for (const r of chds) {
+      add(c, add(el("div", "dk-img"), el("b", null, r.label + " "), checkTag(r.check),
+                 el("div", "mut", (r.set ? `MAME ${r.set}${r.desc ? " · " + r.desc : ""}${r.disk ? " · disk " + r.disk : ""}` : "not a MAME disk this Pi knows")
+                                  + (r.bytes ? " · " + GB(r.bytes) : "")),
+                 r.distrust ? el("div", "warn", `Left out of every check: ${r.distrust}.`) : null));
+    }
+    if (!ctl) c.appendChild(el("div", "mut", "CHECK, MARK and WRITE IT are on the Pi's own screen."));
+    return c;
+  }
   function diskImagesCard(st) {
     const c = el("div", "card"), imgs = K.images;
     c.appendChild(el("h2", null, "Images in the store"));
@@ -3637,16 +3820,23 @@
     for (const x of imgs.slice(0, 20)) {
       const sp = x.sending || {}, pct = sp.parts ? Math.floor(100 * (sp.have || 0) / sp.parts) : 0;
       const r = el("div", "dk-img"), arch = {pending: ["ARCHIVE PENDING", "mut"], uploaded: ["ARCHIVED", "ok"], none: ["NOT QUEUED (FILE UNDER queues it)", "mut"],
-                                             sending: [sp.checking ? "ARCHIVE CHECKING IT" : `SENDING ${pct} %`, "cy"]}[x.archive];
+                                             sending: [sp.checking ? "ARCHIVE CHECKING IT" : `SENDING ${pct} %`, "cy"],
+                                             held: ["ARCHIVE COPY DAMAGED, HELD", "warn"]}[x.archive];
+      const ac = x.archive_check;
       add(r, el("b", null, (x.label || base(x.image)) + " "),
           x.media ? el("span", "tag cy", x.media.toUpperCase()) : null,
           x.imported ? el("span", "tag cy", "IMPORTED") : el("span", "tag " + (x.reads === 2 ? "ok" : "mut"), x.reads === 2 ? "READ TWICE, MATCH" : "READ ONCE"),
           arch ? el("span", "tag " + arch[1], arch[0]) : null,
           MAME_WORD[x.mame] ? el("span", "tag " + MAME_WORD[x.mame][1], MAME_WORD[x.mame][0]) : null,
+          x.reference ? el("span", "tag cy", "REFERENCE") : null,
+          checkTag(x.check),
           el("div", "mut", `${machineWord(x.machine)} · ${GB(x.bytes)}${takes(x)} · ${stamp(x.started)} · SHA-1 ${(x.sha1 || "").slice(0, 8)}`
                            + (x.source ? " · from " + x.source : "")
                            + (x.fingerprint != null ? " · fingerprint " + x.fingerprint.toLocaleString("en-US") : "")
-                           + (x.also_read ? ` · read again ${x.also_read} time${x.also_read > 1 ? "s" : ""}` : "")));
+                           + (x.also_read ? ` · read again ${x.also_read} time${x.also_read > 1 ? "s" : ""}` : "")
+                           + (ac && ac.at ? ` · the archive's copy checked ${day(ac.at)}: ${ac.state === "match" ? "matches" : CHECK_WORD[ac.state] || ac.state}` : "")),
+          checkLine(x),
+          x.archive === "held" && x.archive_why ? el("div", "warn", x.archive_why) : null);
       if (S.local && x.machine && x.machine !== "unassigned") {
         const mb = el("button", "mini", x.mame && x.mame !== "not run" ? "MAME CHECK AGAIN" : "MAME CHECK");
         mb.disabled = st.busy;

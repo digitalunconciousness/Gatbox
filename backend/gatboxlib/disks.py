@@ -252,7 +252,8 @@ def images():
                     "reads": j.get("reads"), "also_read": len(j.get("also_read") or []),
                     "fingerprint": (j.get("fingerprint") or {}).get("nonzero"),
                     "mame": (j.get("mame") or {}).get("state"), "archive": (j.get("archive") or {}).get("state"),
-                    "imported": src.get("imported"), "allocated": _allocated(img)})
+                    "imported": src.get("imported"), "allocated": _allocated(img),
+                    "reference": j.get("reference") if isinstance(j.get("reference"), dict) else None})
     return sorted(out, key=lambda i: i.get("started") or 0, reverse=True)
 
 

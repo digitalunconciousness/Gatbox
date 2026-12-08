@@ -229,7 +229,7 @@ def setup():
     except OSError:
         pass
     global FD
-    for d in ("log", "run", "ctrl", "cache", "data", "led", "spool", "dspool", "mspool"):
+    for d in ("log", "run", "ctrl", "cache", "data", "led", "spool", "dspool", "mspool", "dsweep", "swspool"):
         os.makedirs(os.path.join(T, d))
     # the DISK tab's drives: one on the dock, the image store, an empty card slot (invented names, plain files)
     FD = FakeDisks(f"{T}/disk")
@@ -347,6 +347,7 @@ def setup():
                GATBOX_MANUALS_SPOOL=f"{T}/mspool", GATBOX_SYSFS=FD.sys, GATBOX_DEV=FD.dev, GATBOX_MOUNTINFO=FD.mountinfo, GATBOX_UDEV=FD.udev,
                GATBOX_DISKS=FD.store, GATBOX_DISK_SPOOL=f"{T}/dspool", GATBOX_BROWSE_SOCK=f"{T}/browse.sock",
                GATBOX_DISK_SEND_STATE=f"{T}/dsend", GATBOX_IMPORT_SETTLE="0",
+               GATBOX_DISK_SWEEP_STATE=f"{T}/dsweep", GATBOX_DISK_SWEEP_SPOOL=f"{T}/swspool",
                GATBOX_LOGIC=f"{T}/logic", GATBOX_LOGIC_SPOOL=f"{T}/lspool", GATBOX_SYS_USB=f"{T}/usb",
                GATBOX_SIGROK=FAKE_SIGROK, FAKE_SIGROK_REAL=SIGROK or "")
     # A stand-in fls in front of the real one: it adds one line a drive cannot be made to give here, an entry whose inode another file
@@ -1489,6 +1490,112 @@ def main():
         shot("23g-disk-imported")
         for p_ in glob.glob(f"{FD.store}/gauntlet-legends/carnevil-hdd_*"):     # later checks count the store's images
             os.remove(p_)
+
+        # --- the integrity sweep and REFERENCES (docs/plans/2026-12-08-sweep-and-fixtures.md) -----------------------------------
+        print("the integrity sweep and REFERENCES:")
+        ww_rel = f"gauntlet-legends/{stored[0]}"
+        INTEG = "((document.querySelector('#dk-body .dk-integrity') || {}).textContent || '')"
+        click('[data-view="meter"]'); click('[data-view="disk"]')
+        check("before the sweep ever ran: the store line says INTEGRITY: not checked yet, and no image carries a check",
+              settles(c, f"{INTEG}.includes('INTEGRITY: not checked yet')", 10) and settles(c, f"!!{WWROW}", 10)
+              and not q(f"{WWROW}.textContent.includes('CHECKED')"))
+        sw_env = FD.env(GATBOX_LIB=os.path.join(REPO, "backend"), GATBOX_DISK_SPOOL=f"{T}/dspool",
+                        GATBOX_DISK_SWEEP_SPOOL=f"{T}/swspool", GATBOX_DISK_SWEEP_STATE=f"{T}/dsweep")
+        sweep_run = lambda: subprocess.run([sys.executable, os.path.join(REPO, "tools/gatbox-disk-sweep")], env=sw_env,   # noqa: E731
+                                           capture_output=True, text=True, timeout=120)
+        sweep_run()
+        click('[data-view="meter"]'); click('[data-view="disk"]')
+        check("after a sweep (the real gatbox-disk-sweep over the store): INTEGRITY, all match, with the time; the image CHECKED TODAY",
+              settles(c, f"{INTEG}.includes('all match') && {INTEG}.includes('last check')", 10)
+              and settles(c, f"!!{WWROW} && {WWROW}.textContent.includes('CHECKED TODAY')", 10))
+        sst = json.load(open(f"{T}/dsweep/state.json"))
+        good = json.dumps(sst)
+        sst["images"][ww_rel].update(state="mismatch", got="0" * 64)
+        json.dump(sst, open(f"{T}/dsweep/state.json", "w"))
+        json.dump({"at": time.time(), "result": "done", "why": "every image is on the archive (1)", "sent": {ww_side["sha256"]: {"at": time.time()}},
+                   "checked": {ww_side["sha256"]: {"at": time.time() - 2 * 86400, "state": "match"}}}, open(f"{T}/dsend/state.json", "w"))
+        click('[data-view="meter"]'); click('[data-view="disk"]')
+        check("a MISMATCH: the store line, in red, says 1 FAILED and that the archive's copy matches; the image is tagged MISMATCH "
+              "and says not to write it, and that the archive's copy (checked 2 days ago) matches",
+              settles(c, f"{INTEG}.includes('1 FAILED')", 10) and q("document.querySelector('#dk-body .dk-integrity').classList.contains('bad')")
+              and "the archive's copies: 1 checked, all match" in q(INTEG)
+              and settles(c, f"!!{WWROW} && {WWROW}.textContent.includes('MISMATCH')", 10) and "Don't write it." in q(f"{WWROW}.textContent")
+              and "The archive's copy (checked" in q(f"{WWROW}.textContent"))
+        check("... on the 7\": no text under 14 px on the tab", q(BOX_SMALL) == [])
+        q(f"{WWROW}.scrollIntoView()")
+        time.sleep(0.3)
+        shot("23p-disk-integrity-mismatch")
+        open(f"{T}/dsweep/state.json", "w").write(good)
+        os.remove(f"{T}/dsend/state.json")
+
+        click('[data-view="system"]')
+        icard = "[...document.querySelectorAll('#sy-grid .card')].find(c => (c.querySelector('h2') || {}).textContent === 'Image integrity')"
+        check("SYSTEM: an Image integrity tile: the last sweep, what it found, how often, and SWEEP NOW (the owner, 2026-12-08)",
+              settles(c, f"!!{icard} && {icard}.textContent.includes('all match')", 15) and "once a week" in q(f"{icard}.textContent")
+              and q(f"[...{icard}.querySelectorAll('button')].some(b => b.textContent === 'SWEEP NOW')"))
+        q(f"[...{icard}.querySelectorAll('button')].find(b => b.textContent === 'SWEEP NOW').click()")
+        check("SWEEP NOW leaves its request in the sweep's spool (gatbox-disk-sweep.path starts it); the tile says so, and the button waits",
+              settles(c, f"!!{icard} && {icard}.textContent.includes('asked')", 15) and os.path.exists(f"{T}/swspool/now.json")
+              and q(f"[...{icard}.querySelectorAll('button')].find(b => b.textContent === 'SWEEP NOW').disabled"))
+        check("... the tile's button is a 56 px target, and no text on SYSTEM is under 14 px",
+              q(f"[...{icard}.querySelectorAll('button')].every(b => b.getBoundingClientRect().height >= 55.5)") and q(BOX_SMALL) == [])
+        q(f"{icard}.scrollIntoView()")
+        time.sleep(0.3)
+        shot("25a-system-integrity")
+        r_ = sweep_run()
+        check("the sweep takes the request as it starts and checks every image, due or not",
+              not os.path.exists(f"{T}/swspool/now.json") and "1 checked" in r_.stdout + r_.stderr)
+
+        click('[data-view="disk"]')
+        dk_seg("REFERENCES")
+        check("REFERENCES: no marked image yet, no CHD in _chd, the drives to check, and MARK AN IMAGE AS A REFERENCE",
+              dk_has("Marked images (0)") and dk_has("MAME's disks in _chd (0)") and dk_has("Check a drive")
+              and q("[...document.querySelectorAll('#dk-body button')].some(b => b.textContent === 'MARK AN IMAGE AS A REFERENCE')"))
+        q("document.querySelector('#pane h2').textContent = ''")
+        dk_tap("MARK AN IMAGE AS A REFERENCE")
+        c.wait("!document.querySelector('#sheet').classList.contains('hide') && document.querySelector('#pane h2').textContent.startsWith('Which image')", 10)
+        q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.textContent.startsWith('WW-HDD')).click()")
+        c.wait("!!document.querySelector('#pane .kp-field')", 10)
+        tap_keys("WORKS")
+        ww_json = f"{FD.store}/gauntlet-legends/{stored[0][:-4]}.json"
+        check("MARK runs as a disk job: MARKED AS A REFERENCE with its note; the sidecar has the mark, and the bytes are untouched",
+              dk_has("MARKED AS A REFERENCE", 30) and dk_has("note: WORKS")
+              and (json.load(open(ww_json)).get("reference") or {}).get("note") == "WORKS")
+        REFROW = "[...document.querySelectorAll('#dk-body .dk-refs .dk-img')].find(r => r.textContent.startsWith('WW-HDD'))"
+        check("... REFERENCES lists it (its machine, its check, its note) with WRITE IT, NOTE and UNMARK",
+              settles(c, f"!!{REFROW}", 15) and "Marked images (1)" in text("#dk-body .dk-refs") and "CHECKED TODAY" in q(f"{REFROW}.textContent")
+              and q(f"[...{REFROW}.querySelectorAll('button')].map(b => b.textContent).join(' ')") == "WRITE IT NOTE UNMARK")
+        dk_tile("sda")
+        dk_tap("CHECK AGAINST THE REFERENCES")
+        check("CHECK AGAINST THE REFERENCES on sda, the drive it was read from: MATCHES A REFERENCE, naming it; only read",
+              dk_has("MATCHES A REFERENCE", 30) and dk_has("MATCHES WW-HDD (gauntlet-legends), byte for byte")
+              and dk_has("nothing was written to the drive"))
+        check("... on the 7\": every button in REFERENCES is a 56 px target, no text under 14 px",
+              q("[...document.querySelectorAll('#dk-body .dk-refs button')].every(b => b.getBoundingClientRect().height >= 55.5)") and q(BOX_SMALL) == [])
+        shot("23q-disk-references-match")
+        sda_dev = f"{FD.dev}/sda"
+        with open(sda_dev, "r+b") as f:                    # the game wrote its audits: 16 bytes changed in one place
+            f.seek(MiB + 4096)
+            was = f.read(16)
+            f.seek(MiB + 4096)
+            f.write(bytes(b ^ 0x5A for b in was))
+        dk_tap("CHECK AGAINST THE REFERENCES")
+        check("a drive that differs in one place from it: DIFFERS: WRITTEN TO, how many bytes and where",
+              dk_has("DIFFERS: WRITTEN TO", 30) and dk_has("16 bytes in 1 place") and dk_has("Where: "))
+        shot("23r-disk-references-differs")
+        with open(sda_dev, "r+b") as f:
+            f.seek(MiB + 4096)
+            f.write(was)
+        q("document.querySelector('#pane h2').textContent = ''")
+        q(f"[...{REFROW}.querySelectorAll('button')].find(b => b.textContent === 'UNMARK').click()")
+        c.wait("!document.querySelector('#sheet').classList.contains('hide') && document.querySelector('#pane h2').textContent.startsWith('UNMARK')", 10)
+        q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'UNMARK').click()")
+        check("UNMARK (after a yes): NOT A REFERENCE, and its record loses the mark",
+              dk_has("NOT A REFERENCE", 30) and "reference" not in json.load(open(ww_json)) and dk_has("Marked images (0)"))
+        settles(c, "![...document.querySelectorAll('#dk-body button')].find(b => b.textContent === 'CHECK AGAINST THE REFERENCES').disabled", 10)
+        dk_tap("CHECK AGAINST THE REFERENCES")
+        check("with none: NO REFERENCE, saying how to make one", dk_has("NO REFERENCE for gauntlet-legends", 30) and dk_has("Mark a known-good image"))
+        dk_seg("READ")
         FORROW = "[...document.querySelectorAll('#dk-body .btnrow')].find(r => r.firstChild && r.firstChild.textContent === 'FOR')"
         check("the READ's FOR row has NOT ARCADE beside OTHER MACHINE",
               settles(c, f"!!{FORROW} && [...{FORROW}.querySelectorAll('button')].some(b => b.textContent === 'NOT ARCADE')", 10))
@@ -1643,8 +1750,8 @@ def main():
             check("FORMAT is a mode of the DISK tab: it says what a quick format is, and FORMAT CHECK is off until a drive and a filesystem are picked",
                   dk_has("A quick format: a new partition table and one empty filesystem", 10) and settles(c, f"!!{fbtn('sdp ·')}", 15)
                   and q(f"{fbtn('FORMAT CHECK')}.disabled") and "After a FORMAT CHECK" in text("#dk-body"))
-            check("... the seven modes fit the 7\" in one row, each label on one line, nothing wider than the screen, no text under 14 px",
-                  q("document.querySelectorAll('#dk-body > .seg button').length") == 7
+            check("... the eight modes fit the 7\" in one row, each label on one line, nothing wider than the screen, no text under 14 px",
+                  q("document.querySelectorAll('#dk-body > .seg button').length") == 8
                   and q("new Set([...document.querySelectorAll('#dk-body > .seg button')].map(b => Math.round(b.getBoundingClientRect().top))).size") == 1
                   and q("document.querySelector('#dk-body').scrollWidth <= document.querySelector('#dk-body').clientWidth + 1") and not q(BOX_SMALL))
             dk_tile("sdp")
@@ -2482,6 +2589,21 @@ def main():
                   and q("getComputedStyle(document.querySelector('#dk-body .dk-blank')).borderBottomStyle") == "solid")
             c.send("Emulation.setEmulatedMedia", {"media": ""})
             q("document.body.classList.remove('dk-printing')")
+            check("from a phone: REFERENCES to read, with no button in it, saying CHECK, MARK and WRITE IT are on the Pi's own screen",
+                  settles(c, "!!document.querySelector('#dk-body .dk-refs')", 10) and "Marked images (0)" in text("#dk-body .dk-refs")
+                  and "are on the Pi's own screen" in text("#dk-body .dk-refs") and not q("document.querySelector('#dk-body .dk-refs button')")
+                  and q("document.documentElement.scrollWidth <= 391"))
+            q("document.querySelector('#dk-body .dk-refs').scrollIntoView()")
+            time.sleep(0.5)
+            shot("24c-disk-references-phone")
+            click('[data-view="system"]')
+            icard = "[...document.querySelectorAll('#sy-grid .card')].find(c => (c.querySelector('h2') || {}).textContent === 'Image integrity')"
+            check("from a phone: the Image integrity tile, without SWEEP NOW (the Pi's own screen)",
+                  settles(c, f"!!{icard}", 15) and "SWEEP NOW is on the Pi's own screen" in q(f"{icard}.textContent")
+                  and not q(f"{icard}.querySelector('button')"))
+            q(f"{icard}.scrollIntoView()")
+            time.sleep(0.5)
+            shot("24d-system-integrity-phone")
             c.open(B + "/dash/", 1024, 600)
             c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
         else:

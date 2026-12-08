@@ -132,7 +132,10 @@
       const cur = host.machine && host.machine();
       const name = L.for ? (L.for.slug ? L.for.name : "unassigned") : (cur ? cur.name : "unassigned");
       const fr = el("div", "btnrow lg-for");
-      fr.appendChild(btn("FOR: " + name, "lg-wide", pickFor));
+      // the name may take two lines: beside CURRENT on the 7" one line holds only "FOR: Gauntl…"
+      const fb = btn("", "lg-wide", pickFor);
+      fb.appendChild(el("span", "lg-clamp", "FOR: " + name));
+      fr.appendChild(fb);
       if (L.for) fr.appendChild(btn("CURRENT", null, () => { L.for = null; renderCapture(); loadCaps(); }));
       return fr;
     }

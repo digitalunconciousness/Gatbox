@@ -510,7 +510,8 @@ button.dk-frow.gone,button.dk-cell.gone{border-style:dashed}
 .lg-pill{font-size:15px;padding:4px 10px}
 .lg-dev{margin-top:6px;overflow-wrap:anywhere}
 .lg-for{margin-top:6px}
-.lg-for button.lg-wide{flex:1;min-width:0;width:auto;margin-top:0}
+.lg-for button.lg-wide{flex:1;min-width:0;width:auto;margin-top:0;white-space:normal;padding:4px 10px;font-size:15px}
+.lg-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;line-height:1.2}
 button.lg-wide{width:100%;margin-top:6px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.lg-go{text-align:center;font-size:20px}
 .lg-sub{margin-top:4px;font-size:13px}

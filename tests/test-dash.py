@@ -2531,6 +2531,9 @@ def main():
             q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.querySelector('b').textContent === 'Gauntlet Legends').click()")
             check("LOGIC: FOR → a roster pick, shown on the button",
                   settles(c, f"{forbtn} === 'FOR: Gauntlet Legends'", 10))
+            check("... beside CURRENT on the 7\", the whole name shows (two lines), and the button stays 56 px",
+                  q("(() => { const b = document.querySelector('#v-logic .lg-for button'), t = b.querySelector('.lg-clamp'); "
+                    "return !!t && t.scrollHeight <= t.clientHeight + 1 && b.getBoundingClientRect().height <= 57; })()"))
             shot("40a-logic-ready")
             q(lbtn(".lg-side", "CAPTURE") + ".click()")
             c.wait("!!document.querySelector('#v-logic .lg-bar')", 10)

@@ -83,13 +83,25 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
 wedge) · Waveshare 7inch HDMI LCD (C) (1024×600 IPS, capacitive USB-HID touch) · coin-cell holder on the RTC
 connector J5 with a **non-rechargeable** cell (fitted 2026-09-26/27, BATT_V ~3.13 V) · XinTop XT-U33502 IDE/SATA
 USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: the disk image store (with the owner from
-2026-11-04) · UUGear MEGA4, used as a plain USB hub (no uhubctl, no port switching; the 2026-11-17 audit found the store on the Pi's own USB 3 port instead, with nothing on the MEGA4) · a 12 V
+2026-11-04) · UUGear MEGA4 on its own 5 V USB-C supply, and a Waveshare USB 2.0 hub HAT connected by cable (USB layout, below) · a 12 V
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
 read them off it before anything relies on them). A CF reader is on order (the current one has a broken pin): read
 its USB ID on the Pi before code relies on it.
-**Not owned: don't write code that assumes these, don't ask the owner to test with them:** ADALM2000, uhubctl / any
-USB port power switching, INA226, relays, MAK Strike, GBS-Control, RP2350B bus driver, InfiRay P2 Pro. The build journal
+**Not owned: don't write code that assumes these, don't ask the owner to test with them:** ADALM2000, INA226, relays,
+MAK Strike, GBS-Control, RP2350B bus driver, InfiRay P2 Pro. The build journal
 (`gatbox-journal.md`) is the record of what's owned.
+
+**USB layout (read off the Pi, 2026-12-08).** One of the Pi's two USB 3 ports is physically broken (the top one): leave it
+empty. The other carries the **MEGA4** (hubs 2109:0817 and 2109:2817): the 4 TB store, the T48 and the logic analyzer.
+A USB 2 port carries the **hub HAT** (1a40:0101, ganged: no per-port switching): the meter's PL-2303, the scanner and the
+dock. The other USB 2 port is the 7" touch. The Pi's supply is a third-party 27 W USB-C one (the Pi reads 5000 mA).
+- **Power the MEGA4 from its own supply.** UUGear's manual: bus-powered it passes 1.2 A in total; its USB-C input sits
+  behind an ideal diode and doesn't feed back (stated for the Pi 4B; the manual doesn't mention the Pi 5).
+- **Its plug is rigid, on the board itself:** pushing on the MEGA4 flexes the Pi's last good USB 3 port. On 2026-12-07 its
+  USB 3 half dropped (`-71`, no over-current), most likely while it was being handled. Brace it or hold it.
+- **Port power switching works (`ppps`) but isn't used.** `uhubctl` is installed; the T48 cycle test of 2026-11-22, on a
+  bus-powered MEGA4, tripped over-current on every port and dropped the store. POWER CYCLE T48 is paused
+  (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`): don't run a cycle with the store plugged in.
 
 ## Hard rules
 1. **Never enable RTC trickle charging.** No `dtparam=rtc_bbat_vchg`, never `GATBOX_RTC_BATTERY=1`. Only a real

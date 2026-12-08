@@ -700,7 +700,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
         the kiosk started Chromium with `--disable-pinch`, put there when the graph got its own pinch. It is gone from `gatbox-kiosk-launch`.
         The graph and the manual and photo viewer keep their own pinch (`touch-action:none` on them), so a pinch there zooms them, not the
         page. `test-kiosk.sh`: 33 (it now checks the flag is absent). Takes effect when the kiosk restarts (EXIT KIOSK and log in, or a reboot).
-  - [ ] ⏸ Owner: the 7" in use, and TOUCH TEST run on it. First runs, 2026-10-26 23:42 / 23:43: mean offsets
+  - [x] The owner: the 7" in use, and TOUCH TEST run on it. Third run 2026-12-07 22:54: (0, −8) px, spread ±5–7 px;
+        the offsets still flip between runs, so no calibration. First runs, 2026-10-26 23:42 / 23:43: mean offsets
         (−7, 0) and (+6, +11) px, spread ±6–9 px — the two disagree, so no calibration; re-run once the panel
         is in its box (the viewing angle changes). A steady offset → a libinput calibration
         matrix for the WS170120 (a udev rule: shown first, rule 5); scatter only → nothing more.

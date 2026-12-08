@@ -151,8 +151,9 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web joining
       the group for the spool, the owner joining it for import) [ ] ⏸ install and a first capture on the 7″
       [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
-      Tests: `test-logic.sh` (logic.py 45, the job 49, the API 39, the desk's drift checks 3), `test-dash.sh` (the LOGIC
-      tab on the 7″ and a phone, then the desk tool in a browser, 10). The 7″'s nav now runs the full height beside the
+      Tests: `test-logic.sh` (logic.py 45, the job 49, the API 39, the desk's drift checks 3), `test-dash.sh` 415 (the
+      LOGIC tab on the 7″ and a phone among them) then the desk tool in a browser 10, `test-dash-load.sh` 15, `test-web-api.sh`
+      188; the whole suite passes. The 7″'s nav now runs the full height beside the
       header: at 56 px a tab, nine did not fit under it (516 px). The owner's answers: no MEGA4 arming (Q1), keep the
       laptop tool sharing the code (Q2), phone captures (Q3), sigrok's firmware load is not a hardware write (Q4, rule 6),
       edits through the job (Q5), a ninth tab (Q6).

@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+"""gatbox-logic: the LOGIC tab's capture job, and captures made on the laptop brought into the archive.
+
+    gatbox-logic import DIR [--machine SLUG] [--dry-run]   copy the laptop tool's .sr + .json pairs into the archive
+    gatbox-logic scan                                      look for the analyzer, as the dashboard's SCAN does
+    gatbox-logic --job REQUEST --status STATUS             gatbox-logic.service (gatbox-logic.path starts it)
+
+gatbox-web never opens the analyzer. It writes <spool>/request.json; gatbox-logic.path starts gatbox-logic.service as
+the user gatbox-logic (group plugdev for the analyzer's USB node; the capture archive and the spool, nothing else).
+The job claims the request (rename to running.json, so the path unit doesn't fire again), does it, writes status.json
+and removes running.json. Ops: scan, capture, meta. One at a time: gatbox-web refuses a request while one is queued
+or running, and the job holds <spool>/.lock while it uses the analyzer, as `gatbox-logic scan` does.
+
+A capture is a read: sigrok-cli samples the inputs, and nothing is sent to the board. fx2lafw loads its firmware into
+the analyzer's own RAM when it is opened (lost at unplug, CLAUDE.md rule 6). The archive is
+/srv/gatbox/logic/<slug>/<id>.sr + <id>.json (gatboxlib/logicio.py); a file is never overwritten, and a capture that
+came back short is filed and flagged, never passed off as whole.
+
+Environment: GATBOX_LOGIC (the archive), GATBOX_LOGIC_SPOOL, GATBOX_API (gatbox-web, for the clock source; default
+http://127.0.0.1), GATBOX_SIGROK (tests: tests/fake-sigrok-cli), GATBOX_DATA (the presets), GATBOX_LIB,
+GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop).
+docs/plans/2026-12-07-logic.md
+"""
+import argparse
+import datetime
+import fcntl
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+
+def lib_path():
+    env = os.environ.get("GATBOX_LIB")
+    if env:
+        return env
+    repo = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "backend")
+    return repo if os.path.isdir(os.path.join(repo, "gatboxlib")) else "/usr/local/lib/gatbox"
+
+
+sys.path.insert(0, lib_path())
+from gatboxlib import logicio as L  # noqa: E402
+
+VERSION = "gatbox-logic (GATBOX)"
+SPOOL = os.environ.get("GATBOX_LOGIC_SPOOL", "/var/spool/gatbox-logic")
+API = os.environ.get("GATBOX_API", "http://127.0.0.1")
+# Who made a capture: the Pi ("gatbox"), or tools/gatbox-logic-desk on the laptop ("laptop", whose clock is its own:
+# "host", as the laptop tool's sidecars and `import` say)
+SOURCE = "laptop" if os.environ.get("GATBOX_LOGIC_SOURCE") == "laptop" else "gatbox"
+
+
+class Stop(Exception):
+    """An outcome to show, not a crash: what went wrong and what to do about it."""
+
+    def __init__(self, what, hint=None):
+        super().__init__(what)
+        self.what, self.hint = what, hint
+
+
+def api(path):
+    try:
+        with urllib.request.urlopen(API + path, timeout=3) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+
+
+def clock_source():
+    """ntp | rtc | unverified, the words the logger's `# clock=` line uses, from gatbox-web's /api/system."""
+    s = ((api("/api/system") or {}).get("clock") or {}).get("source")
+    return s if s in ("ntp", "rtc", "unverified") else "unverified"
+
+
+def sigrok_version():
+    try:
+        rc, out, _ = L.run(["--version"], 10)
+        return out.splitlines()[0].strip() if rc == 0 and out else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def now_iso():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+class Lock:
+    """<spool>/.lock, held while the analyzer is in use (a job or `gatbox-logic scan` from the terminal)."""
+
+    def __init__(self, spool):
+        self.path = os.path.join(spool, ".lock")
+        self.f = None
+
+    def __enter__(self):
+        self.f = open(self.path, "a")
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.f.close()
+            raise Stop("the analyzer is busy with another LOGIC job", "wait for it to finish")
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
+class Job:
+    def __init__(self, status, req):
+        self.status = status
+        self.info = {"op": req.get("op"), "job": req.get("id"), "requested_at": req.get("at"), "state": "running",
+                     "started_at": round(time.time(), 3), "steps": []}
+
+    def step(self, name, text="", progress=None, **extra):
+        self.info.update(step=name, text=text, **extra)
+        if progress is not None:
+            self.info["progress"] = progress
+        self.info["steps"].append({"step": name, "text": text, "at": round(time.time(), 3)})
+        self.write()
+        print("gatbox-logic: %s %s" % (name, text), flush=True)
+
+    def write(self):
+        if self.status:
+            L.write_json(self.status, self.info)
+
+
+# ---------------------------------------------------------------------------------------------------------- scan
+def do_scan(job, spool):
+    job.step("scanning", "looking for the analyzer (its firmware loads on first contact)", 0.1)
+    res = L.scan()
+    L.write_json(os.path.join(spool, "scan.json"), res)
+    job.info["scan"] = res
+    if res["state"] != "ready":
+        raise Stop(res["text"], res.get("hint"))
+
+
+# ---------------------------------------------------------------------------------------------------------- capture
+def do_capture(job, req, spool, root):
+    """sigrok-cli -d fx2lafw → <slug>/.<id>.sr.part; the sidecar; then the .sr linked into place (never over one)."""
+    try:
+        rate, ms, samples = L.check_capture(req.get("rate"), req.get("ms"))
+        folder = L.folder_for(req.get("machine"))
+    except ValueError as e:
+        raise Stop("bad request: %s" % e, "gatbox-web checks these; this shouldn't happen")
+    presets = L.load_presets()
+    preset = presets.get(req.get("preset") or "") or {}
+    label = req.get("label") if isinstance(req.get("label"), str) else ""
+    cid = L.new_id(label, root)
+    d = os.path.join(root, folder)
+    os.makedirs(d, exist_ok=True)
+    part = os.path.join(d, "." + cid + ".sr.part")
+    final = os.path.join(d, cid + ".sr")
+    args = L.capture_args(rate, samples, part)
+    timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30)    # the env: tests only
+    scan = {}
+    try:
+        with open(os.path.join(spool, "scan.json"), encoding="utf-8") as f:
+            scan = json.load(f)
+    except (OSError, ValueError):
+        pass
+    job.step("capturing", "%g MHz for %d ms into %s" % (rate / 1e6, ms, cid), 0.1, id=cid, machine=L.machine_of(folder),
+             expect_s=round(ms / 1000 + 1.5, 1))
+    t0 = time.monotonic()
+    try:
+        rc, out, err = L.run(args, timeout)
+    except subprocess.TimeoutExpired:
+        _rm(part)
+        raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
+    took = time.monotonic() - t0
+    if rc != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
+        _rm(part)
+        msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
+        raise Stop(msg.splitlines()[-1], L.hint(msg))
+    job.step("checking", "counting the samples", 0.9)
+    try:
+        got_rate, got = L.sr_info(part)
+    except ValueError as e:
+        _rm(part)
+        raise Stop("sigrok-cli wrote something that isn't a capture: %s" % e)
+    meta = {
+        "id": cid,
+        "tool": VERSION,
+        "source": SOURCE,
+        "created": now_iso(),
+        "epoch": round(time.time(), 3),
+        "clock": "host" if SOURCE == "laptop" else clock_source(),
+        "label": label.strip()[:200],
+        "machine": L.machine_of(folder),
+        "notes": "",
+        "preset": req.get("preset") or "",
+        "samplerate": rate,
+        "samples_requested": samples,
+        "samples": got,
+        "duration_ms": ms,
+        "driver": L.DRIVER,
+        "device": scan.get("text") if scan.get("state") == "ready" else None,
+        "channels": L.clean_channels(req.get("channels") or preset.get("channels") or {}),
+        "checks": preset.get("checks", []),
+        "decoder": preset.get("decoder", ""),
+        "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
+        "took_s": round(took, 2),
+        "sigrok_stderr": err.strip()[-2000:],
+        "sigrok_cli": sigrok_version(),
+        "job": req.get("id"),
+    }
+    if got_rate and got_rate != rate:
+        meta["samplerate_file"] = got_rate
+    if got < samples:
+        meta["short"] = ("got %d of %d samples: the Pi fell behind the analyzer. Lower the rate or shorten the "
+                         "capture." % (got, samples))
+    if os.path.exists(final):                     # new_id found it free; something filed one since
+        _rm(part)
+        raise Stop("%s appeared while capturing" % cid, "capture again")
+    L.write_json(final[:-3] + ".json", meta)
+    try:
+        os.link(part, final)                      # fails rather than replace a file of that name
+    except FileExistsError:
+        _rm(part)
+        raise Stop("%s appeared while capturing" % cid, "capture again")
+    _rm(part)
+    job.info.update(result={"id": cid, "machine": meta["machine"], "samples": got, "samples_requested": samples,
+                            "short": meta.get("short")})
+
+
+def _rm(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+# ---------------------------------------------------------------------------------------------------------- meta
+def do_meta(job, req, root):
+    """Label, notes, channel names, a preset, and the machine (a move): POST /api/logic/meta/<id> through the job,
+    because gatbox-web can only read the archive."""
+    cid = req.get("capture")
+    try:
+        L.check_id(cid)
+        meta = L.read_meta(cid, root)
+    except ValueError as e:
+        raise Stop("bad request: %s" % e)
+    except FileNotFoundError:
+        raise Stop("no capture %s in the archive" % cid)
+    job.step("saving", cid, 0.5, id=cid)
+    edits = {k: req[k] for k in ("label", "notes", "channels", "preset") if k in req}
+    try:
+        new = L.edit(meta, edits, L.load_presets()) if edits else meta
+        dest = L.folder_for(req["machine"]) if "machine" in req else meta["folder"]
+    except ValueError as e:
+        raise Stop("bad request: %s" % e)
+    if new != meta:
+        _, _, js = L.find(cid, root)
+        out = {k: v for k, v in new.items() if k != "folder"}
+        out["edited"] = now_iso()
+        L.write_json(js, out)
+    if dest != meta["folder"]:
+        try:
+            L.move(cid, L.machine_of(dest), root)
+        except FileExistsError as e:
+            raise Stop(str(e))
+    job.info.update(result={"id": cid, "machine": L.machine_of(dest)})
+
+
+# ---------------------------------------------------------------------------------------------------------- the job
+def run_job(request, status, root):
+    spool = os.path.dirname(request)
+    running = os.path.join(spool, "running.json")
+    try:
+        os.replace(request, running)
+    except FileNotFoundError:
+        return 0
+    try:
+        try:
+            with open(running, encoding="utf-8") as f:
+                req = json.load(f)
+            if not isinstance(req, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError) as e:
+            req = {"op": None, "_bad": repr(e)}
+        job = Job(status, req)
+        try:
+            op = req.get("op")
+            if op == "scan":
+                with Lock(spool):
+                    do_scan(job, spool)
+            elif op == "capture":
+                with Lock(spool):
+                    do_capture(job, req, spool, root)
+            elif op == "meta":
+                do_meta(job, req, root)
+            else:
+                raise Stop("bad request: op %r" % (op,), "gatbox-web writes these; this shouldn't happen")
+            job.info["state"] = "done"
+        except Stop as s:
+            job.info.update(state="stopped", error=s.what, hint=s.hint)
+        except Exception as e:                    # a crash still ends as a result the dashboard can show
+            job.info.update(state="stopped", error="gatbox-logic failed: %r" % (e,), hint="see journalctl -u gatbox-logic")
+        job.info["finished_at"] = round(time.time(), 3)
+        job.info["progress"] = 1.0
+        job.write()
+        print("gatbox-logic: %s: %s" % (job.info["state"], job.info.get("error") or job.info.get("result")), flush=True)
+        return 0
+    finally:
+        _rm(running)
+
+
+# ---------------------------------------------------------------------------------------------------------- import
+def roster_slugs():
+    try:
+        from gatboxlib import profiles
+        return profiles.roster_slugs()
+    except Exception:
+        return None
+
+
+def import_dir(src, root, machine=None, dry=False, say=print):
+    """Copy the laptop tool's captures (<id>.sr + <id>.json) into the archive. Each .sr is checked (a sigrok session
+    file, readable by sigrok-cli); an id already anywhere in the archive is skipped; the source files are only read.
+    The sidecar gets source "laptop" and keeps the laptop's clock ("host"). The machine is --machine, else the
+    sidecar's when it is a roster slug, else _unassigned (FILE UNDER on the LOGIC tab moves it)."""
+    slugs = roster_slugs()
+    if machine is not None:
+        L.folder_for(machine)
+        if machine and slugs is not None and machine not in slugs:
+            raise Stop("--machine %s isn't in the roster" % machine)
+    counts = {"imported": 0, "skipped": 0, "bad": 0}
+    for sr in sorted(glob.glob(os.path.join(src, "*.sr"))):
+        cid = os.path.basename(sr)[:-3]
+        if not L.ID_RE.match(cid):
+            say("  skipped  %s: not a capture id (YYYYmmdd_HHMMSS[_label])" % os.path.basename(sr))
+            counts["skipped"] += 1
+            continue
+        if L.exists(cid, root):
+            say("  skipped  %s: already in the archive" % cid)
+            counts["skipped"] += 1
+            continue
+        try:
+            rate, samples = L.sr_info(sr)
+            rc, out, err = L.run(["-i", sr, "--show"], 60)
+            if rc != 0:
+                raise ValueError(err.strip().splitlines()[-1] if err.strip() else "sigrok-cli exit %d" % rc)
+        except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+            say("  BAD      %s: %s" % (cid, e))
+            counts["bad"] += 1
+            continue
+        meta = {}
+        js = sr[:-3] + ".json"
+        if os.path.isfile(js):
+            try:
+                with open(js, encoding="utf-8") as f:
+                    meta = json.load(f)
+            except (OSError, ValueError) as e:
+                say("  BAD      %s: its sidecar isn't JSON (%s)" % (cid, e))
+                counts["bad"] += 1
+                continue
+        if not isinstance(meta, dict):
+            meta = {}
+        theirs = meta.get("machine") if isinstance(meta.get("machine"), str) else ""
+        note = ""
+        if machine is not None:
+            dest = L.folder_for(machine)
+        elif theirs and slugs is not None and theirs in slugs:
+            dest = theirs
+        else:
+            dest = L.UNASSIGNED
+            if theirs:
+                note = " (its machine %r isn't in this Pi's roster: FILE UNDER on the LOGIC tab moves it)" % theirs
+        meta.update(id=cid, source="laptop", clock=meta.get("clock") or "host", machine=L.machine_of(dest),
+                    imported={"at": now_iso(), "tool": VERSION})
+        if theirs and theirs != meta["machine"]:
+            meta["laptop_machine"] = theirs
+        meta.setdefault("samplerate", int(rate) if rate else None)
+        meta.setdefault("samples", samples)
+        if dry:
+            say("  would import %s -> %s%s" % (cid, dest, note))
+            counts["imported"] += 1
+            continue
+        d = os.path.join(root, dest)
+        os.makedirs(d, exist_ok=True)
+        part, final = os.path.join(d, "." + cid + ".sr.part"), os.path.join(d, cid + ".sr")
+        shutil.copyfile(sr, part)
+        L.write_json(final[:-3] + ".json", meta)
+        try:
+            os.link(part, final)
+        except FileExistsError:
+            say("  skipped  %s: already in the archive" % cid)
+            counts["skipped"] += 1
+            continue
+        finally:
+            _rm(part)
+        say("  imported %s -> %s%s" % (cid, dest, note))
+        counts["imported"] += 1
+    return counts
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--job", help=argparse.SUPPRESS)
+    ap.add_argument("--status", help=argparse.SUPPRESS)
+    sub = ap.add_subparsers(dest="cmd")
+    imp = sub.add_parser("import", help="copy the laptop tool's captures into the archive")
+    imp.add_argument("dir", help="the laptop tool's captures folder (e.g. a copy of ~/gatbox-captures)")
+    imp.add_argument("--machine", help="file them all under this roster slug ('' for _unassigned)")
+    imp.add_argument("--dry-run", action="store_true", help="say what would be imported, copy nothing")
+    sub.add_parser("scan", help="look for the analyzer")
+    args = ap.parse_args()
+    # The archive is shared by the owner (import) and gatbox-logic.service, both in group gatbox-logic, and
+    # /srv/gatbox/logic is setgid: a folder either one makes must stay writable by the other.
+    os.umask(0o002)
+    root = L.ROOT
+    if args.job:
+        return run_job(args.job, args.status or os.path.join(os.path.dirname(args.job), "status.json"), root)
+    try:
+        if args.cmd == "import":
+            if not os.path.isdir(args.dir):
+                ap.error("not a folder: %s" % args.dir)
+            if not os.path.isdir(root):
+                raise Stop("no capture archive at %s" % root, "install it with the bootstrap first")
+            print("gatbox-logic import: %s -> %s%s" % (args.dir, root, " (dry run)" if args.dry_run else ""))
+            c = import_dir(args.dir, root, args.machine, args.dry_run)
+            print("%d imported, %d skipped, %d bad" % (c["imported"], c["skipped"], c["bad"]))
+            return 1 if c["bad"] else 0
+        if args.cmd == "scan":
+            with Lock(SPOOL if os.path.isdir(SPOOL) else "/tmp"):
+                r = L.scan()
+            print("%s: %s" % (r["state"], r["text"]) + ("\n  -> %s" % r["hint"] if r.get("hint") else ""))
+            return 0 if r["state"] == "ready" else 1
+    except Stop as s:
+        print("STOPPED: %s" % s.what + ("\n  -> %s" % s.hint if s.hint else ""), file=sys.stderr)
+        return 2
+    ap.print_help()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

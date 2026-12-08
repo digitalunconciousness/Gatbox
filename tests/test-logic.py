@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""The LOGIC capture job (tools/gatbox-logic) against tests/fake-sigrok-cli: no analyzer, temp dirs only, invented
+machines. The request -> running -> status files as gatbox-logic.service runs them; captures filed, flagged short,
+refused (no firmware, busy, empty, hung, bad requests); scans; edits and moves that never overwrite; the lock; and
+`gatbox-logic import` of the laptop tool's captures (checked, never twice, the source left as it was).
+    python3 tests/test-logic.py        (bash tests/test-logic.sh runs it with the logic.py unit tests)
+"""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = os.path.join(REPO, "tools/gatbox-logic")
+FIX = os.path.join(REPO, "tests/fixtures/logic")
+T = tempfile.mkdtemp(prefix="gatbox-logic-job-")
+ROOT, SPOOL, DATA, LOG = f"{T}/logic", f"{T}/spool", f"{T}/data", f"{T}/sigrok.log"
+passed = failed = 0
+
+
+def check(name, ok):
+    global passed, failed
+    passed, failed = (passed + 1, failed) if ok else (passed, failed + 1)
+    print(f"  {'ok  ' if ok else 'FAIL'}  {name}")
+
+
+def env(**kw):
+    e = dict(os.environ, GATBOX_LOGIC=ROOT, GATBOX_LOGIC_SPOOL=SPOOL, GATBOX_DATA=DATA, GATBOX_API="http://127.0.0.1:9",
+             GATBOX_SIGROK=os.path.join(REPO, "tests/fake-sigrok-cli"), FAKE_SIGROK_LOG=LOG)
+    e.update({k: str(v) for k, v in kw.items()})
+    return e
+
+
+def job(req, **kw):
+    """A request as gatbox-web writes it, then the job as gatbox-logic.path starts it."""
+    with open(f"{SPOOL}/request.json", "w") as f:
+        json.dump(dict({"id": "t" + str(passed + failed), "at": 0}, **req), f)
+    if os.path.exists(LOG):
+        os.remove(LOG)
+    r = subprocess.run(["python3", TOOL, "--job", f"{SPOOL}/request.json", "--status", f"{SPOOL}/status.json"],
+                       capture_output=True, text=True, env=env(**kw), timeout=60)
+    with open(f"{SPOOL}/status.json") as f:
+        st = json.load(f)
+    return r.returncode, st
+
+
+def calls():
+    with open(LOG) as f:
+        return [json.loads(l) for l in f]
+
+
+def tree():
+    out = []
+    for d, _, files in os.walk(ROOT):
+        out += [os.path.relpath(os.path.join(d, f), ROOT) for f in files]
+    return sorted(out)
+
+
+def sidecar(rel):
+    with open(os.path.join(ROOT, rel)) as f:
+        return json.load(f)
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha1(f.read()).hexdigest()
+
+
+def main():
+    for d in (ROOT, SPOOL, DATA):
+        os.makedirs(d)
+    shutil.copy(os.path.join(REPO, "data/gatbox-logic-presets.json"), DATA)
+    with open(f"{DATA}/gatbox-barcade-roster.json", "w") as f:       # invented machines only
+        json.dump({"meta": {}, "video_games": [{"slug": "widget-wars"}, {"slug": "gizmo-galaxy"}], "pinball": [],
+                   "retired": []}, f)
+
+    print("a capture:")
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "label": "Gun X", "machine": "widget-wars",
+                    "preset": "adc0844"})
+    cid = (st.get("result") or {}).get("id", "")
+    check("done, exit 0, the result names the capture", code == 0 and st["state"] == "done" and cid.endswith("_gun-x"))
+    check("filed as widget-wars/<id>.sr + .json, nothing else left", tree() == [f"widget-wars/{cid}.json", f"widget-wars/{cid}.sr"])
+    check("the request was claimed and the claim removed", not os.path.exists(f"{SPOOL}/request.json")
+          and not os.path.exists(f"{SPOOL}/running.json"))
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("sidecar: source gatbox, clock unverified (no gatbox-web to ask), machine, samples",
+          m["source"] == "gatbox" and m["clock"] == "unverified" and m["machine"] == "widget-wars"
+          and m["samples"] == m["samples_requested"] == 400_000 and "short" not in m)
+    check("sidecar: the preset's channel names, checks and decoder", m["channels"]["D3"] == "/INTR" and len(m["checks"]) == 2
+          and m["preset"] == "adc0844")
+    c = calls()
+    cap = next(a for a in c if "-o" in a)
+    check("sigrok-cli got argv items, the output a hidden part file beside the capture",
+          cap[:6] == ["-d", "fx2lafw", "--config", "samplerate=4000000", "--samples", "400000"]
+          and os.path.basename(cap[-1]) == f".{cid}.sr.part" and os.path.dirname(cap[-1]) == f"{ROOT}/widget-wars")
+    check("the .sr is the analyzer's bytes", sha(f"{ROOT}/widget-wars/{cid}.sr") == sha(f"{FIX}/20261206_222102.sr"))
+    check("status: the capturing step said how long to expect", any(s["step"] == "capturing" for s in st["steps"])
+          and st.get("expect_s") == 1.6)
+
+    code, st2 = job({"op": "capture", "rate": 4_000_000, "ms": 100, "label": "Gun X", "machine": "widget-wars"})
+    cid2 = st2["result"]["id"]
+    check("the same label in the same second gets a new id, never the old file", cid2 != cid
+          and sha(f"{ROOT}/widget-wars/{cid}.sr") == sha(f"{FIX}/20261206_222102.sr") and len(tree()) == 4)
+
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 250, "label": "", "machine": ""})
+    cid3 = st["result"]["id"]
+    m = sidecar(f"_unassigned/{cid3}.json")
+    check("a short capture is filed and flagged, never passed off as whole",
+          st["state"] == "done" and st["result"]["short"] and m["samples"] == 400_000 and m["samples_requested"] == 1_000_000
+          and "got 400000 of 1000000" in m["short"])
+    check("no machine: _unassigned", m["machine"] == "" and os.path.exists(f"{ROOT}/_unassigned/{cid3}.sr"))
+
+    print("a capture that fails:")
+    before = tree()
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="nofw")
+    check("no firmware: stopped, the hint names sigrok-firmware-fx2lafw", code == 0 and st["state"] == "stopped"
+          and "sigrok-firmware-fx2lafw" in st["hint"])
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="busy")
+    check("claimed by something else: 'close PulseView'", st["state"] == "stopped" and "PulseView" in st["hint"])
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="empty")
+    check("no file: stopped", st["state"] == "stopped" and "no file" in st["error"])
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="hang",
+                   GATBOX_LOGIC_TIMEOUT=1)
+    check("a hung sigrok-cli: stopped after the timeout, told to replug", st["state"] == "stopped"
+          and "didn't finish" in st["error"] and "unplug" in st["hint"])
+    check("... and none of those left a file or a part file", tree() == before)
+    for bad, why in (({"rate": 3_000_000, "ms": 100}, "rate"), ({"rate": 4_000_000, "ms": 7}, "duration"),
+                     ({"rate": 24_000_000, "ms": 2000, "machine": "../roms"}, "machine")):
+        code, st = job(dict({"op": "capture", "machine": ""}, **bad))
+        check(f"bad request ({why}): stopped, nothing run", st["state"] == "stopped" and why in st["error"]
+              and not os.path.exists(LOG))
+    code, st = job({"op": "format"})
+    check("an unknown op: stopped", st["state"] == "stopped" and "op" in st["error"])
+    with open(f"{SPOOL}/request.json", "w") as f:
+        f.write("{not json")
+    subprocess.run(["python3", TOOL, "--job", f"{SPOOL}/request.json", "--status", f"{SPOOL}/status.json"], env=env(),
+                   capture_output=True, timeout=30)
+    st = json.load(open(f"{SPOOL}/status.json"))
+    check("a damaged request: stopped, claim removed", st["state"] == "stopped" and not os.path.exists(f"{SPOOL}/running.json"))
+    r = subprocess.run(["python3", TOOL, "--job", f"{SPOOL}/request.json", "--status", f"{SPOOL}/status.json"], env=env(),
+                       capture_output=True, timeout=30)
+    check("no request (the path unit fired late): exit 0, nothing done", r.returncode == 0)
+
+    print("the lock:")
+    with open(f"{SPOOL}/.lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""})
+        check("analyzer busy with another LOGIC job: stopped, nothing run", st["state"] == "stopped"
+              and "busy" in st["error"] and not os.path.exists(LOG))
+        code, st = job({"op": "meta", "capture": cid, "label": "while locked"})
+        check("an edit doesn't need the analyzer: done while it is busy", st["state"] == "done")
+
+    print("scan:")
+    code, st = job({"op": "scan"})
+    sc = json.load(open(f"{SPOOL}/scan.json"))
+    check("ready: scan.json says so with sigrok's line", st["state"] == "done" and sc["state"] == "ready"
+          and sc["text"].startswith("fx2lafw:conn=1.3 - Saleae Logic"))
+    code, st = job({"op": "scan"}, FAKE_SIGROK_SCAN="nofw")
+    sc = json.load(open(f"{SPOOL}/scan.json"))
+    check("listed but its firmware failed (the Pi, Task 0): not ready, and says why", sc["state"] == "error"
+          and "sigrok-firmware-fx2lafw" in sc["hint"] and st["state"] == "stopped")
+    code, st = job({"op": "scan"}, FAKE_SIGROK_SCAN="none")
+    check("nothing plugged in: none", json.load(open(f"{SPOOL}/scan.json"))["state"] == "none")
+    job({"op": "scan"})
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": "gizmo-galaxy"})
+    m = sidecar(f"gizmo-galaxy/{st['result']['id']}.json")
+    check("... the sidecar names the analyzer sigrok found", (m["device"] or "").startswith("fx2lafw:conn=1.3 - Saleae Logic"))
+
+    print("edits and moves:")
+    code, st = job({"op": "meta", "capture": cid, "label": "Gun X axis", "notes": "after the cap swap",
+                    "channels": {"D0": "/CS", "D9": "nope"}})
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("label, notes and channel names saved (D9 dropped), id unchanged", st["state"] == "done"
+          and (m["label"], m["notes"], m["channels"], m["id"]) == ("Gun X axis", "after the cap swap", {"D0": "/CS"}, cid))
+    code, st = job({"op": "meta", "capture": cid, "preset": "i2c"})
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("a preset brings its decoder, checks and names", m["decoder"] == "i2c:scl=D1:sda=D0" and m["checks"] == [])
+    code, st = job({"op": "meta", "capture": cid, "machine": "gizmo-galaxy"})
+    check("FILE UNDER: the pair moves, the id stays, the sidecar follows", st["state"] == "done"
+          and os.path.exists(f"{ROOT}/gizmo-galaxy/{cid}.sr") and not os.path.exists(f"{ROOT}/widget-wars/{cid}.sr")
+          and sidecar(f"gizmo-galaxy/{cid}.json")["machine"] == "gizmo-galaxy"
+          and not os.path.exists(f"{ROOT}/widget-wars/{cid}.json"))
+    code, st = job({"op": "meta", "capture": cid, "machine": ""})
+    check("... and back to no machine", os.path.exists(f"{ROOT}/_unassigned/{cid}.sr"))
+    os.makedirs(f"{ROOT}/widget-wars", exist_ok=True)
+    shutil.copy(f"{ROOT}/_unassigned/{cid}.sr", f"{ROOT}/widget-wars/{cid}.sr")
+    before = sha(f"{ROOT}/_unassigned/{cid}.sr")
+    code, st = job({"op": "meta", "capture": cid, "machine": "widget-wars"})
+    check("a move onto a file of the same id is refused, nothing overwritten", st["state"] == "stopped"
+          and os.path.exists(f"{ROOT}/_unassigned/{cid}.sr") and sha(f"{ROOT}/_unassigned/{cid}.sr") == before)
+    os.remove(f"{ROOT}/widget-wars/{cid}.sr")
+    for bad, why in (({"capture": "../../etc/passwd"}, "bad request"), ({"capture": "20991231_000000"}, "no capture"),
+                     ({"capture": cid, "machine": "../x"}, "bad request"), ({"capture": cid, "preset": "nope"}, "bad request"),
+                     ({"capture": cid, "label": 5}, "bad request")):
+        code, st = job(dict({"op": "meta"}, **bad))
+        check(f"meta refused: {json.dumps(bad)[:48]}", st["state"] == "stopped" and why in st["error"])
+
+    print("import (the laptop's captures):")
+    src = f"{T}/laptop"
+    os.makedirs(src)
+    for f in os.listdir(FIX):
+        shutil.copy(os.path.join(FIX, f), src)
+    n = sum(f.endswith(".sr") for f in os.listdir(FIX))                   # every fixture is a laptop capture
+    with open(f"{src}/20261206_000000_EXAMPLE-t2-healthy.json") as f:      # the laptop tool wrote its own machine
+        j = json.load(f)
+    j["machine"] = "a-machine-this-pi-lacks"
+    with open(f"{src}/20261206_000000_EXAMPLE-t2-healthy.json", "w") as f:
+        json.dump(j, f)
+    with open(f"{src}/20261207_101010_junk.sr", "wb") as f:
+        f.write(b"not a capture")
+    shutil.copy(f"{FIX}/20261206_222102.sr", f"{src}/my capture.sr")
+    sums = {f: sha(f"{src}/{f}") for f in os.listdir(src)}
+    mtimes = {f: os.stat(f"{src}/{f}").st_mtime_ns for f in os.listdir(src)}
+
+    def imp(*a):
+        r = subprocess.run(["python3", TOOL, "import", src] + list(a), capture_output=True, text=True, env=env(), timeout=60)
+        return r.returncode, r.stdout + r.stderr
+
+    before = tree()
+    code, out = imp("--dry-run")
+    check("--dry-run says what it would do and copies nothing", "would import 20261206_222102 -> _unassigned" in out
+          and tree() == before)
+    code, out = imp()
+    check(f"{n} imported, the junk one BAD (exit 1), the non-id name skipped", code == 1 and f"{n} imported" in out
+          and "BAD      20261207_101010_junk" in out and "my capture.sr: not a capture id" in out)
+    check("widget-wars examples filed under it (a roster slug)", os.path.exists(f"{ROOT}/widget-wars/20261206_000001_EXAMPLE-t2-dead-adc.sr"))
+    m = sidecar("_unassigned/20261206_000000_EXAMPLE-t2-healthy.json")
+    check("a machine this Pi's roster lacks: _unassigned, said, and kept as laptop_machine",
+          m["machine"] == "" and m["laptop_machine"] == "a-machine-this-pi-lacks" and "isn't in this Pi's roster" in out)
+    m = sidecar("_unassigned/20261206_222102.json")
+    check("sidecar: source laptop, the laptop's clock kept, its notes kept, the import recorded",
+          m["source"] == "laptop" and m["clock"] == "host" and m["notes"].startswith("Real, 12-06") and m["imported"]["at"])
+    check("the bytes are the laptop's", sha(f"{ROOT}/_unassigned/20261206_222102.sr") == sha(f"{FIX}/20261206_222102.sr"))
+    check("no part files left behind", not [p for p in tree() if p.endswith(".part")])
+    code, out = imp()
+    check("again: every one skipped as already in the archive", "0 imported" in out
+          and out.count("already in the archive") == n)
+    check("the source files are exactly as they were", {f: sha(f"{src}/{f}") for f in os.listdir(src)} == sums
+          and {f: os.stat(f"{src}/{f}").st_mtime_ns for f in os.listdir(src)} == mtimes and len(sums) == len(os.listdir(src)))
+    src2 = f"{T}/laptop2"
+    os.makedirs(src2)
+    shutil.copy(f"{FIX}/20261206_221855.sr", f"{src2}/20261208_120000.sr")        # an .sr with no sidecar
+    code, out = subprocess.run(["python3", TOOL, "import", src2, "--machine", "gizmo-galaxy"], capture_output=True,
+                               text=True, env=env(), timeout=60).returncode, ""
+    m = sidecar("gizmo-galaxy/20261208_120000.json")
+    check("--machine files them under it; an .sr with no sidecar gets one from the file", code == 0
+          and m["samplerate"] == 4_000_000 and m["samples"] == 400_000 and m["source"] == "laptop")
+    r = subprocess.run(["python3", TOOL, "import", src2, "--machine", "not-on-the-roster"], capture_output=True, text=True,
+                       env=env(), timeout=60)
+    check("--machine that isn't on the roster: refused", r.returncode == 2 and "isn't in the roster" in r.stderr)
+
+    print(f"\n{passed} passed, {failed} failed")
+    shutil.rmtree(T, ignore_errors=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

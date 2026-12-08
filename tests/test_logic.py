@@ -1,0 +1,536 @@
+"""backend/gatboxlib/logic.py, the LOGIC tab's analysis. No analyzer, no sigrok for most of it.
+
+    python3 -m unittest tests/test_logic.py        (bash tests/test-logic.sh runs it too)
+
+The Fixtures class reads tests/fixtures/logic/ through sigrok-cli, as gatbox-web will. It is
+skipped where sigrok-cli isn't installed, except under CI, where a missing sigrok-cli fails.
+The fixtures: two real captures from the 12-06 bring-up (the Pi's GPIO17, no site data) and
+the laptop tool's synthetic examples, with an invented machine.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from array import array
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "backend"))
+from gatboxlib import logic, logicio  # noqa: E402
+
+FIX = os.path.join(REPO, "tests", "fixtures", "logic")
+SIGROK = shutil.which("sigrok-cli")
+
+# 8 channels at 1 MHz, as sigrok-cli 0.7.2 writes it (timescale 1 us).
+VCD_1M = """$date Sun Dec  6 21:16:51 2026 $end
+$version libsigrok 0.5.2 $end
+$comment
+  Acquisition with 8/8 channels at 1 MHz
+$end
+$timescale 1 us $end
+$scope module libsigrok $end
+$var wire 1 ! D0 $end
+$var wire 1 " D1 $end
+$var wire 1 # D2 $end
+$var wire 1 $ D3 $end
+$var wire 1 % D4 $end
+$var wire 1 & D5 $end
+$var wire 1 ' D6 $end
+$var wire 1 ( D7 $end
+$upscope $end
+$enddefinitions $end
+#0 1! 0" 0# 1$ 1% 0& 1' 1(
+#10 0! 1"
+#15 1!
+#30 0!
+#31 0"
+#100
+"""
+
+# 24 MHz: sigrok uses a 100 ps timescale and rounds, so 1 sample = 416.67 -> 417/833/1250.
+VCD_24M = """$comment
+  Acquisition with 2/2 channels at 24 MHz
+$end
+$timescale 100 ps $end
+$var wire 1 ! 0 $end
+$var wire 1 " 1 $end
+$enddefinitions $end
+#0 1! 1"
+#417 0!
+#833 1!
+#1250 0"
+#416667
+"""
+
+
+def build(sr, n, chans):
+    """chans: {id: (init, [edges])}"""
+    return logic.Capture(sr, n, {k: {"init": i, "edges": array("q", e)} for k, (i, e) in chans.items()})
+
+
+class ParseVCD(unittest.TestCase):
+    def test_basic(self):
+        cap = logic.parse_vcd(VCD_1M.splitlines())
+        self.assertEqual(cap.samplerate, 1e6)
+        self.assertEqual(cap.nsamples, 100)
+        self.assertEqual(cap.order, ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"])
+        self.assertEqual(cap.channels["D0"]["init"], 1)
+        self.assertEqual(list(cap.channels["D0"]["edges"]), [10, 15, 30])
+        self.assertEqual(list(cap.channels["D1"]["edges"]), [10, 31])
+        self.assertEqual(list(cap.channels["D7"]["edges"]), [])
+        self.assertFalse(cap.truncated)
+
+    def test_levels_and_edge_kinds(self):
+        cap = logic.parse_vcd(VCD_1M.splitlines())
+        self.assertEqual(cap.level("D0", 9), 1)
+        self.assertEqual(cap.level("D0", 10), 0)
+        self.assertEqual(cap.level("D0", 20), 1)
+        self.assertEqual(list(cap.edges("D0", "fall")), [10, 30])
+        self.assertEqual(list(cap.edges("D0", "rise")), [15])
+        self.assertEqual(list(cap.edges("D1", "rise")), [10])
+
+    def test_24mhz_rounding_and_digit_names(self):
+        cap = logic.parse_vcd(VCD_24M.splitlines())
+        self.assertEqual(cap.samplerate, 24e6)
+        self.assertEqual(cap.order, ["D0", "D1"])            # "0"/"1" -> D0/D1
+        self.assertEqual(list(cap.channels["D0"]["edges"]), [1, 2])
+        self.assertEqual(list(cap.channels["D1"]["edges"]), [3])
+        self.assertEqual(cap.nsamples, 1000)
+
+    def test_samplerate_override(self):
+        cap = logic.parse_vcd(VCD_1M.splitlines(), samplerate=1_000_000)
+        self.assertEqual(cap.nsamples, 100)
+
+    def test_truncated_header(self):
+        with self.assertRaises(ValueError):
+            logic.parse_vcd(["$timescale 1 us $end", "$var wire 1 ! D0 $end"])
+
+    def test_edge_cap_stops_at_a_whole_timestamp(self):
+        # Edges at 10 (two of them), 15, 30, 31. A cap of 2 keeps both edges at #10 and stops
+        # at #15: the capture then covers samples 0..14, with nothing half-counted.
+        cap = logic.parse_vcd(VCD_1M.splitlines(), max_edges=2)
+        self.assertTrue(cap.truncated)
+        self.assertEqual(cap.nsamples, 15)
+        self.assertEqual(list(cap.channels["D0"]["edges"]), [10])
+        self.assertEqual(list(cap.channels["D1"]["edges"]), [10])
+        self.assertEqual(logic.measure(cap, "D0")["end"], 0)
+
+    def test_edge_cap_not_reached(self):
+        cap = logic.parse_vcd(VCD_1M.splitlines(), max_edges=5)
+        self.assertFalse(cap.truncated)
+        self.assertEqual(cap.nsamples, 100)
+
+
+class Measure(unittest.TestCase):
+    def test_square_wave(self):
+        # 1 MHz sampling, 10 us high / 30 us low, starting low
+        edges = []
+        t = 30
+        while t < 1000:
+            edges += [t, t + 10]
+            t += 40
+        cap = build(1e6, 1000, {"D0": (0, edges)})
+        m = logic.measure(cap, "D0")
+        self.assertAlmostEqual(m["high"]["avg"], 10e-6)
+        self.assertAlmostEqual(m["low"]["min"], 30e-6)
+        self.assertAlmostEqual(m["freq"], 25_000)
+        self.assertEqual(m["rises"], len(edges) // 2)
+
+    def test_stuck(self):
+        cap = build(1e6, 1000, {"D0": (1, [])})
+        m = logic.measure(cap, "D0")
+        self.assertEqual(m["edges"], 0)
+        self.assertEqual(m["init"], 1)
+        self.assertIsNone(m["high"])
+        self.assertIsNone(m["freq"])
+
+
+class Checks(unittest.TestCase):
+    # 1 MHz: /CS D0, /WR D1, /RD D2, /INTR D3
+    CHK = {"name": "conv", "a": "D1", "a_edge": "rise", "b": "D3", "b_edge": "fall",
+           "gate": {"ch": "D0", "level": 0}, "gate_on": "a", "warn_us": 40, "max_us": 60}
+
+    def cap(self, intr_falls, n=1000, extra_wr=()):
+        # /WR strobes 100..101, 300..301, 500..501 with /CS low 99..102 etc.
+        cs, wr = [], []
+        for s in (100, 300, 500):
+            cs += [s - 1, s + 2]
+            wr += [s, s + 1]
+        for s in extra_wr:                  # /WR with /CS high (another chip's write)
+            wr += [s, s + 1]
+        intr = []
+        for f in intr_falls:
+            intr += [f, f + 5]
+        return build(1e6, n, {"D0": (1, sorted(cs)), "D1": (1, sorted(wr)), "D2": (1, []),
+                              "D3": (1, sorted(intr))})
+
+    def test_pass_warn_fail(self):
+        # conversions end 30, 50 and 70 us after the /WR rise at 101, 301, 501
+        r = logic.run_check(self.cap([131, 351, 571]), self.CHK)
+        self.assertEqual((r["a_count"], r["pass"], r["warn"], r["fail"]), (3, 1, 1, 1))
+        self.assertEqual(r["warns"], [301])
+        self.assertEqual(r["fails"], [501])
+        self.assertAlmostEqual(r["lat"]["min"], 30e-6)
+
+    def test_missing(self):
+        r = logic.run_check(self.cap([]), self.CHK)
+        self.assertEqual((r["pass"], r["fail"]), (0, 3))
+        self.assertEqual(r["first_fail"], 101)
+        self.assertEqual(r["first_a"], 101)
+
+    def test_gate_ignores_other_chips_writes(self):
+        r = logic.run_check(self.cap([131, 331, 531], extra_wr=(200, 400)), self.CHK)
+        self.assertEqual((r["a_count"], r["pass"], r["fail"]), (3, 3, 0))
+        ungated = dict(self.CHK, gate=None)
+        r2 = logic.run_check(self.cap([131, 331, 531], extra_wr=(200, 400)), ungated)
+        self.assertEqual(r2["a_count"], 5)
+
+    def test_incomplete_at_end(self):
+        # capture ends 20 us after the last /WR rise: can't judge it
+        r = logic.run_check(self.cap([131, 331], n=521), self.CHK)
+        self.assertEqual((r["pass"], r["fail"], r["incomplete"]), (2, 0, 1))
+
+    def test_before_next_mode(self):
+        chk = {"name": "read", "a": "D3", "a_edge": "fall", "b": "D2", "b_edge": "fall",
+               "max_us": None}
+        cap = build(1e6, 1000, {"D2": (1, [140, 142]), "D3": (1, [130, 135, 330, 335])})
+        r = logic.run_check(cap, chk)
+        self.assertEqual((r["a_count"], r["pass"], r["fail"], r["incomplete"]), (2, 1, 0, 1))
+        cap2 = build(1e6, 1000, {"D2": (1, [140, 142]), "D3": (1, [130, 135, 330, 335, 530, 535])})
+        r2 = logic.run_check(cap2, chk)
+        self.assertEqual((r2["pass"], r2["fail"], r2["incomplete"]), (1, 1, 1))
+
+    def test_bad_channel(self):
+        r = logic.run_check(self.cap([]), dict(self.CHK, b="D9"))
+        self.assertIn("error", r)
+
+
+class View(unittest.TestCase):
+    def test_exact_and_bucketed(self):
+        cap = build(1e6, 10_000, {"D0": (0, list(range(100, 10_000, 2)))})
+        v = logic.view(cap, 0, 10_000, 100)
+        self.assertIn("counts", v["ch"]["D0"])
+        self.assertEqual(sum(v["ch"]["D0"]["counts"]), len(cap.channels["D0"]["edges"]))
+        self.assertEqual(v["ch"]["D0"]["levels"][0], 0)
+        v2 = logic.view(cap, 100, 140, 100)
+        self.assertEqual(v2["ch"]["D0"]["edges"], list(range(100, 140, 2)))
+        self.assertEqual(v2["ch"]["D0"]["start"], 0)
+        v3 = logic.view(cap, 101, 140, 100)
+        self.assertEqual(v3["ch"]["D0"]["start"], 1)
+
+    def test_clamps(self):
+        cap = build(1e6, 100, {"D0": (0, [])})
+        v = logic.view(cap, -50, 10_000, 5)
+        self.assertEqual((v["a"], v["b"], v["px"]), (0, 100, 16))
+
+    def test_start_past_the_end(self):
+        # The laptop tool returned a > b here (a window that ends before it starts).
+        cap = build(1e6, 100, {"D0": (0, [50])})
+        v = logic.view(cap, 500, 600, 100)
+        self.assertEqual((v["a"], v["b"]), (99, 100))
+        self.assertEqual(v["ch"]["D0"]["start"], 1)
+
+
+class Format(unittest.TestCase):
+    def test_fmt(self):
+        self.assertEqual(logic.fmt_time(31e-6), "31 µs")
+        self.assertEqual(logic.fmt_time(41.6667e-9), "41.67 ns")
+        self.assertEqual(logic.fmt_time(None), "—")
+
+
+class Presets(unittest.TestCase):
+    """data/gatbox-logic-presets.json: every name a check or decoder uses is one of the preset's channels."""
+
+    def setUp(self):
+        self.p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
+
+    def test_shape(self):
+        self.assertIn("blank", self.p)
+        for pid, pr in self.p.items():
+            with self.subTest(pid):
+                self.assertTrue(set(pr["channels"]) <= {"D%d" % i for i in range(8)})
+                self.assertIn(pr["rate"], logicio.RATES)
+                self.assertIn(pr["ms"], logicio.DURATIONS_MS)
+                for chk in pr["checks"]:
+                    used = {chk["a"], chk["b"]} | ({chk["gate"]["ch"]} if chk.get("gate") else set())
+                    self.assertTrue(used <= set(pr["channels"]), chk["name"])
+                if pr["decoder"]:
+                    logicio.check_spec(pr["decoder"])
+
+    def test_the_analyzer_truths(self):
+        # The page tells the truth about the analyzer: these words reach it through the Blank preset's hint.
+        clip = self.p["blank"]["clip"]
+        for words in ("5.25 V max", "TTL or 3.3 V", "ground first", "reads HIGH"):
+            self.assertIn(words.lower(), clip.lower())
+
+
+class LogicIO(unittest.TestCase):
+    """backend/gatboxlib/logicio.py: the archive's names and folders, sidecars, and sigrok's messages."""
+
+    def setUp(self):
+        import tempfile
+        self.root = tempfile.mkdtemp(prefix="gatbox-logic-test-")
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def put(self, folder, cid, sidecar=True, **meta):
+        d = os.path.join(self.root, folder)
+        os.makedirs(d, exist_ok=True)
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), os.path.join(d, cid + ".sr"))
+        if sidecar:
+            logicio.write_json(os.path.join(d, cid + ".json"), dict({"id": cid}, **meta))
+
+    def test_ids(self):
+        for bad in ("", "../x", "20261206_222102/../../etc", "20261206_222102.sr", "2026120_222102", None, 7,
+                    "20261206_222102_" + "x" * 41, "20261206_222102_a b"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.check_id(bad)
+        self.assertEqual(logicio.check_id("20261206_222102_pwm-17"), "20261206_222102_pwm-17")
+        self.assertEqual(logicio.slugify("  Gun ADC / X axis!! "), "gun-adc-x-axis")
+
+    def test_new_id_never_reuses_one(self):
+        t = time_at(2026, 12, 7, 9, 30, 0)
+        self.assertEqual(logicio.new_id("Gun X", self.root, t), "20261207_093000_gun-x")
+        self.put("_unassigned", "20261207_093000_gun-x")
+        self.put("widget-wars", "20261207_093000")
+        self.assertEqual(logicio.new_id("Gun X", self.root, t), "20261207_093000_gun-x-2")
+        self.assertEqual(logicio.new_id("", self.root, t), "20261207_093000_2")
+        self.put("_unassigned", "20261207_093000_" + "y" * 40)
+        long_id = logicio.new_id("y" * 60, self.root, t)
+        self.assertEqual(long_id, "20261207_093000_" + "y" * 38 + "-2")
+        logicio.check_id(long_id)
+
+    def test_folders(self):
+        self.assertEqual(logicio.folder_for(""), "_unassigned")
+        self.assertEqual(logicio.folder_for(None), "_unassigned")
+        self.assertEqual(logicio.folder_for("widget-wars"), "widget-wars")
+        for bad in ("../roms", "Widget", "a/b", "_x", "-a"):
+            with self.assertRaises(ValueError, msg=bad):
+                logicio.folder_for(bad)
+
+    def test_find_list_and_the_folder_is_the_machine(self):
+        self.put("widget-wars", "20261207_093000_a", machine="something-else", label="A")
+        self.put("_unassigned", "20261207_093100_b", sidecar=False)
+        os.makedirs(os.path.join(self.root, "Not A Slug"))
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), os.path.join(self.root, "Not A Slug", "20261207_093200.sr"))
+        folder, sr, js = logicio.find("20261207_093000_a", self.root)
+        self.assertEqual((folder, os.path.basename(js)), ("widget-wars", "20261207_093000_a.json"))
+        m = logicio.read_meta("20261207_093000_a", self.root)
+        self.assertEqual((m["machine"], m["label"]), ("widget-wars", "A"))
+        m2 = logicio.read_meta("20261207_093100_b", self.root)        # no sidecar: still opens
+        self.assertEqual((m2["machine"], m2["checks"], m2["channels"]), ("", [], {}))
+        ids = [r["id"] for r in logicio.list_captures(self.root)]
+        self.assertEqual(ids, ["20261207_093100_b", "20261207_093000_a"])     # newest first; no stray folder
+        self.assertEqual([r["id"] for r in logicio.list_captures(self.root, "widget-wars")], ["20261207_093000_a"])
+        self.assertEqual([r["id"] for r in logicio.list_captures(self.root, "")], ["20261207_093100_b"])
+        with self.assertRaises(FileNotFoundError):
+            logicio.find("20261207_093200", self.root)
+
+    def test_a_link_out_of_the_archive_is_not_followed(self):
+        outside = os.path.join(self.root, "..", os.path.basename(self.root) + "-outside.sr")
+        shutil.copyfile(os.path.join(FIX, "20261206_222102.sr"), outside)
+        self.addCleanup(os.remove, outside)
+        os.makedirs(os.path.join(self.root, "_unassigned"))
+        os.symlink(os.path.realpath(outside), os.path.join(self.root, "_unassigned", "20261207_093000.sr"))
+        with self.assertRaises(FileNotFoundError):
+            logicio.find("20261207_093000", self.root)
+
+    def test_move_keeps_the_id_and_never_overwrites(self):
+        self.put("_unassigned", "20261207_093000", label="x", machine="")
+        self.assertEqual(logicio.move("20261207_093000", "widget-wars", self.root), "widget-wars")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_unassigned", "20261207_093000.sr")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_unassigned", "20261207_093000.json")))
+        m = logicio.read_meta("20261207_093000", self.root)
+        self.assertEqual((m["machine"], m["label"]), ("widget-wars", "x"))
+        with open(os.path.join(self.root, "widget-wars", "20261207_093000.json")) as f:
+            self.assertEqual(json.load(f)["machine"], "widget-wars")
+        # a pair already at the destination is never overwritten
+        self.put("_unassigned", "20261207_093500")
+        self.put("gizmo-galaxy", "20261207_093500")
+        with self.assertRaises(FileExistsError):
+            logicio.move("20261207_093500", "gizmo-galaxy", self.root)
+
+    def test_edit(self):
+        p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
+        m = logicio.edit({"id": "x", "label": "", "channels": {}}, {"label": "  Gun X ", "channels":
+                         {"D0": " /CS ", "D8": "no", "x": "no", "D1": 5}}, p)
+        self.assertEqual((m["label"], m["channels"]), ("Gun X", {"D0": "/CS"}))
+        m = logicio.edit(m, {"preset": "i2c"}, p)
+        self.assertEqual((m["decoder"], m["channels"]), ("i2c:scl=D1:sda=D0", {"D0": "SDA", "D1": "SCL"}))
+        for bad in ({"preset": "nope"}, {"label": 5}, {"channels": ["D0"]}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.edit(m, bad, p)
+
+    def test_sr_info_reads_the_file_itself(self):
+        self.assertEqual(logicio.sr_info(os.path.join(FIX, "20261206_222102.sr")), (4e6, 400_000))
+        self.assertEqual(logicio.sr_info(os.path.join(FIX, "20261206_000000_EXAMPLE-t2-healthy.sr")), (24e6, 6_000_000))
+        junk = os.path.join(self.root, "junk.sr")
+        with open(junk, "wb") as f:
+            f.write(b"not a zip")
+        with self.assertRaises(ValueError):
+            logicio.sr_info(junk)
+
+    def test_caps(self):
+        self.assertEqual(logicio.check_capture("4000000", 100), (4_000_000, 100, 400_000))
+        for rate, ms in ((3_000_000, 100), (4_000_000, 7), ("x", 100)):
+            with self.assertRaises(ValueError):
+                logicio.check_capture(rate, ms)
+
+    def test_decoder_specs(self):
+        for ok in ("i2c:scl=D1:sda=D0", "uart:rx=D0:baudrate=115200", "spi"):
+            logicio.check_spec(ok)
+        for bad in ("i2c; rm -rf /", "-O", "i2c:scl=D1 --x", "", "I2C", "uart:rx=-D0", None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.check_spec(bad)
+
+    def test_caps_reach_the_pis_measured_ceiling_and_no_further(self):
+        # Task 0b on the Pi (2026-12-07): every rate from 8 to 24 MHz at 250 ms, 1 s and 2 s came back with exactly the
+        # samples asked for, twice each. The largest was 24 MHz x 2 s = 48 M samples, so that is the cap.
+        self.assertEqual(logicio.MAX_SAMPLES, 48_000_000)
+        self.assertEqual(max(logicio.RATES), 24_000_000)
+        self.assertEqual(max(logicio.DURATIONS_MS), 2000)
+        self.assertEqual(logicio.check_capture(24_000_000, 2000), (24_000_000, 2000, 48_000_000))
+        self.assertEqual(max(r * ms // 1000 for r in logicio.RATES for ms in logicio.DURATIONS_MS), logicio.MAX_SAMPLES)
+
+    def test_scan_counts_only_the_analyzer(self):
+        # A plain `sigrok-cli --scan` on the Pi also lists libsigrok's demo device; it must never read as the analyzer.
+        demo = "The following devices were found:\ndemo - Demo device with 13 channels: D0 D1 D2 D3 D4 D5 D6 D7 A0 A1 A2 A3 A4\n"
+        fx2 = "fx2lafw:conn=1.3 - Saleae Logic [S/N: Saleae Logic] with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7\n"
+        real = logicio.run
+        self.addCleanup(setattr, logicio, "run", real)
+        logicio.run = lambda args, timeout: (0, demo, "")
+        self.assertEqual(logicio.scan()["state"], "none")
+        logicio.run = lambda args, timeout: (0, demo + fx2, "")
+        r = logicio.scan()
+        self.assertEqual(r["state"], "ready")
+        self.assertTrue(r["text"].startswith("fx2lafw:conn=1.3 - Saleae Logic"))
+
+    def test_sigrok_gets_a_home(self):
+        # gatbox-web is a DynamicUser with no $HOME, and GLib inside sigrok-cli then complains on every run (the Pi,
+        # Task 0b). sigrok-cli is given HOME=/tmp when the service has none.
+        real, env = logicio.SIGROK, dict(os.environ)
+        self.addCleanup(setattr, logicio, "SIGROK", real)
+        self.addCleanup(os.environ.update, env)
+        os.environ.pop("HOME", None)
+        logicio.SIGROK = "sh"
+        self.assertEqual(logicio.run(["-c", "echo $HOME"], 10)[1].strip(), "/tmp")
+        os.environ["HOME"] = "/elsewhere"
+        self.assertEqual(logicio.run(["-c", "echo $HOME"], 10)[1].strip(), "/elsewhere")
+
+    def test_clean_err_drops_glibs_home_complaints(self):
+        # word for word from the Pi, sigrok-cli under gatbox-web's sandbox (Task 0b, 2026-12-07)
+        err = ("getpwuid_r(): failed due to unknown user id (62899)\n"
+               "Could not find home directory: $HOME is not set, and user database could not be read.\n"
+               "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.")
+        self.assertEqual(logicio.clean_err(err), "sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY.")
+
+    def test_hints_from_the_pis_own_messages(self):
+        # sigrok-cli 0.7.2 on the Pi before sigrok-firmware-fx2lafw was installed (Task 0, 2026-12-07)
+        nofw = ("sr: resource: Failed to open resource 'fx2lafw-saleae-logic.fw' (use loglevel 5/spew for details).\n"
+                "sr: fx2lafw: Firmware upload failed for device 1.2 (logical), name fx2lafw-saleae-logic.fw.\n"
+                "sr: fx2lafw: Unable to get version info: LIBUSB_ERROR_TIMEOUT.")
+        self.assertIn("sigrok-firmware-fx2lafw", logicio.hint(nofw))
+        self.assertIn("PulseView", logicio.hint("sr: fx2lafw: Unable to claim USB interface: LIBUSB_ERROR_BUSY"))
+        self.assertIn("plugged in", logicio.hint("No devices found."))
+        self.assertIsNone(logicio.hint("something new"))
+
+    def test_python_warnings_are_not_sigrok_errors(self):
+        err = ("/usr/share/libsigrokdecode/decoders/arm_itm/pd.py:116: SyntaxWarning: invalid escape sequence '\\s'\n"
+               "  instpat = re.compile('\\s*([0-9a-fA-F]+)')\n"
+               "srd: something real\n")
+        self.assertEqual(logicio.clean_err(err), "srd: something real")
+
+    def test_annotations(self):
+        out = "4000-4000 i2c-1: Start\n4030-4310 i2c-1: Address write: 40\n4031-4040 i2c-1: 0\nnot a line\n"
+        r = logicio.annotations(out, 4e6)
+        self.assertEqual([l["text"] for l in r["lines"]], ["i2c-1: Start", "i2c-1: Address write: 40", "not a line"])
+        self.assertAlmostEqual(r["lines"][1]["t"], 4030 / 4e6)
+        self.assertEqual(len(logicio.annotations(out, 4e6, bits=True)["lines"]), 4)
+        self.assertTrue(logicio.annotations("1-1 x\n" * 10, 1e6, limit=5)["truncated"])
+
+
+def time_at(*ymdhms):
+    import time
+    return time.mktime(tuple(ymdhms) + (0, 0, -1))
+
+
+def load(cid, **kw):
+    """A fixture as gatbox-web reads it: sigrok-cli -i <file> -O vcd, the sidecar's samplerate."""
+    with open(os.path.join(FIX, cid + ".json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    p = subprocess.run([SIGROK, "-i", os.path.join(FIX, cid + ".sr"), "-O", "vcd"],
+                       capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError(p.stderr)
+    return meta, logic.parse_vcd(p.stdout.splitlines(), samplerate=meta["samplerate"], **kw)
+
+
+@unittest.skipUnless(SIGROK or os.environ.get("CI"), "sigrok-cli isn't installed (apt install sigrok-cli)")
+class Fixtures(unittest.TestCase):
+    def test_pwm_from_the_pi(self):
+        # 20261206_222102: GPIO17 software PWM, 1 kHz 25 %, 4 MHz x 100 ms. The bring-up's numbers.
+        _, cap = load("20261206_222102")
+        self.assertEqual(cap.nsamples, 400_000)
+        m = logic.measure(cap, "D0")
+        self.assertAlmostEqual(m["freq"], 1000.3, delta=0.1)
+        self.assertAlmostEqual(m["high"]["min"], 237e-6, delta=1e-6)
+        self.assertAlmostEqual(m["high"]["max"], 300e-6, delta=1e-6)
+        self.assertEqual(m["rises"], 100)
+        for ch in ("D1", "D2", "D3", "D4", "D5", "D6", "D7"):       # unconnected inputs read HIGH
+            self.assertEqual((logic.measure(cap, ch)["edges"], logic.measure(cap, ch)["init"]), (0, 1))
+
+    def test_flat_lines_from_the_pi(self):
+        # 20261206_221855: GPIO17 held LOW before the PWM started; nothing else connected.
+        _, cap = load("20261206_221855")
+        self.assertEqual([(logic.measure(cap, c)["edges"], logic.measure(cap, c)["init"]) for c in cap.order],
+                         [(0, 0)] + [(0, 1)] * 7)
+
+    def test_t2_healthy_passes_every_conversion(self):
+        meta, cap = load("20261206_000000_EXAMPLE-t2-healthy")
+        self.assertEqual(meta["machine"], "widget-wars")
+        done, read = logic.run_checks(cap, meta["checks"])
+        self.assertEqual((done["a_count"], done["pass"], done["warn"], done["fail"]), (60, 60, 0, 0))
+        self.assertEqual((read["pass"], read["fail"]), (60, 0))
+        self.assertTrue(29e-6 <= done["lat"]["min"] and done["lat"]["max"] <= 33.5e-6)
+
+    def test_t2_dead_adc_fails_every_conversion(self):
+        meta, cap = load("20261206_000001_EXAMPLE-t2-dead-adc")
+        done, read = logic.run_checks(cap, meta["checks"])
+        self.assertEqual((done["a_count"], done["pass"], done["fail"]), (60, 0, 60))
+        self.assertEqual(logic.measure(cap, "D3")["edges"], 0)        # /INTR never moves
+        self.assertIn("no fall edges on D3", read["note"])
+
+    def test_edge_cap_on_a_real_file(self):
+        _, cap = load("20261206_222102", max_edges=50)
+        self.assertTrue(cap.truncated)
+        self.assertLess(cap.nsamples, 400_000)
+        m = logic.measure(cap, "D0")
+        self.assertTrue(50 <= m["edges"] <= 51)
+        self.assertAlmostEqual(m["freq"], 1000.3, delta=0.5)
+
+    def test_i2c_example_decodes(self):
+        meta, _ = load("20261206_000002_EXAMPLE-i2c")
+        p = subprocess.run([SIGROK, "-i", os.path.join(FIX, "20261206_000002_EXAMPLE-i2c.sr"),
+                            "-P", meta["decoder"], "-A", "i2c=address-read:address-write"],
+                           capture_output=True, text=True, timeout=60)
+        addrs = [l.split(": ")[-1] for l in p.stdout.splitlines() if "Address" in l]
+        self.assertEqual(addrs, ["40", "41", "70"])
+
+
+    def test_real_i2c_bus_scan(self):
+        # 20261206_222425: a real bus scan, 4 MHz x 100 ms, decoded the way the LOGIC tab decodes (bit lines left out).
+        # Every address from 0x08 to 0x77 once, reads for 0x30-0x37 and 0x50-0x5F, writes for the rest, all NACKed.
+        meta, _ = load("20261206_222425")
+        r = logicio.decode(os.path.join(FIX, "20261206_222425.sr"), meta["decoder"], meta["samplerate"])
+        texts = [l["text"].split(": ", 1)[1] for l in r["lines"]]
+        self.assertEqual((len(texts), r["truncated"]), (560, False))
+        self.assertEqual([t.split(": ")[1] for t in texts if t.startswith("Address")],
+                         ["%02X" % a for a in range(0x08, 0x78)])
+        self.assertEqual([t.split(": ")[1] for t in texts if t.startswith("Address read")],
+                         ["%02X" % a for a in [*range(0x30, 0x38), *range(0x50, 0x60)]])
+        self.assertEqual([texts.count(w) for w in ("Start", "NACK", "ACK", "Stop")], [112, 112, 0, 112])
+
+
+if __name__ == "__main__":
+    unittest.main()

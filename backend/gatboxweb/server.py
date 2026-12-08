@@ -20,8 +20,8 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import (browse, captures, config, devices, disk, dump, games, hubgames, hubs, libconflicts, libsource, libsync_api, mame,
-               mame_request, manual_request, manuals, meter, orders, phone, report, rom_check, romsync, roster,
+from . import (browse, captures, config, devices, disk, dump, games, hubgames, hubs, libconflicts, libsource, libsync_api, logic,
+               mame, mame_request, manual_request, manuals, meter, orders, phone, report, rom_check, romsync, roster,
                sessions, system, titles, wifi)
 from .live import LIVE
 from .meter import Bad
@@ -588,6 +588,70 @@ def api_burn(h, m, q):
     h.json(202, req)
 
 
+# --- LOGIC (the logic analyzer, docs/plans/2026-12-07-logic.md): the job captures, gatbox-web reads ----------------
+def api_logic_status(h, m, q):
+    h.json(200, logic.status())
+
+
+def api_logic_scan(h, m, q):
+    req = logic.scan_request()
+    LIVE.emit("logic", logic.status())
+    h.json(202, req)
+
+
+def api_logic_presets(h, m, q):
+    h.json(200, logic.presets())
+
+
+def api_logic_captures(h, m, q):
+    h.json(200, logic.captures(q))
+
+
+def api_logic_capture_post(h, m, q):
+    req = logic.capture_request(h.body())
+    h.log_line(f"logic: capture {req['rate'] / 1e6:g} MHz x {req['ms']} ms {req['preset'] or '-'} -> {req['machine'] or 'unassigned'}")
+    LIVE.emit("logic", logic.status())
+    h.json(202, req)
+
+
+def api_logic_capture(h, m, q):
+    h.json(200, logic.summary(m["id"]))
+
+
+def api_logic_view(h, m, q):
+    h.json(200, logic.view(m["id"], q))
+
+
+def api_logic_meta(h, m, q):
+    req = logic.meta_request(m["id"], h.body())
+    h.log_line(f"logic: edit {m['id']}" + (f" -> {req['machine'] or 'unassigned'}" if "machine" in req else ""))
+    LIVE.emit("logic", logic.status())
+    h.json(202, req)
+
+
+def api_logic_decode(h, m, q):
+    h.json(200, logic.decode(m["id"], h.body()))
+
+
+def get_logic_sr(h, m, q):
+    """The .sr itself, for PulseView (streamed: a 24 MHz x 2 s capture of a busy bus is large)."""
+    p = logic.sr_path(m["id"])
+    size = os.path.getsize(p)
+    h.send_response(200)
+    h.send_header("Content-Type", "application/octet-stream")
+    h.send_header("Content-Length", str(size))
+    h.send_header("Content-Disposition", f'attachment; filename="{m["id"]}.sr"')
+    h.send_header("X-Content-Type-Options", "nosniff")
+    h.send_header("Cache-Control", "no-cache")
+    h.end_headers()
+    with open(p, "rb") as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            h.wfile.write(chunk)
+
+
 def api_disk_get(h, m, q):
     h.json(200, disk.status())
 
@@ -1096,10 +1160,12 @@ def api_live(h, m, q):
 
 # The changes a phone on the network may make (the owner, 2026-11-17: every other change is the Pi's own screen's). These are the
 # METER tab's at the cabinet (start and stop, a mark, a new file, the profile, the alarm, which machine, a capture), ADD PDF
-# (the dashboard tells her to add a manual from her phone) and a tick on the swap checklist (her 2026-11-03 answer: the
-# phone ticks the bench steps). Each is still refused when another site's page sends it.
+# (the dashboard tells her to add a manual from her phone), a tick on the swap checklist (her 2026-11-03 answer: the
+# phone ticks the bench steps) and LOGIC's (her 2026-12-07 answer: a capture from the phone at the board; a capture reads,
+# and an edit or a decode writes no hardware). Each is still refused when another site's page sends it.
 PHONE_WRITES = {post_control, api_mark, api_session_new, api_session_stop, api_profile_put, api_alarm_put, api_machine_put,
-                api_captures_post, api_manuals_upload, api_disk_checklist_post}
+                api_captures_post, api_manuals_upload, api_disk_checklist_post,
+                api_logic_scan, api_logic_capture_post, api_logic_meta, api_logic_decode}
 
 ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     # phone view
@@ -1156,6 +1222,16 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/sync/burns", api_sync_burns),
     ("GET", r"/api/sync/image", api_sync_image),
     ("GET", r"/api/burn/images", api_burn_images),
+    ("GET", r"/api/logic/status", api_logic_status),
+    ("POST", r"/api/logic/scan", api_logic_scan),
+    ("GET", r"/api/logic/presets", api_logic_presets),
+    ("GET", r"/api/logic/captures", api_logic_captures),
+    ("POST", r"/api/logic/capture", api_logic_capture_post),
+    ("GET", r"/api/logic/capture/(?P<id>[^/]+)", api_logic_capture),
+    ("GET", r"/api/logic/view/(?P<id>[^/]+)", api_logic_view),
+    ("POST", r"/api/logic/meta/(?P<id>[^/]+)", api_logic_meta),
+    ("POST", r"/api/logic/decode/(?P<id>[^/]+)", api_logic_decode),
+    ("GET", r"/logic/(?P<id>[^/]+)\.sr", get_logic_sr),
     ("GET", r"/api/disk", api_disk_get),
     ("GET", r"/api/disk/images", api_disk_images),
     ("GET", r"/api/disk/record", api_disk_record),
@@ -1398,6 +1474,7 @@ def main():
     LIVE.start()
     dump.watch()
     disk.watch()
+    logic.watch()
     libsource.watch()                                      # the logger's flat export follows the game library
     hubgames.watch()                                       # a hub machine's new game becomes a library game (and reaches the archive)
     manual_request.watch()                                 # a manual fetched on request becomes a library document

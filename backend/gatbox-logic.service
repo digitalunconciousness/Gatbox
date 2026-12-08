@@ -1,0 +1,36 @@
+# The LOGIC tab's job (docs/plans/2026-12-07-logic.md): a capture, a scan or an edit, one at a time. gatbox-web writes
+# /var/spool/gatbox-logic/request.json, gatbox-logic.path starts this. It reads the analyzer (a capture is a read: nothing
+# is sent to the board) and writes the capture archive and the spool, nothing else.
+[Unit]
+Description=GATBOX LOGIC job (the dashboard's LOGIC tab; gatbox-logic.path starts it)
+After=gatbox-web.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gatbox-logic --job /var/spool/gatbox-logic/request.json --status /var/spool/gatbox-logic/status.json
+# a 2 s capture takes seconds; a hung analyzer is the job's own timeout (sigrok-cli is killed and the job says so)
+TimeoutStartSec=5min
+User=gatbox-logic
+Group=gatbox-logic
+# the analyzer's USB node is group plugdev (libsigrok's packaged udev rules, 60-libsigrok.rules + 61-libsigrok-plugdev.rules:
+# 0925:3881 is flagged ID_SIGROK, MODE 660 GROUP plugdev; read off the Pi in Task 0)
+SupplementaryGroups=plugdev
+UMask=0002
+Environment=HOME=/tmp
+# libusb: the USB device nodes only (fx2lafw re-enumerates after its firmware loads, so a whole class, not one node)
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+ProtectSystem=strict
+ReadWritePaths=/srv/gatbox/logic /var/spool/gatbox-logic
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+# gatbox-web on localhost only: the clock source for the sidecar
+IPAddressAllow=localhost
+IPAddressDeny=any
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes

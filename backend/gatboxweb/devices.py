@@ -7,6 +7,9 @@ USB IDs read off this Pi with lsusb (2026-09-28), not guessed:
     touch         0eef:0005  Waveshare 7" (C) capacitive panel, D-WAV Scientific
     scanner       af99:8002  Eyoyo EY-H2 ("Totinfo TOT2D PRODUCT HID KBW", a keyboard wedge; confirmed with a test
                              scan 2026-09-28)
+    analyzer      0925:3881  the 8-channel FX2 logic analyzer (lsusb: Lakeview Research Saleae Logic), read off the Pi
+                             2026-12-07 (LOGIC, Task 0). The ID stays the same once sigrok has loaded fx2lafw into it;
+                             only its strings change, to manufacturer "sigrok", product "fx2lafw" (Task 0b)
 """
 import glob
 import json
@@ -15,11 +18,12 @@ import os
 from . import config
 from .live import LIVE
 
-USB = "/sys/bus/usb/devices"
+USB = os.environ.get("GATBOX_SYS_USB", "/sys/bus/usb/devices")     # the env: tests only (a fake analyzer)
 DMM_VID = "067b"
 T48 = ("a466", "0a53")
 TOUCH = ("0eef", "0005")
 SCANNER = ("af99", "8002")
+ANALYZER = ("0925", "3881")
 
 
 def _read(path):
@@ -61,6 +65,14 @@ def scanner(devs):
             "scans": st.get("scans") if st else None, "last": st.get("last") if st else None}
 
 
+def analyzer(devs=None):
+    """The logic analyzer, from sysfs only (gatbox-web never opens it): plugged in, and whether fx2lafw is running in it
+    (sigrok loads the firmware into its RAM at first contact after each plug-in, and its strings change then)."""
+    d = next((d for d in (usb() if devs is None else devs) if (d["vid"], d["pid"]) == ANALYZER), None)
+    return {"present": bool(d), "usb_id": d and d["id"], "product": d and d["product"],
+            "firmware": bool(d and d["manufacturer"] == "sigrok" and d["product"] == "fx2lafw")}
+
+
 def snapshot():
     devs = usb()
     adapter = next((d for d in devs if d["vid"] == DMM_VID), None)
@@ -77,5 +89,6 @@ def snapshot():
         "t48": {"present": bool(t48), "usb_id": t48 and t48["id"], "product": t48 and t48["product"]},
         "scanner": scanner(devs),
         "touch": {"present": bool(touch), "usb_id": touch and touch["id"], "product": touch and touch["product"]},
+        "logic": analyzer(devs),
         "usb": devs,
     }

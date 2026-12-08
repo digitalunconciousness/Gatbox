@@ -320,6 +320,34 @@ check "the sender: the store and the spool read-only, nothing writable but its o
     'grep -qx "ProtectSystem=strict" "$DSS" && grep -qx "ReadOnlyPaths=/srv/gatbox/disks" "$DSS" && grep -qx "StateDirectory=gatbox-disk-send" "$DSS" && ! grep -qE "^ReadWritePaths=" "$DSS"'
 check "... every address denied in the unit itself; only the bootstrap's drop-in opens the archive's one address" \
     'grep -qx "IPAddressDeny=any" "$DSS" && grep -qx "IPAddressAllow=localhost" "$DSS"'
+# LOGIC (docs/plans/2026-12-07-logic.md): the analyzer's firmware, the job's own user, the archive and the spool.
+LGS="$REPO/backend/gatbox-logic.service"; LGP="$REPO/backend/gatbox-logic.path"
+for f in "tools/gatbox-logic +/usr/local/bin/gatbox-logic +755" "backend/gatbox-logic.service +/etc/systemd/system/gatbox-logic.service +644" \
+         "backend/gatbox-logic.path +/etc/systemd/system/gatbox-logic.path +644" "backend/gatboxlib/logic.py +/usr/local/lib/gatbox/gatboxlib/logic.py +644" \
+         "backend/gatboxlib/logicio.py +/usr/local/lib/gatbox/gatboxlib/logicio.py +644" \
+         "data/gatbox-logic-presets.json +/usr/local/share/gatbox/gatbox-logic-presets.json +644"; do
+    check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
+done
+check "apt: the fx2lafw firmware (sigrok loads it into the analyzer's RAM; without it every capture fails, Task 0)" \
+    'grep -qE "^ +sigrok-firmware-fx2lafw +#" "$BOOT" && grep -qE "^PKGS=\(sigrok-cli " "$BOOT"'
+check "the LOGIC path unit is enabled by svc, restarted with the tool or the library, and listed by --check" \
+    'grep -q "^svc gatbox-logic.path /usr/local/bin/gatbox-logic .*gatboxlib" "$BOOT" && grep -q "gatbox-dump.path gatbox-logic.path gatbox-rtc-sync.timer" "$BOOT"'
+check "sysusers: the job's own user, in plugdev (the packaged udev rules give the analyzer to plugdev), and nothing else" \
+    'grep -qE "^u gatbox-logic - " "$SYSU" && grep -qx "m gatbox-logic plugdev" "$SYSU" && [ "$(grep -cE "^m gatbox-logic " "$SYSU")" = 1 ]'
+check "sysusers and tmpfiles run when the user or a LOGIC folder is missing, and --check says so" \
+    'grep -q "! getent passwd gatbox-logic >/dev/null" "$BOOT" && grep -q "\[ ! -d /srv/gatbox/logic \] || \[ ! -d /var/spool/gatbox-logic \]" "$BOOT" && all_in "$BOOT" "user gatbox-logic" "/srv/gatbox/logic + /var/spool/gatbox-logic (tmpfiles.d)"'
+check "tmpfiles: the archive readable by all and the spool by the group only, a stale running.json cleared at boot" \
+    'grep -qE "^d /srv/gatbox/logic +2775 gatbox-logic gatbox-logic" "$TMPF" && grep -qE "^d /var/spool/gatbox-logic +2770 gatbox-logic gatbox-logic" "$TMPF" && grep -qx "r! /var/spool/gatbox-logic/running.json" "$TMPF"'
+check "gatbox-web joins the group for the spool only: the captures stay read-only to it" \
+    'grep -qx "SupplementaryGroups=gatbox-logic" "$WEBU" && grep -qx "ReadWritePaths=-/var/spool/gatbox-logic" "$WEBU" && ! grep -q "ReadWritePaths=.*/srv/gatbox/logic" "$WEBU"'
+check "the job: USB device nodes only, the archive and spool writable, loopback only" \
+    'all_in "$LGS" "User=gatbox-logic" "SupplementaryGroups=plugdev" "DevicePolicy=closed" "DeviceAllow=char-usb_device rw" "ProtectSystem=strict" "IPAddressDeny=any" "NoNewPrivileges=yes" && grep -qx "ReadWritePaths=/srv/gatbox/logic /var/spool/gatbox-logic" "$LGS"'
+check "the path unit starts the job on a request" \
+    'grep -qx "PathExists=/var/spool/gatbox-logic/request.json" "$LGP" && grep -qx "Unit=gatbox-logic.service" "$LGP"'
+check "the owner joins gatbox-logic (gatbox-logic import files the laptop's captures), and --check says so" \
+    'grep -q "usermod -aG gatbox-logic \"\$U\"" "$BOOT" && grep -q "+= gatbox-logic" "$BOOT"'
+check "no udev rule of our own for the analyzer: the packaged 60/61-libsigrok rules cover it (Task 0)" \
+    '! grep -rqi "0925" "$REPO/bootstrap/files"'
 # the drop-in from ARCHIVE_LAN_URL (--check reads the two paths from the environment, as for the store's mount unit)
 lan_check() { printf '%s\n' "$1" > "$T/archive.conf"; GATBOX_ARCHIVE_CONF="$T/archive.conf" GATBOX_SEND_DROPIN="$T/${2:-none}.conf" bash "$BOOT" --check 2>&1; }
 check "--check: a private ARCHIVE_LAN_URL: the drop-in that allows that one address" \

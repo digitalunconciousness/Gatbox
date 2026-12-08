@@ -59,13 +59,14 @@ jobs:
 
       # The command-line tools the Pi's bootstrap installs with apt, which the suites call:
       # poppler (pdftotext, pdftoppm), sleuthkit (mmls, fls, icat), catdoc, the filesystem
-      # makers (FORMAT), mtools, tesseract (READ LIMITS' OCR), chdman (MAME CHECK), ddrescue.
+      # makers (FORMAT), mtools, tesseract (READ LIMITS' OCR), chdman (MAME CHECK), ddrescue,
+      # sigrok-cli (LOGIC: reading .sr captures and decoding them; no analyzer).
       - name: Command-line tools
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends poppler-utils sleuthkit catdoc \
             dosfstools exfatprogs e2fsprogs mtools tesseract-ocr tesseract-ocr-eng mame-tools \
-            gddrescue sqlite3 shellcheck
+            gddrescue sqlite3 shellcheck sigrok-cli
 
       - name: Report the versions under test
         run: |
@@ -103,13 +104,14 @@ jobs:
 
       # The command-line tools the Pi's bootstrap installs with apt, which the suites call:
       # poppler (pdftotext, pdftoppm), sleuthkit (mmls, fls, icat), catdoc, the filesystem
-      # makers (FORMAT), mtools, tesseract (READ LIMITS' OCR), chdman (MAME CHECK), ddrescue.
+      # makers (FORMAT), mtools, tesseract (READ LIMITS' OCR), chdman (MAME CHECK), ddrescue,
+      # sigrok-cli (LOGIC: reading .sr captures and decoding them; no analyzer).
       - name: Command-line tools
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends poppler-utils sleuthkit catdoc \
             dosfstools exfatprogs e2fsprogs mtools tesseract-ocr tesseract-ocr-eng mame-tools \
-            gddrescue sqlite3 shellcheck
+            gddrescue sqlite3 shellcheck sigrok-cli
       - uses: browser-actions/setup-chrome@v2
         id: chrome
         with:

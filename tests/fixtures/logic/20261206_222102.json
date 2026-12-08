@@ -1,0 +1,32 @@
+{
+  "id": "20261206_222102",
+  "tool": "gatbox-logic 0.1.0",
+  "created": "2026-12-06T22:21:03",
+  "clock": "host",
+  "label": "",
+  "machine": "",
+  "notes": "Real, 12-06 bring-up on the laptop: the Pi's GPIO17 software PWM on D0, 1 kHz 25 %. Measured 1000.3 Hz, high 237-300 us.",
+  "preset": "blank",
+  "samplerate": 4000000,
+  "samples_requested": 400000,
+  "duration_ms": 100,
+  "driver": "fx2lafw",
+  "device": "fx2lafw:conn=1.5 - Saleae Logic [S/N: Saleae Logic] with 8 channels: D0 D1 D2 D3 D4 D5 D6 D7",
+  "channels": {
+    "D0": "",
+    "D1": "",
+    "D2": "",
+    "D3": "",
+    "D4": "",
+    "D5": "",
+    "D6": "",
+    "D7": ""
+  },
+  "checks": [],
+  "decoder": "",
+  "command": "/usr/bin/sigrok-cli -d fx2lafw --config samplerate=4000000 --samples 400000 -o 20261206_222102.sr",
+  "took_s": 0.24,
+  "sigrok_stderr": "",
+  "sigrok_cli": "sigrok-cli 0.7.2",
+  "samples": 400000
+}

@@ -291,7 +291,8 @@ check "/api/system: the panel's fields"       '[ "$(api GET /api/system)" = 200 
 check "/api/system: installed is null before the bootstrap has recorded one"  '[ "$(js "d[\"installed\"] is None")" = True ]'
 check "/api/system: hub is null until sync runs"  '[ "$(js "d[\"hub\"] is None")" = True ]'
 check "/api/system: clock source + disk"      '[ "$(js "d[\"clock\"][\"source\"] in (\"ntp\", \"rtc\", \"unverified\"), d[\"disk\"][\"system\"][\"total\"] > 0")" = "True True" ]'
-check "/api/devices: dmm, t48, scanner, touch" '[ "$(api GET /api/devices)" = 200 ] && [ "$(js "sorted(k for k in d if k != \"usb\")")" = "['"'"'dmm'"'"', '"'"'scanner'"'"', '"'"'t48'"'"', '"'"'touch'"'"']" ]'
+check "/api/devices: dmm, t48, scanner, touch, logic" '[ "$(api GET /api/devices)" = 200 ] && [ "$(js "sorted(k for k in d if k != \"usb\")")" = "['"'"'dmm'"'"', '"'"'logic'"'"', '"'"'scanner'"'"', '"'"'t48'"'"', '"'"'touch'"'"']" ]'
+check "/api/devices: the logic analyzer from sysfs (plugged in, its USB ID, fx2lafw running)" '[ "$(js "sorted(d[\"logic\"])")" = "['"'"'firmware'"'"', '"'"'present'"'"', '"'"'product'"'"', '"'"'usb_id'"'"']" ]'
 check "unknown /api path -> 404 JSON"         '[ "$(api GET /api/nope)" = 404 ] && [ "$(js "d[\"error\"]")" = "not found" ]'
 echo "a scan long enough to be a real Wi-Fi code:"
 # gatbox-scand buffers up to MAX_LEN=512 and this endpoint refused anything over 200, so a

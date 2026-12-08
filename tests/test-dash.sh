@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 # The M5 dashboard in headless Chromium over the replay harness: tests/test-dash.py (states, DOM checks, 1024x600
-# screenshots). Screenshots are kept in $1 when given (look at them), else thrown away.
+# screenshots), then the LOGIC tab on the laptop tool (tests/test-logic-desk.py). Screenshots are kept in $1 when
+# given (look at them), else thrown away.
 #   bash tests/test-dash.sh [SCREENSHOT_DIR]
-exec python3 "$(dirname "$0")/test-dash.py" "$@"
+set -u
+here="$(dirname "$0")"
+rc=0
+python3 "$here/test-dash.py" "$@" || rc=1
+python3 "$here/test-logic-desk.py" "$@" || rc=1
+exit $rc

@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""gatbox-logic-desk: the LOGIC tab on a laptop, for a job away from the Pi (the T2 job of 2026-12-06 was one).
+
+    tools/gatbox-logic-desk [--dir ~/gatbox-logic] [--port 8077] [--data DIR] [--fonts DIR]
+
+Then open http://127.0.0.1:8077/ on the laptop. Captures land in DIR/<machine>/<id>.sr + .json, the archive's own
+layout, marked source "laptop" with the laptop's clock ("host"); `gatbox-logic import DIR` on the Pi files them.
+
+Nothing here is a copy of the Pi's: the page is web/dash/logic.js and dash.css from this checkout, the API is
+gatbox-web's own LOGIC module (backend/gatboxweb/logic.py), and a capture is the Pi's job (tools/gatbox-logic) run in
+a thread instead of by gatbox-logic.path. What the desk adds is the frame: the page, a keyboard-and-mouse host for the
+tab (text boxes instead of the 7"'s keypad) and the machine list from DIR's roster, if --data has one.
+tests/test-logic-desk.py checks that every LOGIC route gatbox-web has is here too, and that the page gives logic.js
+everything it asks its host for.
+
+Stdlib only. The laptop needs sigrok-cli and sigrok-firmware-fx2lafw (pacman or apt), and the analyzer on its USB.
+Listens on 127.0.0.1 only: no login, so it is never offered to the network.
+docs/plans/2026-12-07-logic.md (Q2)
+"""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(HERE)
+DASH = os.path.join(REPO, "web/dash")
+SERVED = {"dash.css": "text/css; charset=utf-8", "logic.js": "text/javascript; charset=utf-8"}
+FONTS = {"ChakraPetch-SemiBold.ttf", "ShareTechMono-Regular.ttf"}
+
+
+def setup(args):
+    """The environment gatbox-web's modules and the job read, set before either is imported."""
+    spool = tempfile.mkdtemp(prefix="gatbox-logic-desk-")
+    os.makedirs(args.dir, exist_ok=True)
+    os.environ.update(GATBOX_LOGIC=args.dir, GATBOX_LOGIC_SPOOL=spool, GATBOX_DATA=args.data, GATBOX_LOGIC_SOURCE="laptop",
+                      GATBOX_LIB=os.path.join(REPO, "backend"), GATBOX_SYNC_STATE=os.path.join(spool, "no-hub"),
+                      STATE_DIRECTORY=os.path.join(spool, "state"), CACHE_DIRECTORY=os.path.join(spool, "cache"),
+                      GATBOX_API="http://127.0.0.1:9")        # the job asks gatbox-web for the clock: not here
+    sys.path.insert(0, os.path.join(REPO, "backend"))
+    return spool
+
+
+def load_job():
+    """tools/gatbox-logic as a module (it has no .py): its run_job is the Pi's job, unchanged."""
+    path = os.path.join(HERE, "gatbox-logic")
+    loader = importlib.machinery.SourceFileLoader("gatbox_logic_job", path)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("gatbox_logic_job", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def runner(job, spool, root):
+    """gatbox-logic.path's part: a request.json appears in the spool, the job takes it."""
+    req = os.path.join(spool, "request.json")
+    while True:
+        if os.path.exists(req):
+            try:
+                job.run_job(req, os.path.join(spool, "status.json"), root)
+            except Exception as e:                    # the job reports its own failures; this is only a last word
+                print("gatbox-logic-desk: the job failed: %r" % (e,), file=sys.stderr)
+        time.sleep(0.2)
+
+
+# GET and POST routes: (method, pattern, handler name). The /api/logic ones are gatbox-web's, path for path.
+ROUTES = [
+    ("GET", r"/", "page"),
+    ("GET", r"/dash/(?P<file>[a-z0-9-]+\.(?:js|css))", "dash"),
+    ("GET", r"/font/(?P<file>[A-Za-z0-9-]+\.ttf)", "font"),
+    ("GET", r"/api/roster", "roster"),
+    ("GET", r"/api/logic/status", "status"),
+    ("POST", r"/api/logic/scan", "scan"),
+    ("GET", r"/api/logic/presets", "presets"),
+    ("GET", r"/api/logic/captures", "captures"),
+    ("POST", r"/api/logic/capture", "capture_post"),
+    ("GET", r"/api/logic/capture/(?P<id>[^/]+)", "capture"),
+    ("GET", r"/api/logic/view/(?P<id>[^/]+)", "view"),
+    ("POST", r"/api/logic/meta/(?P<id>[^/]+)", "meta"),
+    ("POST", r"/api/logic/decode/(?P<id>[^/]+)", "decode"),
+    ("GET", r"/logic/(?P<id>[^/]+)\.sr", "sr"),
+]
+
+
+def make_handler(args):
+    from gatboxweb import logic, roster
+    from gatboxweb.meter import Bad
+
+    class H(BaseHTTPRequestHandler):
+        server_version = "gatbox-logic-desk"
+
+        def log_message(self, fmt, *a):
+            pass
+
+        def send(self, code, body, ctype, extra=()):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def json(self, code, obj):
+            self.send(code, json.dumps(obj).encode(), "application/json")
+
+        def body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 1 << 20:
+                raise Bad(413, "too big")
+            try:
+                return json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                raise Bad(400, "expected JSON")
+
+        def route(self, method):
+            u = urlsplit(self.path)
+            q = parse_qs(u.query)
+            for m, pat, name in ROUTES:
+                g = re.fullmatch(pat, u.path)
+                if m == method and g:
+                    try:
+                        getattr(self, "r_" + name)(g.groupdict(), q)
+                    except Bad as e:
+                        self.json(e.code, {"error": e.msg})
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
+            self.json(404, {"error": "no such page"})
+
+        def do_GET(self):
+            self.route("GET")
+
+        def do_POST(self):
+            self.route("POST")
+
+        # ---- the page and its files
+        def r_page(self, m, q):
+            self.send(200, PAGE.encode(), "text/html; charset=utf-8")
+
+        def r_dash(self, m, q):
+            if m["file"] not in SERVED:
+                raise Bad(404, "no such file")
+            with open(os.path.join(DASH, m["file"]), "rb") as f:
+                self.send(200, f.read(), SERVED[m["file"]])
+
+        def r_font(self, m, q):
+            if m["file"] not in FONTS or not args.fonts:
+                raise Bad(404, "no fonts folder (--fonts): the page uses the laptop's own")
+            try:
+                with open(os.path.join(args.fonts, m["file"]), "rb") as f:
+                    self.send(200, f.read(), "font/ttf")
+            except OSError:
+                raise Bad(404, "not in --fonts")
+
+        def r_roster(self, m, q):
+            self.json(200, {"machines": [{"slug": x["slug"], "name": x["name"]} for x in roster.listing() or []]})
+
+        # ---- gatbox-web's LOGIC API, through its own module
+        def r_status(self, m, q):
+            self.json(200, logic.status())
+
+        def r_scan(self, m, q):
+            self.json(202, logic.scan_request())
+
+        def r_presets(self, m, q):
+            self.json(200, logic.presets())
+
+        def r_captures(self, m, q):
+            self.json(200, logic.captures(q))
+
+        def r_capture_post(self, m, q):
+            self.json(202, logic.capture_request(self.body()))
+
+        def r_capture(self, m, q):
+            self.json(200, logic.summary(m["id"]))
+
+        def r_view(self, m, q):
+            self.json(200, logic.view(m["id"], q))
+
+        def r_meta(self, m, q):
+            self.json(202, logic.meta_request(m["id"], self.body()))
+
+        def r_decode(self, m, q):
+            self.json(200, logic.decode(m["id"], self.body()))
+
+        def r_sr(self, m, q):
+            p = logic.sr_path(m["id"])
+            with open(p, "rb") as f:
+                self.send(200, f.read(), "application/octet-stream",
+                          [("Content-Disposition", 'attachment; filename="%s.sr"' % m["id"])])
+    return H
+
+
+# The page: the dashboard's stylesheet and logic.js, and a host for the tab made for a keyboard and a mouse. The
+# 7" host is dash.js's (its keypad and big-button pickers); this one types into text boxes.
+PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GATBOX// LOGIC desk</title>
+<link rel="stylesheet" href="/dash/dash.css">
+<style>
+  body{display:flex;flex-direction:column;height:100%;-webkit-user-select:auto;user-select:auto}
+  header{flex:none;height:52px}
+  main{flex:1;min-height:0}
+  .desk-in{width:100%;font:18px var(--mono);color:var(--fg);background:var(--bg);border:1px solid var(--cyan);
+    border-radius:8px;padding:10px 12px;margin:8px 0}
+  .desk-list{display:flex;flex-direction:column;gap:6px;overflow:auto;max-height:60vh}
+  #pane{max-height:90vh;display:flex;flex-direction:column;gap:8px}
+  @media (max-width:760px){body{display:block;height:auto}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">GATBOX<b>//</b></span>
+  <span class="unit">LOGIC · laptop</span>
+  <span class="hsp"></span>
+  <span class="mut">captures stay on this laptop: gatbox-logic import files them on the Pi</span>
+</header>
+<main><section id="v-logic" class="view on"></section></main>
+<div id="sheet" class="hide"><div id="pane" class="pane"></div></div>
+<div id="toast" class="hide"></div>
+<script src="/dash/logic.js"></script>
+<script>
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  async function api(method, path, body) {
+    const opt = {method, headers: {}};
+    if (method !== "GET") { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body || {}); }
+    const r = await fetch(path, opt);
+    let d = null;
+    try { d = await r.json(); } catch (e) { /* not JSON */ }
+    if (!r.ok) throw new Error((d && d.error) || ("HTTP " + r.status));
+    return d;
+  }
+  function toast(text, cls, ms) {
+    const t = $("#toast");
+    t.textContent = text; t.className = cls || "";
+    clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hide"), ms || 4000);
+  }
+  let keys = null;
+  function sheet(title, build) {
+    const pane = $("#pane");
+    pane.replaceChildren();
+    const head = el("div", "pane-head"), close = el("button", null, "CLOSE");
+    head.append(el("h2", null, title), close);
+    pane.append(head);
+    $("#sheet").classList.remove("hide");
+    return new Promise(resolve => {
+      const done = v => { $("#sheet").classList.add("hide"); document.removeEventListener("keydown", keys); resolve(v); };
+      keys = e => { if (e.key === "Escape") done(null); };
+      document.addEventListener("keydown", keys);
+      close.addEventListener("click", () => done(null));
+      build(pane, done);
+    });
+  }
+  function choose(title, text, options) {
+    return sheet(title, (pane, done) => {
+      const row = el("div", "btnrow");
+      for (const [k, label, primary] of options) {
+        const b = el("button", primary ? "primary" : null, label);
+        b.addEventListener("click", () => done(k));
+        row.append(b);
+      }
+      pane.append(el("div", null, text), row);
+    });
+  }
+  function keypad({title, max, value}) {
+    return sheet(title, (pane, done) => {
+      const i = el("input", "desk-in");
+      i.value = value || ""; i.maxLength = max || 40;
+      const ok = el("button", "primary", "SAVE");
+      ok.addEventListener("click", () => done(i.value.trim()));
+      i.addEventListener("keydown", e => { if (e.key === "Enter") done(i.value.trim()); });
+      pane.append(i, ok);
+      i.focus();
+    });
+  }
+  function pickFrom(title, items, cur) {
+    return sheet(title, (pane, done) => {
+      const i = el("input", "desk-in"), list = el("div", "desk-list");
+      i.placeholder = "type to filter";
+      const draw = () => {
+        list.replaceChildren();
+        const Q = i.value.toLowerCase();
+        for (const it of items) {
+          if (it.head || (Q && !it.find.some(f => f.includes(Q)))) continue;
+          const b = el("button", "row" + (it.key === cur ? " on" : ""));
+          b.append(el("b", null, it.title), el("div", "mut", it.sub || ""));
+          b.addEventListener("click", () => done(it.key));
+          list.append(b);
+        }
+      };
+      i.addEventListener("input", draw);
+      pane.append(i, list);
+      draw();
+      i.focus();
+    });
+  }
+  async function pickMachine(title, none) {
+    let R;
+    try { R = await api("GET", "/api/roster"); } catch (e) { toast(String(e.message), "bad", 6000); return null; }
+    const items = (none ? [{key: GLogic.NONE, title: "NO MACHINE", sub: "filed under unassigned", find: ["no machine", "unassigned"]}] : [])
+      .concat(R.machines.map(m => ({key: m.slug, title: m.name || m.slug, sub: m.slug, find: [(m.name || "").toLowerCase(), m.slug]})));
+    const k = await pickFrom(title, items, null);
+    if (k == null) return null;
+    if (k === GLogic.NONE) return {slug: "", name: "unassigned"};
+    const m = R.machines.find(m => m.slug === k);
+    return m ? {slug: m.slug, name: m.name || m.slug} : null;
+  }
+  const tab = GLogic.mount($("#v-logic"), {
+    BOX: false, api, toast, choose, keypad, pickFrom, pickMachine,
+    machine: () => null,                     // no current machine on the laptop: FOR starts at unassigned
+    nav: () => {},
+    sheetOpen: () => !$("#sheet").classList.contains("hide"),
+  });
+  tab.open();
+  setInterval(() => tab.refresh(), 5000);
+})();
+</script>
+</body>
+</html>
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(description="the LOGIC tab on a laptop (see the top of this file)")
+    ap.add_argument("--dir", default=os.path.expanduser("~/gatbox-logic"), help="where captures go (default ~/gatbox-logic)")
+    ap.add_argument("--port", type=int, default=8077)
+    ap.add_argument("--data", default=os.path.join(REPO, "data"),
+                    help="the presets (and a roster, if there is one): default this checkout's data/")
+    ap.add_argument("--fonts", help="a folder with ChakraPetch-SemiBold.ttf and ShareTechMono-Regular.ttf")
+    args = ap.parse_args()
+    args.dir = os.path.abspath(args.dir)
+    spool = setup(args)
+    job = load_job()
+    threading.Thread(target=runner, args=(job, spool, args.dir), daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args))
+    print("gatbox-logic-desk: http://127.0.0.1:%d/  (captures in %s)" % (args.port, args.dir), flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

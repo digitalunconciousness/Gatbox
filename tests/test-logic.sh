@@ -11,4 +11,6 @@ echo "the capture job (tools/gatbox-logic):"
 python3 tests/test-logic.py || rc=1
 echo "gatbox-web's LOGIC API:"
 python3 tests/test-logic-web.py || rc=1
+echo "the laptop tool (tools/gatbox-logic-desk) against gatbox-web and the tab:"
+python3 tests/test-logic-desk.py --drift-only || rc=1
 exit $rc

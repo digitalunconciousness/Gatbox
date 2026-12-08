@@ -17,7 +17,8 @@ the analyzer's own RAM when it is opened (lost at unplug, CLAUDE.md rule 6). The
 came back short is filed and flagged, never passed off as whole.
 
 Environment: GATBOX_LOGIC (the archive), GATBOX_LOGIC_SPOOL, GATBOX_API (gatbox-web, for the clock source; default
-http://127.0.0.1), GATBOX_SIGROK (tests: tests/fake-sigrok-cli), GATBOX_DATA (the presets), GATBOX_LIB.
+http://127.0.0.1), GATBOX_SIGROK (tests: tests/fake-sigrok-cli), GATBOX_DATA (the presets), GATBOX_LIB,
+GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop).
 docs/plans/2026-12-07-logic.md
 """
 import argparse
@@ -47,6 +48,9 @@ from gatboxlib import logicio as L  # noqa: E402
 VERSION = "gatbox-logic (GATBOX)"
 SPOOL = os.environ.get("GATBOX_LOGIC_SPOOL", "/var/spool/gatbox-logic")
 API = os.environ.get("GATBOX_API", "http://127.0.0.1")
+# Who made a capture: the Pi ("gatbox"), or tools/gatbox-logic-desk on the laptop ("laptop", whose clock is its own:
+# "host", as the laptop tool's sidecars and `import` say)
+SOURCE = "laptop" if os.environ.get("GATBOX_LOGIC_SOURCE") == "laptop" else "gatbox"
 
 
 class Stop(Exception):
@@ -179,10 +183,10 @@ def do_capture(job, req, spool, root):
     meta = {
         "id": cid,
         "tool": VERSION,
-        "source": "gatbox",
+        "source": SOURCE,
         "created": now_iso(),
         "epoch": round(time.time(), 3),
-        "clock": clock_source(),
+        "clock": "host" if SOURCE == "laptop" else clock_source(),
         "label": label.strip()[:200],
         "machine": L.machine_of(folder),
         "notes": "",

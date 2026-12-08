@@ -182,7 +182,8 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
-**LOGIC (the logic analyzer), built 2026-12-07 on `logic`, not installed.** The FX2 analyzer's first job (2026-12-06) ran
+**LOGIC (the logic analyzer), built 2026-12-07, merged and installed on the Pi 2026-12-08 (the owner's word; the first capture
+on the 7″ and the import of the 12-06 captures are still to do).** The FX2 analyzer's first job (2026-12-06) ran
 from the owner's laptop with the stand-alone gatbox-logic 0.1.0; this ports it into a job, an archive, an API and a ninth
 tab (Components, above). The owner's answers (2026-12-07): no MEGA4 arming (the analyzer is always powered), the laptop
 tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed, the rule 6 line on firmware, meta edits

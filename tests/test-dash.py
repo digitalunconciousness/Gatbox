@@ -48,6 +48,13 @@ LFIX = os.path.join(REPO, "tests/fixtures/logic")
 T2_OK = "20261206_000000_EXAMPLE-t2-healthy"
 
 
+# The header's network text is "…" until /api/system answers, and that answer is how the dashboard learns it is on the Pi's own
+# screen (S.local), which decides the Pi-only buttons. A view opened before it draws a phone's and redraws when it comes, so a
+# check right after a load can read the phone's drawing. Every load waits for both the logger's state and that answer.
+SYS_IN = "document.querySelector('#h-net').textContent !== '\u2026'"
+READY = "document.querySelector('#m-profile').textContent.length > 0 && " + SYS_IN
+
+
 def settles(c, js, timeout=20):
     """True once *js* is, or False after *timeout*. Chrome.wait raises; a check wants a
     boolean -- and these assertions wait on the SYSTEM view's own repaint rather than on a
@@ -417,7 +424,7 @@ def main():
             q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'SAVE').click()")
 
         c.open(B + "/dash/", 1024, 600)
-        c.wait("document.querySelector('#m-profile').textContent.includes('rail')")
+        c.wait("document.querySelector('#m-profile').textContent.includes('rail') && " + SYS_IN)
         print("the script itself:")
         # A second declaration of a function's name in the same scope silently replaces the first. Two branches each add
         # their own `imagesCard` and git merges them without a conflict; one tab then calls the other's.
@@ -1020,7 +1027,7 @@ def main():
                 api("POST", "/api/burn/blank", {"image": "_images/diag.bin", "part": "27C020@DIP32"})
                 c.wait("document.querySelector('#du-body').textContent.includes('HOLD 3 S TO BURN')", 30)
                 c.open(f"http://{lan}:{PORT}/dash/", 1024, 600)
-                c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+                c.wait(READY, 15)
                 click('[data-view="dump"]')
                 c.wait("document.querySelectorAll('#du-body .seg button').length === 2", 15)
                 q("[...document.querySelectorAll('#du-body .seg button')].find(b => b.textContent === 'BURN').click()")
@@ -1040,13 +1047,13 @@ def main():
                       not q("[...document.querySelectorAll('#du-body button')].some(b => b.textContent.startsWith('HOLD'))")
                       and "arm it at the Pi" in text("#du-body"))
                 c.open(B + "/dash/", 1024, 600)
-                c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+                c.wait(READY, 15)
 
             print("BURN: a non-JEDEC confirmation covers that part only; a stop after the write says so:")
             open(f"{T}/roms/_images/one-mbit.bin", "wb").write(os.urandom(131072))
             open(f"{T}/chip.bin", "wb").write(b"\xff" * 131072)
             c.open(B + "/dash/", 1024, 600)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
             click('[data-view="dump"]')
             c.wait("document.querySelectorAll('#du-body .seg button').length === 2", 15)
             q("[...document.querySelectorAll('#du-body .seg button')].find(b => b.textContent === 'BURN').click()")
@@ -2541,7 +2548,7 @@ def main():
         lan = next((a for a in _lan_addrs() if "." in a and not a.startswith("127.")), None)
         if lan:
             c.open(f"http://{lan}:{PORT}/dash/?box=0", 390, 844)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
             click('[data-view="disk"]')
             c.wait("document.querySelector('#dk-body').textContent.includes('Drives on USB')", 15)
             settles(c, "document.querySelectorAll('#dk-body .dk-tick').length === 10", 10)
@@ -2605,7 +2612,7 @@ def main():
             time.sleep(0.5)
             shot("24d-system-integrity-phone")
             c.open(B + "/dash/", 1024, 600)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
         else:
             print("  skip  the phone's DISK view (no LAN address here)")
         dk_done.set()
@@ -2908,7 +2915,7 @@ def main():
         lan = next((a for a in _lan_addrs() if "." in a and not a.startswith("127.")), None)
         if lan:
             c.open(f"http://{lan}:{PORT}/dash/?box=0", 390, 844)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
             click('[data-view="system"]')
             c.wait(f"!!{wcard}", 15)
             q(f"[...{wcard}.querySelectorAll('button')].find(b => b.textContent === 'WRITES').click()")
@@ -2942,7 +2949,7 @@ def main():
             c.send("Emulation.setEmulatedMedia", {"media": ""})
             q("document.body.classList.remove('rec-printing')")
             c.open(B + "/dash/", 1024, 600)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
         else:
             print("  skip  WRITES and a record from a phone (no LAN address here)")
         c.close_others()
@@ -3071,7 +3078,7 @@ def main():
         lan = next((a for a in _lan_addrs() if "." in a and not a.startswith("127.")), None)
         if lan:
             c.open(f"http://{lan}:{PORT}/dash/?box=0", 390, 844)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
             click('[data-view="library"]')
             lib_has("ALL GAMES (4)")
             time.sleep(0.5)
@@ -3081,13 +3088,13 @@ def main():
                   and "FIND A MANUAL" not in text("#lb-body") and "SET MAME SET" not in text("#lb-body")
                   and q("document.documentElement.scrollWidth <= 391"))
             c.open(B + "/dash/", 1024, 600)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
         else:
             print("  skip  the phone's LIBRARY view (no LAN address here)")
 
         print("FIND GAME (MAME's title list) and linking a machine to a game:")
         c.open(B + "/dash/", 1024, 600)
-        c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+        c.wait(READY, 15)
         for nm in ("Pacman Cabinet", "Second Pacman"):
             api("POST", "/api/roster", {"name": nm, "mfr": "Namco", "kind": "video_games", "platform": "test_hdd"})
         api("PUT", "/api/machine", {"slug": "pacman-cabinet"})
@@ -3145,7 +3152,7 @@ def main():
                 time.sleep(0.2)
         threading.Thread(target=manuals_runner, daemon=True).start()
         c.open(B + "/dash/", 1024, 600)
-        c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+        c.wait(READY, 15)
         click('[data-view="library"]')
         lib_has("ALL GAMES (")
         lib_tap("ALL GAMES")
@@ -3183,7 +3190,7 @@ def main():
 
         print("CHECK: a dump against MAME, the game's chips, her images and the machine's earlier dumps:")
         c.open(B + "/dash/", 1024, 600)
-        c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+        c.wait(READY, 15)
         click('[data-view="machine"]')
         c.wait("!document.querySelector('#mc-labels').disabled", 10)
         c.wait("[...document.querySelectorAll('#mc-body button.fold')].some(b => b.textContent.includes('ROM CHIPS'))", 15)
@@ -3223,7 +3230,7 @@ def main():
         lan = next((a for a in _lan_addrs() if "." in a and not a.startswith("127.")), None)
         if lan:
             c.open(f"http://{lan}:{PORT}/dash/?box=0", 390, 844)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
             click('[data-view="library"]')
             lib_has("ROM images (1)")
             q("[...document.querySelectorAll('#lb-body button.row')].find(b => b.textContent.includes('LEGEND15-U10')).click()")
@@ -3232,7 +3239,7 @@ def main():
                   "KNOWN GOOD" in text("#pane") and not q("[...document.querySelectorAll('#pane button')].some(b => b.textContent === 'UNMARK' || b.textContent === 'KNOWN BAD')"))
             shot("28-check-phone")
             c.open(B + "/dash/", 1024, 600)
-            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            c.wait(READY, 15)
 
     with Chrome(f"{T}/browser3") as c:     # a fresh browser: the one above has a tab for every open, each with its live feed
         print("CONFLICTS: the deck and the archive both changed a record, and the sync's numbers (D4):")
@@ -3257,7 +3264,7 @@ def main():
         json.dump({"machines": br0["machines"] + [{"slug": "s-0043-the-gauntlet-legends", "name": "The Gauntlet Legends #2",
                                                    "model_key": "the-gauntlet-legends"}]}, open(br, "w"))
         c.open(B + "/dash/", 1024, 600)
-        c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+        c.wait(READY, 15)
         q = lambda js: c.eval(js)                                  # noqa: E731
         text = lambda sel: q(f"(document.querySelector({json.dumps(sel)}) || {{}}).textContent || ''")   # noqa: E731
         click = lambda sel: q(f"document.querySelector({json.dumps(sel)}).click()")  # noqa: E731
@@ -3365,7 +3372,7 @@ def main():
     with Chrome(f"{T}/browser2") as c:
         # ?box=0: the test reaches gatbox-web at 127.0.0.1, which is the kiosk's address; a phone comes by name
         c.open(B + "/dash/?box=0", 390, 844)
-        c.wait("document.querySelector('#m-profile').textContent.includes('rail')")
+        c.wait("document.querySelector('#m-profile').textContent.includes('rail') && " + SYS_IN)
         time.sleep(1.5)
         c.shot(os.path.join(OUT, "18-phone.png"))
         check("phone: no horizontal scroll", c.eval("document.documentElement.scrollWidth <= 391"))

@@ -94,6 +94,12 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   `gatboxlib/records.py` builds every procedure's record (session, dump, burn, each disk op; a row the deck doesn't know is a
   blank to write in), `gatboxweb/writelog.py` serves `/api/writes` and `/api/record`. Reads stay out of WRITES. One card in
   dash.js (`recordInto`) draws every record, DISK's job record included; a phone prints it, the 7" has no PRINT.
+- The integrity sweep and REFERENCES (`docs/plans/2026-12-08-sweep-and-fixtures.md`): `gatbox-disk-sweep` (+ `.timer`, `.path`; its own
+  user in the disk-queue group, the store read-only, no network) re-hashes each stored image once a week against its sidecar's SHA-256
+  and verifies the `_chd/` CHDs; it stops for a disk job and writes only `/var/lib/gatbox-disk-sweep`. `gatboxlib/sweep.py` is the
+  pure half (what is due, the words), shared with the archive's own sweep. SWEEP NOW (SYSTEM, the Pi's own screen) leaves `now.json`
+  in `/var/spool/gatbox-disk-sweep`. REFERENCES (`gatboxlib/refs.py`): a sidecar's `reference` mark (gatbox-disk's `reference` op)
+  and the CHDs; CHECK AGAINST THE REFERENCES is gatbox-disk's `refcheck` op, a read. A reference the sweep distrusts is left out.
 - The original Phase 1 script and its payload are in `docs/history/`.
 - Installs need `sudo`, which asks for a password: the owner runs the install command herself.
 
@@ -208,6 +214,11 @@ tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed,
 through the job, and a ninth tab rather than LOGIC inside DUMP. Task 0 and 0b on the Pi are in BRINGUP: without
 `sigrok-firmware-fx2lafw` every capture failed; with it, 8 to 24 MHz for 250 ms to 2 s each returned every sample asked for,
 so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
+
+**The integrity sweep and REFERENCES, built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's picks of 2026-12-08 (Components,
+above). Her answers: weekly per image, the deck sends a damaged archive copy again when its own matched, the FOR machine's references
+(every one for NOT ARCADE), no MAME CHECK needed for a reference, and SWEEP NOW on SYSTEM. The install waits for her OK on the
+system-config diff in the PR (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units).
 
 **WRITES and RECORDS, built 2026-12-08 on `write-log`, not installed.** The owner's picks of 2026-12-08: an audit log of every
 hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of

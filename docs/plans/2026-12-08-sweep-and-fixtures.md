@@ -5,6 +5,9 @@ integrity sweep" and "a test-fixture library". They lean on each other. A refere
 if its own bytes are known to be intact, and both features work by re-reading images against the SHA-256 recorded when they were
 read. Nothing here writes to a drive.
 
+**Status: built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's answers are under Questions. The install waits for her
+OK on the system-config diff (System config, below), shown in the pull request; progress is in BRINGUP.md.
+
 ## What the deck and the archive do today
 
 | Piece | What it holds | Checked when |

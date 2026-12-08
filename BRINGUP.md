@@ -179,6 +179,31 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
+- [ ] **The integrity sweep and REFERENCES** (the owner's picks of 2026-12-08: the image integrity sweep and the test-fixture
+      library; design note `docs/plans/2026-12-08-sweep-and-fixtures.md`; built 2026-12-08 on `sweep-fixtures`, **not
+      installed**). `gatbox-disk-sweep` (+ `.timer` every 4 hours, `.path` for SWEEP NOW) re-hashes each stored image against
+      its sidecar's SHA-256 once a week, reading twice on a difference, and runs `chdman verify` on the CHDs in `_chd/`; it
+      stops for any disk job and writes only its own state (`/var/lib/gatbox-disk-sweep`). The DISK tab's store line says
+      INTEGRITY, each image carries its last check (a MISMATCH says not to write it, and whether the archive's copy matches),
+      and SYSTEM has an Image integrity tile with SWEEP NOW on the Pi's own screen. REFERENCES (a segment on DISK): MARK an
+      image as known good (its sidecar only), the CHDs beside them, and CHECK AGAINST THE REFERENCES, a disk job that reads a
+      drive once and answers MATCHES, DIFFERS (where, and whether it reads as the game's own writes) or NO REFERENCE, writing
+      nothing. The archive sweeps its copies too (`gatbox-archive sweep`, `gatbox-archive-sweep.timer`): a damaged disk image
+      is moved to `<disks>/damaged/` and kept, and gatbox-disk-send sends it again when the deck's own copy matched at its last
+      check; otherwise it is HELD and the DISK tab says why. The owner's answers: weekly, the automatic re-send, the FOR
+      machine's references (all of them for NOT ARCADE), no MAME CHECK needed for a reference, SWEEP NOW on SYSTEM.
+      System config (rule 5, shown in the PR): the `gatbox-disk-sweep` user in the `gatbox-disk-queue` group (sysusers), its
+      spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
+      sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
+      [x] code and tests [ ] ⏸ the owner's OK on the system-config diff [ ] ⏸ install (the bootstrap from main once it's
+      merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
+      Tests: `test-disk-sweep.sh` (new) 42, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
+      `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
+      `test-dash.sh` DASHCOUNT (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
+      reading both without buttons).
+      Task 0 (2026-12-08, the owner): the store is behind the MEGA4 at 5000M, ext4; nine images, about 324 GB as files and
+      169 GB on the drive; two 75 GB images share the first eight digits of their SHA-1 (`_5706740a`), likely the same bytes
+      stored twice (nothing here deletes either). The `sha256sum` timing and `chdman verify` output are still to come.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

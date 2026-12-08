@@ -3264,7 +3264,7 @@ def main():
               and lib_has("CONFLICT ×2"))
         shot("31a-conflicts-bar")
         check("FROM THE HUBS (1): a hub's key that may be a game the library has, lit like MISSING",
-              q("[...document.querySelectorAll('#lb-body .btnrow button')].some(b => b.textContent === 'FROM THE HUBS (1)' && b.classList.contains('warn'))"))
+              settles(c, "[...document.querySelectorAll('#lb-body .btnrow button')].some(b => b.textContent === 'FROM THE HUBS (1)' && b.classList.contains('warn'))", 10))
         lib_tap("FROM THE HUBS")
         c.wait("[...document.querySelectorAll('#pane button')].some(b => b.textContent === 'SAME AS Gauntlet Legends')", 10)
         check("... it names the key, the machine and its hub, the game it may be, and offers SAME AS and ADD AS NEW",

@@ -1366,7 +1366,10 @@
       const d = await api("GET", "/api/system");
       const wasLocal = S.local;
       S.sys = d; S.local = !!(d.client && d.client.local);
-      if (wasLocal !== S.local && S.view === "disk") renderDisk();      // the controls are the Pi's own screen's
+      if (wasLocal !== S.local) {            // the controls are the Pi's own screen's: a view drawn before this answer redraws
+        if (S.view === "disk") renderDisk();
+        else if (S.view === "library") loadManuals();
+      }
       S.offset = d.time.epoch * 1000 - Date.now();
       // a new install changed the dashboard's files: load them (the 7" kiosk never reloads on its own). Not at once:
       // the install restarts gatbox-web a second or two after it writes them, and a reload into that restart comes

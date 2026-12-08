@@ -2999,8 +2999,12 @@ def main():
               settles(c, "!document.querySelector('#lb-body .found') && document.querySelector('#lb-body').textContent.includes('11.4–12.6 V · the manual, confirmed')", 15)
               and api("GET", "/api/specs/gauntlet-legends")["rails"][-1]["window"] == [11.4, 12.6])
         api("DELETE", "/api/specs/gauntlet-legends/confirm", {"rail": "+12V"})
+        # The DELETE's "specs" event redraws LIBRARY, and the drive images card comes last in a drawing: wait for the redraw
+        # (the confirmed window gone), then for its card, or the check reads the page between the two.
         check("the game's page lists the drive images read for its machine (the owner, 2026-11-16: 'No disk image.'), each with its size and date",
-              lib_has("Drive images (") and "Drive images (0)" not in text("#lb-body") and "WW-HDD" in text("#lb-body") and "Tap one to look inside it" in text("#lb-body"))
+              settles(c, "!document.querySelector('#lb-body').textContent.includes('11.4–12.6 V · the manual, confirmed')", 15)
+              and settles(c, "(t => t.includes('WW-HDD') && t.includes('Tap one to look inside it') && !t.includes('Drive images (0)'))"
+                             "(document.querySelector('#lb-body').textContent)", 15))
         q("[...document.querySelectorAll('#lb-body button.row')].find(b => b.textContent.startsWith('WW-HDD')).click()")
         check("... a tap opens that image in DISK → FILES", settles(c, "document.querySelector('#v-disk').classList.contains('on') && document.querySelector('#dk-body').textContent.includes('WW-HDD')", 20))
         click('[data-view="library"]')

@@ -2514,15 +2514,20 @@ def main():
                     "b = [...s.querySelectorAll('button')].find(b => b.textContent === 'CAPTURE'); "
                     "return s.scrollTop === 0 && b.getBoundingClientRect().bottom <= s.getBoundingClientRect().bottom; })()"))
             forbtn = "document.querySelector('#v-logic .lg-for button').textContent"
+
+            def lg_for_open():
+                # the closed sheet keeps its rows (and the first pick finds no sheet yet): mark it, and wait for the new one
+                q("(document.querySelector('#pane h2') || {}).textContent = ''")
+                q("document.querySelector('#v-logic .lg-for button').click()")
+                c.wait("!document.querySelector('#sheet').classList.contains('hide') && "
+                       "document.querySelector('#pane h2').textContent.startsWith('File the next capture')", 10)
             check("LOGIC: FOR follows the dashboard's machine until one is picked here",
                   q(f"{forbtn} === 'FOR: Gauntlet Legends'") and q(lbtn(".lg-for", "CURRENT") + " === undefined"))
-            q("document.querySelector('#v-logic .lg-for button').click()")
-            c.wait("[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent.includes('NO MACHINE'))", 10)
+            lg_for_open()
             q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.textContent.includes('NO MACHINE')).click()")
             check("LOGIC: FOR → NO MACHINE: the button says unassigned, and CURRENT appears beside it",
                   settles(c, f"{forbtn} === 'FOR: unassigned'", 10) and q(lbtn(".lg-for", "CURRENT") + " !== undefined"))
-            q("document.querySelector('#v-logic .lg-for button').click()")
-            c.wait("[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent.includes('NO MACHINE'))", 10)
+            lg_for_open()
             q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.querySelector('b').textContent === 'Gauntlet Legends').click()")
             check("LOGIC: FOR → a roster pick, shown on the button",
                   settles(c, f"{forbtn} === 'FOR: Gauntlet Legends'", 10))

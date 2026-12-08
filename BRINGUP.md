@@ -166,7 +166,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       edits through the job (Q5), a ninth tab (Q6).
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
-      **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
+      merged #110, **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
       WRITE, RESTORE, FORMAT and HOLES pass (`<store>/writes.jsonl`, gatbox-disk) merged newest first, a filter by kind,
       each row its record. Reads stay out of the log. RECORD on SESSIONS, the DUMP tab and the MACHINE fold opens a session's,
       dump's or burn's record; one card draws them all, DISK's job record included (unchanged: `/api/disk/record`). A phone
@@ -175,7 +175,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       a burn line adds `written` and, from the CLI, `armed: {"by": "terminal", "typed": …}`. No system config: three new
       files in the MANIFEST (`gatboxlib/records.py`, `gatboxlib/writelog.py`, `gatboxweb/writelog.py`).
       Also fixed: the MACHINE fold's dump CHECK opened `undefined/<file>`.
-      [x] code and tests [ ] ⏸ install (the bootstrap from main once it's merged) and a look at SYSTEM → WRITES on the 7".
+      [x] code and tests [x] merged (#110, 2026-12-08) [ ] ⏸ install (the bootstrap from main) and a look at SYSTEM → WRITES on the 7".
       Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
@@ -195,18 +195,20 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       System config (rule 5, shown in the PR): the `gatbox-disk-sweep` user in the `gatbox-disk-queue` group (sysusers), its
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
-      [x] code and tests [ ] ⏸ the owner's OK on the system-config diff [ ] ⏸ install (the bootstrap from main once it's
-      merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
+      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [ ] ⏸ install (the bootstrap from main;
+      `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
       reading both without buttons).
       Task 0 (2026-12-08, the owner): the store is behind the MEGA4 at 5000M, ext4; nine images, about 324 GB as files and
       169 GB on the drive; two 75 GB images share the first eight digits of their SHA-1 (`_5706740a`), likely the same bytes
-      stored twice (nothing here deletes either). Timings (both stopped by hand): `sha256sum` of CARDGL's 15 GB image (no
-      holes) ran 1 min 45 s on 11 s of CPU, so the drive set the pace; of RUSH2049's 149 GB image, 1 min 31 s on 71 s of CPU
-      (holes read as zeros without the drive). No rate yet: the sweep's journal line gives each matched image's size, the
-      part on the drive and the rate, so its first run times the store on the MEGA4 (`journalctl -u gatbox-disk-sweep`).
+      stored twice (nothing here deletes either). Timings: `sha256sum` of CARDGL's image (`ls -h` 15G, no holes) took 3 min
+      0 s, 18 s of it CPU, and printed its sidecar's SHA-256: 83 to 89 MB/s (`ls` rounds the size), about 5 GB a minute,
+      twice the 11-16 rate, with the drive setting the pace (a few GB may have come from the page cache after a first,
+      stopped run). RUSH2049's 149 GB image (1.8 GB on the drive) ran 1 min 31 s on 71 s of CPU before it was stopped: its
+      holes cost CPU, not the drive. So a first sweep reads the store's 169 GB of data in about 33 minutes. The sweep's
+      journal line gives each matched image's size, the part on the drive and the rate (`journalctl -u gatbox-disk-sweep`).
       `chdman verify -i` of the CarnEvil CHD (1.6 GB): "Raw SHA1 verification successful!", "Overall SHA1 verification
       successful!", exit 0; the sweep goes by the exit status.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:

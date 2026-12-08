@@ -1366,7 +1366,10 @@
       const d = await api("GET", "/api/system");
       const wasLocal = S.local;
       S.sys = d; S.local = !!(d.client && d.client.local);
-      if (wasLocal !== S.local && S.view === "disk") renderDisk();      // the controls are the Pi's own screen's
+      if (wasLocal !== S.local) {            // the controls are the Pi's own screen's: a view drawn before this answer redraws
+        if (S.view === "disk") renderDisk();
+        else if (S.view === "library") loadManuals();
+      }
       S.offset = d.time.epoch * 1000 - Date.now();
       // a new install changed the dashboard's files: load them (the 7" kiosk never reloads on its own). Not at once:
       // the install restarts gatbox-web a second or two after it writes them, and a reload into that restart comes
@@ -3743,7 +3746,7 @@
       const m = refcheckFor();
       add(c, add(el("div", "btnrow"), go), el("div", "mut", (m === "unassigned" ? "Against every reference (NOT ARCADE)." : `Against ${machineWord(m)}'s references.`)
                                               + " It reads the drive once and writes nothing to it."));
-    }
+    } else c.appendChild(el("div", "mut", "CHECK, MARK and WRITE IT are on the Pi's own screen."));
     const refs = R.references || [], chds = R.chds || [];
     add(c, el("h3", null, `Marked images (${refs.length})`));
     if (!refs.length) c.appendChild(el("div", "mut", "None yet. Mark an image you know works, such as a card that ran the game."));
@@ -3789,7 +3792,6 @@
                                   + (r.bytes ? " · " + GB(r.bytes) : "")),
                  r.distrust ? el("div", "warn", `Left out of every check: ${r.distrust}.`) : null));
     }
-    if (!ctl) c.appendChild(el("div", "mut", "CHECK, MARK and WRITE IT are on the Pi's own screen."));
     return c;
   }
   function diskImagesCard(st) {

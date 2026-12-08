@@ -57,11 +57,12 @@ assuming a device is on the bench.**
   test, with the MEGA4 bus-powered, tripped over-current on every port and dropped
   the store. A retry needs the MEGA4's own supply (fitted 2026-12-07), the store
   unplugged, and the owner present.
-- **Next:** the owner's picks for the next phase are in `docs/FEATURE-IDEAS.md` (a
-  power-loss indicator, which needs hardware first; one audit log of every hardware
-  write; a test-fixture library; session templates; an image integrity sweep;
-  printable records). **Phase 3:** M2K, INA226 and the rest, as the hardware
-  arrives.
+- **Next-phase picks** (`docs/FEATURE-IDEAS.md`): four built and merged 2026-12-08,
+  not installed yet: WRITES (one log of every hardware write) and RECORDS (a printable
+  record for every procedure), #110; the image integrity sweep and REFERENCES (the
+  test-fixture library), #111. Still to start: a power-loss indicator (needs hardware
+  first), session templates, help on each tab. **Phase 3:** M2K, INA226 and the rest,
+  as the hardware arrives.
 - Code: GitHub `digitalunconciousness/Gatbox` (public: no personal info, no roster,
   no ROMs, no manuals). The Pi's own `CLAUDE.md` in the repo is the detailed contract
   for Pi-side work, and `docs/agents/RULES.md` is the one set of agent rules for

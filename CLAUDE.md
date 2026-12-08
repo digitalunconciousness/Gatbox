@@ -215,12 +215,13 @@ through the job, and a ninth tab rather than LOGIC inside DUMP. Task 0 and 0b on
 `sigrok-firmware-fx2lafw` every capture failed; with it, 8 to 24 MHz for 250 ms to 2 s each returned every sample asked for,
 so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
 
-**The integrity sweep and REFERENCES, built 2026-12-08 on `sweep-fixtures`, not installed.** The owner's picks of 2026-12-08 (Components,
+**The integrity sweep and REFERENCES, built 2026-12-08 on `sweep-fixtures`, merged that evening (#111), not installed.** The owner's picks of 2026-12-08 (Components,
 above). Her answers: weekly per image, the deck sends a damaged archive copy again when its own matched, the FOR machine's references
-(every one for NOT ARCADE), no MAME CHECK needed for a reference, and SWEEP NOW on SYSTEM. The install waits for her OK on the
-system-config diff in the PR (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units).
+(every one for NOT ARCADE), no MAME CHECK needed for a reference, and SWEEP NOW on SYSTEM. She OK'd the system-config diff in the
+PR on 2026-12-08 (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units); the install is the
+bootstrap from main.
 
-**WRITES and RECORDS, built 2026-12-08 on `write-log`, not installed.** The owner's picks of 2026-12-08: an audit log of every
+**WRITES and RECORDS, built 2026-12-08 on `write-log`, merged that evening (#110), not installed.** The owner's picks of 2026-12-08: an audit log of every
 hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of
 the log, the session record's blanks are what was found, what was done and tech, and a phone reads WRITES and every record.
 No system config: three new Python files in the MANIFEST.

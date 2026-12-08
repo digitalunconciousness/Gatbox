@@ -221,7 +221,7 @@ def run(tmp):
             break
         time.sleep(0.005)
     open(f"{spool}/running.json", "w").write("{}")
-    out = p.communicate(timeout=60)[0]
+    p.communicate(timeout=60)
     s = st()
     check("a disk job started mid-image: the sweep stops there, says where, and leaves that image unchecked",
           s["run"]["result"] == "waiting" and "BIG_20261201_12121212.img" in s["run"]["why"]

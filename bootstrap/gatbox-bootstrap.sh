@@ -132,6 +132,7 @@ backend/gatboxlib/logicio.py                    /usr/local/lib/gatbox/gatboxlib/
 backend/gatboxlib/records.py                    /usr/local/lib/gatbox/gatboxlib/records.py            644
 backend/gatboxlib/writelog.py                   /usr/local/lib/gatbox/gatboxlib/writelog.py           644
 backend/gatboxlib/sweep.py                      /usr/local/lib/gatbox/gatboxlib/sweep.py              644
+backend/gatboxlib/refs.py                       /usr/local/lib/gatbox/gatboxlib/refs.py               644
 backend/gatboxweb/__init__.py                   /usr/local/lib/gatbox/gatboxweb/__init__.py           644
 backend/gatboxweb/config.py                     /usr/local/lib/gatbox/gatboxweb/config.py             644
 backend/gatboxweb/server.py                     /usr/local/lib/gatbox/gatboxweb/server.py             644

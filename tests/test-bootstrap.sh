@@ -325,7 +325,8 @@ DWS="$REPO/backend/gatbox-disk-sweep.service"; DWP="$REPO/backend/gatbox-disk-sw
 for f in "tools/gatbox-disk-sweep +/usr/local/bin/gatbox-disk-sweep +755" "backend/gatbox-disk-sweep.service +/etc/systemd/system/gatbox-disk-sweep.service +644" \
          "backend/gatbox-disk-sweep.timer +/etc/systemd/system/gatbox-disk-sweep.timer +644" \
          "backend/gatbox-disk-sweep.path +/etc/systemd/system/gatbox-disk-sweep.path +644" \
-         "backend/gatboxlib/sweep.py +/usr/local/lib/gatbox/gatboxlib/sweep.py +644"; do
+         "backend/gatboxlib/sweep.py +/usr/local/lib/gatbox/gatboxlib/sweep.py +644" \
+         "backend/gatboxlib/refs.py +/usr/local/lib/gatbox/gatboxlib/refs.py +644"; do
     check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
 done
 check "the sweep's timer and path unit are enabled by svc and listed by --check, with its user and spool" \

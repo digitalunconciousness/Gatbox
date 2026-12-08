@@ -23,6 +23,7 @@ import uuid
 
 from gatboxlib import disks as dl
 from gatboxlib import records as R
+from gatboxlib import refs as RF
 from gatboxlib import sweep as SW
 
 from . import config, hubs, roster
@@ -425,6 +426,63 @@ def mame_request(body):
     lib = roster.library(machine) if machine != "unassigned" else None
     disks = chd.mame_disks(_mame_roms(), lib) if lib else {}
     return _queue({"op": "mame", "image": path, "machine": machine, "disks": disks})
+
+
+def references():
+    """GET /api/disk/references: the test-fixture library. Each image marked as a reference and each CHD in _chd/, with its MAME
+    answer, its last sweep check, and why the sweep says not to trust it (a phone reads this too)."""
+    if not dl.store_mounted():
+        return {"mounted": False, "references": [], "chds": []}
+    sw = sweep_state()
+    refs = []
+    for i in dl.images():
+        if i.get("reference"):
+            r = RF.image_ref(i["image"], i)
+            r.update(check=image_check(i["image"], i.get("sha256"), sw), distrust=RF.distrust(r, sw))
+            refs.append(r)
+    cs = []
+    for row in chds()["chds"]:
+        r = RF.chd_ref(row)
+        c = (sw.get("chds") or {}).get(row["file"])
+        r.update(check={"state": c.get("state"), "at": c.get("at"), "level": SW.level(c), "words": SW.words(c)} if c else None,
+                 distrust=RF.distrust(r, sw))
+        cs.append(r)
+    refs.sort(key=lambda r: (r["machine"] or "", r["label"] or ""))
+    return {"mounted": True, "references": refs, "chds": cs}
+
+
+def reference_request(body):
+    """POST /api/disk/reference {image, mark, note?}: MARK AS REFERENCE (mark true) or UNMARK, a disk job (the sidecar is the job's to
+    write, as FILE UNDER). The Pi's own screen (the write gate)."""
+    body = _obj(body)
+    _store()
+    path, img = _image(body.get("image"))
+    mark, note = body.get("mark"), body.get("note") or ""
+    if not isinstance(mark, bool):
+        raise Bad(400, "mark: true (a reference) or false (not one)")
+    if not isinstance(note, str) or len(note) > 500:
+        raise Bad(400, "note: at most 500 characters")
+    if mark and not img.get("sha256"):
+        raise Bad(409, "this image's record has no SHA-256, so a drive can't be checked against it")
+    return _queue({"op": "reference", "image": path, "mark": mark, "note": note.strip()})
+
+
+def refcheck_request(body):
+    """POST /api/disk/refcheck {device, identity, machine?}: CHECK AGAINST THE REFERENCES, a disk job that reads the drive and writes
+    nothing. MACHINE is the FOR machine; none or unassigned: every reference (the owner's answer, 2026-12-08). That machine's MAME
+    disks go with the request, as for MAME CHECK."""
+    from gatboxlib import chd
+    body = _obj(body)
+    _store()
+    d = _disk(body.get("device"), body.get("identity"))
+    machine = body.get("machine") or "unassigned"
+    if machine != "unassigned" and machine not in (roster.slugs() or set()):
+        raise Bad(404, f"not in the roster: {machine!r}")
+    req = {"op": "refcheck", "device": d["name"], "identity": d["identity"], "machine": machine}
+    if machine != "unassigned":
+        lib = roster.library(machine)
+        req["disks"] = chd.mame_disks(_mame_roms(), lib) if lib else {}
+    return _queue(req)
 
 
 def incoming():

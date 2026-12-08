@@ -77,7 +77,9 @@ sys.path.insert(0, lib_path())
 from gatboxlib.disks import (DISKS, INCOMING, MARKER, REFUSED, SETTLE, describe, disks, images, incoming, incoming_dir, read_file,  # noqa: E402
                              same_drive, store_mounted)
 from gatboxlib import chd as CHD  # noqa: E402
+from gatboxlib import refs as RF  # noqa: E402
 from gatboxlib import sparse as SP  # noqa: E402
+from gatboxlib import sweep as SW  # noqa: E402
 
 DDRESCUE = os.environ.get("GATBOX_DDRESCUE", "ddrescue")
 API = os.environ.get("GATBOX_API", "http://127.0.0.1")
@@ -1543,6 +1545,152 @@ def file_under(image, machine, realm, w):
         os.close(lock)
 
 
+# --- REFERENCES: the test-fixture library (docs/plans/2026-12-08-sweep-and-fixtures.md) -------------------------------------------
+
+def mark_reference(image, on, note, w):
+    """MARK AS REFERENCE (ON) or UNMARK: this stored image is known good ("this card ran the game"). Changes the sidecar only, as FILE
+    UNDER does: the image's bytes never change, and it needs no passing MAME CHECK (the owner, 2026-12-08: many machines have no MAME
+    disk). -> the mark, or None."""
+    require_store()
+    lock = take_lock()
+    try:
+        img, side = image_in_store(image)
+        was = RF.mark(side)
+        if on:
+            if not side.get("sha256") or not isinstance(side.get("bytes"), int):
+                raise Stop("this image's record has no SHA-256 or size, so a drive can't be checked against it",
+                           "only an image READ or IMPORTED here can be a reference")
+            side["reference"] = {"at": (was or {}).get("at") or round(time.time(), 3), "date": (was or {}).get("date") or now_iso(),
+                                 "note": note}
+            if was:
+                side["reference"]["edited"] = round(time.time(), 3)
+        elif was is None:
+            w.info.update(op="reference", image=img, reference=None)
+            w.step("done", "it isn't a reference", progress=1.0)
+            return None
+        else:
+            side.pop("reference", None)
+        sp = img[:-4] + ".json"
+        with open(sp + ".tmp", "w") as f:
+            json.dump(side, f, indent=1)
+        os.replace(sp + ".tmp", sp)
+        w.info.update(op="reference", image=img, reference=side.get("reference"))
+        w.step("done", ("note changed" if was else "marked as a reference") if on else "no longer a reference", progress=1.0)
+        return side.get("reference")
+    finally:
+        os.close(lock)
+
+
+def sweep_state():
+    """The integrity sweep's results (gatbox-disk-sweep's state.json): which references it still trusts. {} before it ever ran."""
+    try:
+        with open(os.path.join(os.environ.get("GATBOX_DISK_SWEEP_STATE", SW.STATE_DIR), "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def reference_list(store, machine, disks=None):
+    """The references a drive is checked against for MACHINE (the FOR machine; none or unassigned: every reference, the owner's
+    answer of 2026-12-08). DISKS: that machine's MAME disks ({combined sha1: {...}}, the library's, as MAME CHECK gets them); None:
+    every CHD in _chd/, named from the installed checklist."""
+    every = not machine or machine == "unassigned"
+    out = [RF.image_ref(i["image"], i) for i in images() if i.get("reference") and (every or i.get("machine") == machine)]
+    if disks is None:
+        try:
+            with open(MAME_ROMS, encoding="utf-8") as f:
+                roms = json.load(f)
+        except (OSError, ValueError):
+            roms = None
+        rows = CHD.list_chds(store, roms) if every else []
+    else:
+        rows = []
+        for row in CHD.list_chds(store):
+            if row.get("sha1") in disks:
+                rows.append(dict(row, mame=disks[row["sha1"]]))
+    return out + [RF.chd_ref(r) for r in rows]
+
+
+def boundary_hashes(path, sizes, sha1=True, sha256=True, on_progress=None):
+    """One read of PATH's first max(SIZES) bytes, with O_DIRECT on a drive (as TARGET CHECK and the read-backs read it):
+    {size: {"sha1", "sha256"}} of the first SIZE bytes, for each of SIZES. One pass, however many references share it."""
+    bounds = sorted(set(sizes))
+    length = bounds[-1]
+    h1, h2 = (hashlib.sha1() if sha1 else None), (hashlib.sha256() if sha256 else None)
+    out, b = {}, 0
+    direct = _is_block(path)
+    fd = os.open(path, os.O_RDONLY | (os.O_DIRECT if direct else 0))
+    try:
+        buf = mmap.mmap(-1, CHUNK)                  # page-aligned, as O_DIRECT needs
+        view = memoryview(buf)
+        try:
+            done = 0
+            while done < length:
+                want = min(CHUNK, length - done)
+                if direct and want % SECTOR:
+                    want += SECTOR - want % SECTOR
+                n = os.preadv(fd, [view[:want]], done)
+                if n <= 0:
+                    raise Stop(f"{path} ended after {done:,} bytes, before {length:,}", "the drive or card went away")
+                take, pos = min(n, length - done), 0
+                while pos < take:
+                    upto = min(take, bounds[b] - done)      # this piece's end, or the next reference's size inside it
+                    for h in (h1, h2):
+                        if h:
+                            h.update(view[pos:upto])
+                    if done + upto == bounds[b]:
+                        out[bounds[b]] = {"sha1": h1.copy().hexdigest() if h1 else None,
+                                          "sha256": h2.copy().hexdigest() if h2 else None}
+                        b += 1
+                    pos = upto
+                done += take
+                if on_progress:
+                    on_progress(done)
+        finally:
+            view.release()
+            buf.close()
+    finally:
+        os.close(fd)
+    return out
+
+
+def refcheck(device, machine, disks, w, expect=None):
+    """CHECK AGAINST THE REFERENCES: is the drive on the dock a known-good one? Reads the drive once, read-only, hashing as it goes at
+    each reference's size: MATCH, or DIFFERS (and, against the reference image of the drive's size, how many places and where), or
+    NONE. It writes nothing but the job's status: READ is how a copy of the drive is kept, and WRITE THE REFERENCE is the usual WRITE."""
+    require_store()
+    lock = take_lock()
+    try:
+        d = pick(device)
+        if expect is not None and not same_drive(d["identity"], expect):
+            raise Stop(f"{d['name']} is a different drive from the one picked ({describe(d['identity'])})", "pick the drive again")
+        node, size = d["node"], d["identity"]["bytes"]
+        store = os.path.realpath(DISKS)
+        w.info.update(op="refcheck", device=d["name"], machine=machine or "unassigned", identity=d["identity"])
+        w.step("references", "for " + (machine if machine and machine != "unassigned" else "every machine"), progress=0.01)
+        use, skipped = RF.pick(reference_list(store, machine, disks), size, sweep_state())
+        digests, compared = {}, None
+        if use:
+            top = max(r["bytes"] for r in use)
+            w.step("read", f"{d['name']}: its first {gb(top)}, once, against {len(use)} reference{'s' if len(use) != 1 else ''}",
+                   progress=0.02)
+            digests = boundary_hashes(node, [r["bytes"] for r in use], sha1=any(r["kind"] == "chd" for r in use),
+                                      sha256=any(r["kind"] == "image" for r in use), on_progress=w._pass("read", top, 0.02, 0.6))
+            near = None if any(RF.matched(r, digests) for r in use) else RF.nearest(use, size)
+            if near:
+                w.step("compare", f"where {d['name']} differs from {RF.name(near)}", progress=0.6)
+                compared = CHD.differences(node, os.path.join(store, near["key"]), near["bytes"],
+                                           on_progress=w._pass("compare", near["bytes"], 0.6, 0.99))
+        res = RF.answer(machine, size, use, skipped, digests, compared)
+        res["at"] = round(time.time(), 3)
+        w.info.update(refcheck=res)
+        w.step("done", res["why"], progress=1.0)
+        return res
+    finally:
+        os.close(lock)
+
+
 # --- the terminal ---------------------------------------------------------------------------------------------------------
 
 def show_list(as_json):
@@ -1636,6 +1784,13 @@ def run_job(request, status):
             elif op == "file":
                 w.info.update(base, image=req.get("image"))
                 file_under(str(req.get("image")), machine, req.get("realm"), w)
+            elif op == "reference":
+                w.info.update(base, image=req.get("image"))
+                mark_reference(str(req.get("image")), req.get("mark") is not False, str(req.get("note") or "")[:500], w)
+            elif op == "refcheck":
+                w.info.update(base, device=req.get("device"))
+                disks = {k: v for k, v in req["disks"].items() if isinstance(v, dict)} if isinstance(req.get("disks"), dict) else None
+                refcheck(str(req.get("device")), machine, disks, w, expect=req.get("identity"))
             elif op == "format_check":
                 w.info.update(base, device=req.get("device"))
                 w.step("check", f"{req.get('device')} before a format", progress=0.1)
@@ -1714,6 +1869,15 @@ def main():
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("chd", help="the reference CHDs in the store's _chd/ folder")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("reference", help="mark a stored image as a known-good reference, or unmark it (only its sidecar changes)")
+    p.add_argument("-i", "--image", required=True)
+    p.add_argument("--note", default="", help="what makes it known good (\"this card ran the game\")")
+    p.add_argument("--unmark", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("refcheck", help="CHECK AGAINST THE REFERENCES: is the drive a known-good one? (reads only)")
+    p.add_argument("-d", "--device", required=True)
+    p.add_argument("-m", "--machine", default="unassigned", help="the machine it is for (default: every reference)")
+    p.add_argument("--json", action="store_true")
     for name in ("format-check", "format"):
         p = sub.add_parser(name, help="the FORMAT CHECK" if name == "format-check" else "check, then a quick format, verified")
         p.add_argument("-d", "--device", required=True)
@@ -1726,7 +1890,8 @@ def main():
     if args.job:
         return run_job(args.job, args.status or os.path.join(os.path.dirname(args.job), "status.json"))
     if not args.cmd:
-        ap.error("a command is needed: list, read, retry, check, write, format-check, format, mame, chd, import, file or holes")
+        ap.error("a command is needed: list, read, retry, check, write, format-check, format, mame, chd, import, file, holes, "
+                 "reference or refcheck")
     # the store is shared by the owner (terminal) and the dashboard's job, both in its group, and setgid
     os.umask(0o002)
     say = (lambda *a: None) if getattr(args, "json", False) else print
@@ -1804,6 +1969,26 @@ def main():
             if w.info.get("log_error"):
                 print(f"gatbox-disk: the write log (writes.jsonl on the store) wasn't written: {w.info['log_error']}", file=sys.stderr)
         print(json.dumps(w.info) if args.json else f"\nHOLES: {len(rows)} image(s), {gb(w.info['freed'])} freed")
+        return 0
+    if args.cmd == "reference":
+        try:
+            res = mark_reference(args.image, not args.unmark, args.note[:500], Work(None, say))
+        except Stop as s:
+            return report_stop(s, args.json)
+        print(json.dumps({"reference": res}) if args.json else ("a reference" + (f": {res['note']}" if res["note"] else "") if res
+                                                                else "not a reference"))
+        return 0
+    if args.cmd == "refcheck":
+        w = Work(None, say)
+        try:
+            machine = args.machine
+            res = refcheck(args.device, machine, file_disks(machine) if machine != "unassigned" else None, w)
+        except Stop as s:
+            return report_stop(s, args.json, w.info)
+        except CHD.ChdError as e:
+            return report_stop(Stop(str(e)), args.json)
+        print(json.dumps(res) if args.json else f"\nREFERENCES: {res['state'].upper()}: {res['why']}"
+              + "".join(f"\n  left out: {k['name']}: {k['why']}" for k in res["skipped"]))
         return 0
     if args.cmd == "file":
         try:

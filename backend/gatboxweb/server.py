@@ -680,6 +680,20 @@ def api_disk_chd(h, m, q):
     h.json(200, disk.chds())
 
 
+def api_disk_references(h, m, q):
+    h.json(200, disk.references())
+
+
+def api_disk_reference(h, m, q):
+    req = disk.reference_request(h.body())
+    _disk_queued(h, req, f"{'mark' if req['mark'] else 'unmark'} {os.path.basename(req['image'])} as a reference")
+
+
+def api_disk_refcheck(h, m, q):
+    req = disk.refcheck_request(h.body())
+    _disk_queued(h, req, f"check {req['device']} against the references for {req['machine']}")
+
+
 def api_disk_sweep_get(h, m, q):
     h.json(200, disk.sweep_summary())
 
@@ -1283,6 +1297,9 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("POST", r"/api/disk/import", api_disk_import),
     ("GET", r"/api/disk/chd", api_disk_chd),
     ("GET", r"/api/disk/sweep", api_disk_sweep_get),
+    ("GET", r"/api/disk/references", api_disk_references),
+    ("POST", r"/api/disk/reference", api_disk_reference),
+    ("POST", r"/api/disk/refcheck", api_disk_refcheck),
     ("POST", r"/api/disk/sweep", api_disk_sweep_post),
     ("POST", r"/api/disk/write", api_disk_write),
     ("POST", r"/api/disk/format-check", api_disk_format_check),

@@ -133,8 +133,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
 - [ ] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07 on `logic`, **not installed**).
       [x] Task 0 on the Pi (2026-12-07): the analyzer is USB `0925:3881` "Lakeview Research Saleae Logic", straight into the
       Pi (bus 1, port 1, 480M; nothing on the MEGA4). sigrok-cli 0.7.2, libsigrok4t64 0.5.2, libsigrokdecode4 0.5.3 were
-      there; `sigrok-firmware-fx2lafw` (0.1.7-3) and pulseview were not. uhubctl 2.6.0 is installed, by hand, not by the
-      bootstrap. The packaged `60-libsigrok` + `61-libsigrok-plugdev` rules give `0925:3881` mode 660 to plugdev, so there
+      there; `sigrok-firmware-fx2lafw` (0.1.7-3) and pulseview were not. uhubctl 2.6.0 is installed (the bootstrap installs it
+      for POWER CYCLE T48, `docs/plans/2026-11-22-mega4-t48-power-cycle.md`; LOGIC doesn't use it). The packaged `60-libsigrok` + `61-libsigrok-plugdev` rules give `0925:3881` mode 660 to plugdev, so there
       is no rule of ours. Without the firmware a scan still lists the analyzer and exits 0, and every capture failed in
       about 0.11 s (`Failed to open resource 'fx2lafw-saleae-logic.fw'` / `Firmware upload failed` / `LIBUSB_ERROR_TIMEOUT`):
       the job calls a scan ready only when sigrok's stderr is clean.

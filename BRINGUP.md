@@ -152,7 +152,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       package, the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web
       joining the group for the spool, the owner joining it for import) [x] installed (2026-12-08, the owner's word)
       [ ] ⏸ the post-install checks and a first capture on the 7″ (the job's cold firmware upload inside its sandbox is first
-      tried here) [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
+      tried here; since the USB layout of 2026-12-08 the analyzer is behind the MEGA4, and Task 0b's rates were read straight
+      into the Pi, so the first capture uses 24 MHz) [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
       CI (2026-12-08) failed the FOR row's two-line check: the runner's fallback font is wider than the container's, and the
       Pi's Chakra Petch is wide too, so "FOR: Gauntlet Legends" beside CURRENT read "FOR: / Gauntlet…". CURRENT now takes FOR's
       15 px and padding. The browser suites only render the real fonts when `GATBOX_WEB_FONTS` names a folder holding the

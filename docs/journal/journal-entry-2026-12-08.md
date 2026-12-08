@@ -7,5 +7,9 @@
 - The owner OK'd the system-config diff (the firmware package, the `gatbox-logic` user and group, the capture folder and
   spool, the path and service units, gatbox-web and the owner joining the group), merged the pull request and installed it
   on the Pi.
-- Next: the checks after the install, a first capture on the 7″ (the first time the job uploads the analyzer's firmware
-  inside its own sandbox), and importing the 12-06 T2 captures from the laptop.
+- The bench's USB layout was read off the Pi the same day: the analyzer now sits behind the MEGA4 with the store and the
+  T48, not straight on the Pi as in Task 0, and the MEGA4 has its own supply. Task 0b's capture rates were read with the
+  analyzer on the Pi, so the first capture through the hub is a check of those too.
+- Next: the checks after the install, a first capture on the 7″ at 24 MHz (the first time the job uploads the analyzer's
+  firmware inside its own sandbox, and the first time through the MEGA4), and importing the 12-06 T2 captures from the
+  laptop.

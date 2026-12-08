@@ -215,7 +215,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       all data read at 91 to 108 MB/s: CARDGL 16.0 GB in 168 s, `simpsons/TEST2` 80.0 GB (76.8 GB on the drive) in
       842 s, the CarnEvil Quantum image 3.2 GB in 30 s, the two 65 MB CF cards under a second each. RUSH2049's 160 GB image
       (1.8 GB on the drive) took 196 s, its holes hashed as zeros; 6 min 28 s of CPU for the whole run. At 21:27:55 a disk job
-      was queued and the sweep stopped, as it should, ten minutes into `unassigned/wd800jd-test` (80 GB): it said it stopped
+      was queued (the owner: most likely the FORMAT and RESTORE of a hardware test) and the sweep stopped, as it should, ten minutes into `unassigned/wd800jd-test` (80 GB): it said it stopped
       there and carries on from there. The next run (4 h after that) reads that image again from its start, then verifies
       `_chd/carnevil.chd`, which comes after the images. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
       images and stored files), 11 min 11 s of CPU, 59 MB at most; nothing moved to `damaged/`.

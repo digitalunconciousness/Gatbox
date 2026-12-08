@@ -203,10 +203,12 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       reading both without buttons).
       Task 0 (2026-12-08, the owner): the store is behind the MEGA4 at 5000M, ext4; nine images, about 324 GB as files and
       169 GB on the drive; two 75 GB images share the first eight digits of their SHA-1 (`_5706740a`), likely the same bytes
-      stored twice (nothing here deletes either). Timings (both stopped by hand): `sha256sum` of CARDGL's 15 GB image (no
-      holes) ran 1 min 45 s on 11 s of CPU, so the drive set the pace; of RUSH2049's 149 GB image, 1 min 31 s on 71 s of CPU
-      (holes read as zeros without the drive). No rate yet: the sweep's journal line gives each matched image's size, the
-      part on the drive and the rate, so its first run times the store on the MEGA4 (`journalctl -u gatbox-disk-sweep`).
+      stored twice (nothing here deletes either). Timings: `sha256sum` of CARDGL's image (`ls -h` 15G, no holes) took 3 min
+      0 s, 18 s of it CPU, and printed its sidecar's SHA-256: 83 to 89 MB/s (`ls` rounds the size), about 5 GB a minute,
+      twice the 11-16 rate, with the drive setting the pace (a few GB may have come from the page cache after a first,
+      stopped run). RUSH2049's 149 GB image (1.8 GB on the drive) ran 1 min 31 s on 71 s of CPU before it was stopped: its
+      holes cost CPU, not the drive. So a first sweep reads the store's 169 GB of data in about 33 minutes. The sweep's
+      journal line gives each matched image's size, the part on the drive and the rate (`journalctl -u gatbox-disk-sweep`).
       `chdman verify -i` of the CarnEvil CHD (1.6 GB): "Raw SHA1 verification successful!", "Overall SHA1 verification
       successful!", exit 0; the sweep goes by the exit status.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:

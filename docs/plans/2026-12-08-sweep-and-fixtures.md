@@ -41,8 +41,8 @@ So a bad sector on the store is found at the worst moment: when the image is wan
 - **A mismatch changes nothing.** The image stays where it is, and WRITE's own check still refuses it before the first byte. The
   DISK tab says what was found and what to do.
 - **The logger** is untouched, and the sweep runs at idle priority (rule 3).
-- **Time:** at the 11-16 rate an image with no holes reads at about 2.4 GB a minute; an image with holes reads only its data from
-  the drive. The store moved to the MEGA4's USB 3 port on 12-08, and nothing has been timed there yet (Task 0).
+- **Time:** on the MEGA4's USB 3 port (12-08) an image with no holes reads at about 5 GB a minute, twice the 11-16 rate (Task 0,
+  below); an image with holes reads only its data from the drive.
 
 ### On the archive
 
@@ -131,10 +131,12 @@ The first two say the store is on the MEGA4 at 5000M; the listing gives each ima
 `sha256sum` time is the sweep's real rate on the MEGA4, and its output should equal the image's sidecar `sha256`; `chdman verify`
 shows what a good CHD prints and that it exits 0. Nothing here writes.
 
-**Timings, 2026-12-08** (both hashes stopped by hand): `sha256sum` of `gauntlet-legends/CARDGL` (15 GB, no holes) ran 1 min 45 s
-on 11 s of CPU, so the drive set the pace, not the hash; of RUSH2049's 149 GB image (1.8 GB on the drive), 1 min 31 s on 71 s of
-CPU, the holes read as zeros without the drive. Neither finished, so the rate on the MEGA4 isn't known yet: the sweep's journal
-line gives each matched image's size, the part on the drive and the rate, and its first run times it. `chdman verify -i` of
+**Timings, 2026-12-08:** `sha256sum` of `gauntlet-legends/CARDGL` (`ls -h` 15G, no holes) took 3 min 0 s, 18 s of it CPU, and
+printed the SHA-256 in its sidecar. That is 83 to 89 MB/s (`ls` rounds the size), about 5 GB a minute: twice the 11-16 rate, and
+the drive sets the pace, not the hash (a few GB may have come from the page cache after a first run that was stopped). RUSH2049's
+149 GB image (1.8 GB on the drive) ran 1 min 31 s on 71 s of CPU before it was stopped: the holes read as zeros without the
+drive, so they cost CPU only. A first sweep of the store reads its 169 GB of data in about 33 minutes. The sweep's journal line
+gives each matched image's size, the part on the drive and the rate. `chdman verify -i` of
 `_chd/carnevil.chd` (1.6 GB, the owner's file, 0644) printed "Raw SHA1 verification successful!" and "Overall SHA1 verification
 successful!" and exited 0. The sweep goes by chdman's exit status, so nothing in the code changes for it.
 

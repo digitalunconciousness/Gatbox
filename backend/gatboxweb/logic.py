@@ -68,7 +68,7 @@ def status():
     """GET /api/logic/status: the analyzer (sysfs now, and the job's last scan), the job, and what a capture may ask."""
     queued, running = os.path.exists(spool("request.json")), os.path.exists(spool("running.json"))
     req = (_read("request.json") if queued else _read("running.json") if running else None) or {}
-    request = {k: req.get(k) for k in ("op", "preset", "rate", "ms", "label", "machine", "capture") if k in req} or None
+    request = {k: req.get(k) for k in ("op", "id", "preset", "rate", "ms", "label", "machine", "capture") if k in req} or None
     scan = _read("scan.json")
     return {"driver": logicio.DRIVER, "sigrok": sigrok_version(), "usb": devices.analyzer(), "scan": scan,
             "device": scan.get("text") if isinstance(scan, dict) and scan.get("state") == "ready" else None,

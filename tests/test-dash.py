@@ -40,6 +40,12 @@ FX = "/var/log/gatbox/rail_20260925_021402.csv"
 passed = failed = 0
 procs = {}
 FD = None                                     # the fake drives (tests/fakedisk.py): the DISK tab's
+# LOGIC: the analyzer is faked (tests/fake-sigrok-cli), but reading a capture is a real sigrok-cli's work (the waveform,
+# the checks, the decoders): without one the LOGIC section is skipped, as test-logic-web.py does
+SIGROK = shutil.which("sigrok-cli")
+FAKE_SIGROK = os.path.join(REPO, "tests/fake-sigrok-cli")
+LFIX = os.path.join(REPO, "tests/fixtures/logic")
+T2_OK = "20261206_000000_EXAMPLE-t2-healthy"
 
 
 def settles(c, js, timeout=20):
@@ -194,6 +200,17 @@ def rep(n, row):
     return [row] * n
 
 
+def analyzer(on):
+    """The logic analyzer in gatbox-web's USB tree, with sigrok's firmware running in it (on), or unplugged."""
+    d = f"{T}/usb/9-9"
+    if not on:
+        shutil.rmtree(d, ignore_errors=True)
+        return
+    os.makedirs(d, exist_ok=True)
+    for k, v in (("idVendor", "0925"), ("idProduct", "3881"), ("manufacturer", "sigrok"), ("product", "fx2lafw")):
+        open(f"{d}/{k}", "w").write(v + "\n")
+
+
 def setup():
     try:                                              # a server already on the port would answer for ours
         api("GET", "/kiosk/state")
@@ -213,8 +230,17 @@ def setup():
         f.write("[mmc0] none\n")
     open(f"{T}/led/brightness", "w").close()
     open(f"{T}/port", "w").close()
-    for f in ("profiles.json", "gatbox-machine-specs.json", "eproms.json"):
+    for f in ("profiles.json", "gatbox-machine-specs.json", "eproms.json", "gatbox-logic-presets.json"):
         shutil.copy(os.path.join(REPO, "data", f), f"{T}/data/")
+    # LOGIC: the T2 examples filed under a test machine, the rest unassigned; the job's spool; and gatbox-web's USB tree:
+    # this host's own devices linked in (the DUMP section looks for a real T48) and the analyzer beside them
+    for d in ("logic/gauntlet-legends", "logic/_unassigned", "lspool", "usb"):
+        os.makedirs(os.path.join(T, d))
+    for f in sorted(os.listdir(LFIX)):
+        shutil.copy(os.path.join(LFIX, f), f"{T}/logic/" + ("gauntlet-legends" if "EXAMPLE-t2" in f else "_unassigned"))
+    for d in glob.glob("/sys/bus/usb/devices/*"):
+        os.symlink(os.path.realpath(d), f"{T}/usb/" + os.path.basename(d))
+    analyzer(True)
     names = subprocess.run([os.path.join(REPO, "tests/fake-minipro"), "-q", "T48", "-l"], capture_output=True, text=True).stdout
     open(f"{T}/parts.txt", "w").write("# minipro 0.7.4 T48\n" + names)
     open(f"{T}/rom.bin", "wb").write(os.urandom(262144))
@@ -309,7 +335,9 @@ def setup():
                GATBOX_MANUALS=f"{T}/manuals", GATBOX_LIBRARY=f"{T}/lib/library.sqlite", GATBOX_MAME_TITLES=f"{T}/mame-titles.json",
                GATBOX_MANUALS_SPOOL=f"{T}/mspool", GATBOX_SYSFS=FD.sys, GATBOX_DEV=FD.dev, GATBOX_MOUNTINFO=FD.mountinfo, GATBOX_UDEV=FD.udev,
                GATBOX_DISKS=FD.store, GATBOX_DISK_SPOOL=f"{T}/dspool", GATBOX_BROWSE_SOCK=f"{T}/browse.sock",
-               GATBOX_DISK_SEND_STATE=f"{T}/dsend", GATBOX_IMPORT_SETTLE="0")
+               GATBOX_DISK_SEND_STATE=f"{T}/dsend", GATBOX_IMPORT_SETTLE="0",
+               GATBOX_LOGIC=f"{T}/logic", GATBOX_LOGIC_SPOOL=f"{T}/lspool", GATBOX_SYS_USB=f"{T}/usb",
+               GATBOX_SIGROK=FAKE_SIGROK, FAKE_SIGROK_REAL=SIGROK or "")
     # A stand-in fls in front of the real one: it adds one line a drive cannot be made to give here, an entry whose inode another file
     # now holds ("deleted-realloc"), to a folder listing while the file `ghost` is beside it. The browser scrubs its environment, so
     # the stand-in is steered by that file and not by a variable.
@@ -2450,10 +2478,124 @@ def main():
         dk_done.set()
         c.close_others()      # the pages the sections so far opened each still hold a live stream: six is all one host gets
 
+        print("LOGIC (the logic analyzer; a runner stands in for gatbox-logic.path):")
+        if not SIGROK:
+            print("  skip  LOGIC (no sigrok-cli on this host: apt install sigrok-cli)")
+        else:
+            lg_done = threading.Event()
+
+            def lg_runner():                       # gatbox-logic.path: a request appears -> gatbox-logic --job
+                while not lg_done.is_set():
+                    if os.path.exists(f"{T}/lspool/request.json"):
+                        time.sleep(1.5)            # long enough to see the queued card
+                        subprocess.run(["python3", os.path.join(REPO, "tools/gatbox-logic"), "--job", f"{T}/lspool/request.json",
+                                        "--status", f"{T}/lspool/status.json"], capture_output=True, timeout=60,
+                                       env=dict(os.environ, GATBOX_LOGIC=f"{T}/logic", GATBOX_SIGROK=FAKE_SIGROK,
+                                                FAKE_SIGROK_REAL=SIGROK, FAKE_SIGROK_SR=os.path.join(LFIX, T2_OK + ".sr"),
+                                                GATBOX_API=B, GATBOX_DATA=f"{T}/data"))
+                    time.sleep(0.2)
+            threading.Thread(target=lg_runner, daemon=True).start()
+            lbtn = lambda where, t: (f"[...document.querySelectorAll('#v-logic {where} button')]"     # noqa: E731
+                                     f".find(b => b.textContent === {json.dumps(t)})")
+            pill = "(document.querySelector('#v-logic .lg-pill') || {}).textContent"
+            lpane = lambda: text("#v-logic .lg-pane")                                       # noqa: E731
+            caprow = lambda t: (f"[...document.querySelectorAll('#v-logic .lg-caps .row')]"  # noqa: E731
+                                f".find(r => r.textContent.includes({json.dumps(t)}))")
+            click('[data-view="logic"]')
+            c.wait(f"{pill} === 'READY'", 15)
+            check("LOGIC: READY (sysfs: the analyzer, sigrok's firmware running in it), and the tab's nav line says so",
+                  text("#n-logic-s") == "ready" and not q("document.querySelector('#n-logic').classList.contains('dim')"))
+            check("LOGIC: the analyzer's limits on screen: GND first, TTL or 3.3 V only, 5.25 V the most, unclipped reads HIGH",
+                  all(w in text("#v-logic") for w in ("GND first", "TTL or 3.3 V", "5.25 V", "reads HIGH")))
+            check("LOGIC: the first signal set up (ADC0844: 24 MHz, 250 ms) with its clip map's names",
+                  all(w in text("#v-logic .lg-side") for w in ("ADC0844 handshake", "24 MHz", "250 ms", "/WR", "/INTR")))
+            check("LOGIC on the 7\": CAPTURE is on screen without scrolling the column",
+                  q("(() => { const s = document.querySelector('#v-logic .lg-side'), "
+                    "b = [...s.querySelectorAll('button')].find(b => b.textContent === 'CAPTURE'); "
+                    "return s.scrollTop === 0 && b.getBoundingClientRect().bottom <= s.getBoundingClientRect().bottom; })()"))
+            forbtn = "document.querySelector('#v-logic .lg-for button').textContent"
+            check("LOGIC: FOR follows the dashboard's machine until one is picked here",
+                  q(f"{forbtn} === 'FOR: Gauntlet Legends'") and q(lbtn(".lg-for", "CURRENT") + " === undefined"))
+            q("document.querySelector('#v-logic .lg-for button').click()")
+            c.wait("[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent.includes('NO MACHINE'))", 10)
+            q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.textContent.includes('NO MACHINE')).click()")
+            check("LOGIC: FOR → NO MACHINE: the button says unassigned, and CURRENT appears beside it",
+                  settles(c, f"{forbtn} === 'FOR: unassigned'", 10) and q(lbtn(".lg-for", "CURRENT") + " !== undefined"))
+            q("document.querySelector('#v-logic .lg-for button').click()")
+            c.wait("[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent.includes('NO MACHINE'))", 10)
+            q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.querySelector('b').textContent === 'Gauntlet Legends').click()")
+            check("LOGIC: FOR → a roster pick, shown on the button",
+                  settles(c, f"{forbtn} === 'FOR: Gauntlet Legends'", 10))
+            shot("40a-logic-ready")
+            q(lbtn(".lg-side", "CAPTURE") + ".click()")
+            c.wait("!!document.querySelector('#v-logic .lg-bar')", 10)
+            check("LOGIC: CAPTURE queues it: the button says CAPTURING… and the card has a progress bar",
+                  q(lbtn(".lg-side", "CAPTURING…") + " !== undefined") and "queued" in text("#v-logic .lg-side")
+                  and q(f"{pill} === 'CAPTURING'"))
+            shot("40b-logic-capturing")
+            c.wait("document.querySelector('#v-logic .lg-side').textContent.includes('CAPTURED')", 30)
+            c.wait("document.querySelector('#v-logic .lg-pane').textContent.includes('PASS')", 20)
+            new = [x for x in api("GET", "/api/logic/captures?machine=gauntlet-legends") if "EXAMPLE" not in x["id"]]
+            check("LOGIC: the result card (CAPTURED <id>, 6 M samples), filed under the FOR machine, opened with CHECKS 60 / 60 PASS",
+                  len(new) == 1 and f"CAPTURED {new[0]['id']}" in text("#v-logic .lg-side") and "6 M samples" in text("#v-logic .lg-side")
+                  and "60 / 60 PASS" in lpane() and q("document.querySelector('#v-logic .lg-empty').classList.contains('hide')")
+                  and text("#v-logic .lg-readout").startswith("view "))
+            shot("40c-logic-captured")
+            q(lbtn(".lg-side", "ALL") + ".click()")
+            c.wait(f"!!{caprow('t2 healthy')}", 10)
+            q(f"{caprow('t2 healthy')}.click()")
+            check("LOGIC: the T2 healthy example: CHECKS 60 / 60 PASS",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('60 / 60 PASS') && "
+                             "document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('t2 healthy')", 20))
+            q(f"{caprow('t2 dead ADC')}.click()")
+            c.wait("document.querySelector('#v-logic .lg-pane').textContent.includes('FAIL')", 20)
+            check("LOGIC: the dead-ADC example: CHECKS 60 / 60 FAIL, and the hint names the suspects",
+                  "60 / 60 FAIL" in lpane() and "suspect the ADC" in lpane())
+            q(lbtn(".lg-pane", "FAIL ▶") + ".click()")
+            check("... FAIL ▶ takes the waveform to the first failure and drops cursor A there",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('FAIL 1 of 60') && "
+                             "document.querySelector('#v-logic .lg-readout').textContent.includes(' A ')", 10))
+            shot("40d-logic-dead-adc")
+            q(f"{caprow('20261206_222425')}.click()")
+            c.wait("document.querySelector('#v-logic .lg-caps .row.on') && "
+                   "document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('20261206_222425')", 20)
+            q(lbtn(".lg-tabs", "DECODE") + ".click()")
+            check("LOGIC: DECODE offers the capture's own decoder", q(lbtn(".lg-pane", "DECODER: i2c:scl=D1:sda=D0") + " !== undefined"))
+            q(lbtn(".lg-pane", "DECODE") + ".click()")
+            c.wait("document.querySelectorAll('#v-logic .lg-line').length > 100", 30)
+            check("LOGIC: the 12-06 bus scan decodes as I2C: 112 addresses, every one NACKed",
+                  q("[...document.querySelectorAll('#v-logic .lg-line')].filter(l => l.textContent.endsWith('NACK')).length") == 112
+                  and q("[...document.querySelectorAll('#v-logic .lg-line')].some(l => l.textContent.includes('Address write: 08'))"))
+            q(lbtn(".lg-pane", "LINE ▶") + ".click()")
+            check("... LINE ▶ steps to the first line and marks it A to B on the waveform",
+                  settles(c, "/^1 of \\d+$/.test([...document.querySelectorAll('#v-logic .lg-pane span.mut')].map(s => s.textContent).find(t => / of /.test(t)) || '') && "
+                             "document.querySelector('#v-logic .lg-readout').textContent.includes('Δ')", 10))
+            shot("40e-logic-decode")
+            short = q("[...document.querySelectorAll('#v-logic button')].filter(b => b.getClientRects().length && "
+                      "b.getBoundingClientRect().height < 55.5).map(b => b.textContent)")
+            check("LOGIC on the 7\": every button at least 56 px tall", not short)
+            if short:
+                print("    ", short)
+            check("LOGIC on the 7\": nothing wider than its column (no sideways scroll)",
+                  q("['#v-logic', '#v-logic .lg-side', '#v-logic .lg-main'].every(s => { const e = document.querySelector(s); "
+                    "return e.scrollWidth <= e.clientWidth + 1; })"))
+            analyzer(False)
+            check("LOGIC: unplugged: the pill says UNPLUGGED within the tab's 5 s check, and CAPTURE is off",
+                  settles(c, f"{pill} === 'UNPLUGGED'", 12) and q(lbtn(".lg-side", "CAPTURE") + ".disabled"))
+            try:
+                api("POST", "/api/logic/capture", {"rate": 24_000_000, "ms": 250})
+                code = 202
+            except urllib.error.HTTPError as e:
+                code = e.code
+            check("... and the API refuses a capture then (409), so a page that missed it can't queue one", code == 409)
+            analyzer(True)
+            check("plugged back in: READY", settles(c, f"{pill} === 'READY'", 12))
+            lg_done.set()
+
         print("the 7\" box (html.box: the kiosk opens the dashboard at 127.0.0.1):")
         check("box: the kiosk's page is in box mode", q("document.documentElement.classList.contains('box')"))
         bad_frame, small = {}, {}
-        for v in ("meter", "sessions", "machine", "library", "system", "devices", "dump", "disk"):
+        for v in ("meter", "sessions", "machine", "library", "system", "devices", "dump", "disk", "logic"):
             click(f'[data-view="{v}"]')
             time.sleep(1.2)
             f, s = q(BOX_FRAME), q(BOX_SMALL)
@@ -2466,11 +2608,13 @@ def main():
                 print("    ", d)
         check("box: every view sits inside the bezel margin (20 px at the sides, 16 at top and bottom)", not bad_frame)
         check("box: no text under 14 px, header and nav included", not small)
-        check("box: the eight tabs fit down the side, the nav doesn't scroll",
-              q("(() => { const n = document.querySelector('nav'); return n.scrollHeight <= n.clientHeight + 1; })()"))
+        check("box: the nine tabs fit down the side at 56 px or more each, the nav doesn't scroll",
+              q("(() => { const n = document.querySelector('nav'), bs = [...n.querySelectorAll('button')]; "
+                "return bs.length === 9 && bs.every(b => b.getBoundingClientRect().height >= 56) "
+                "&& n.scrollHeight <= n.clientHeight + 1; })()"))
         # The kiosk has no back button: a link that leaves the dashboard strands it there.
         leaving = {}
-        for v in ("meter", "sessions", "machine", "library", "system", "devices", "dump", "disk"):
+        for v in ("meter", "sessions", "machine", "library", "system", "devices", "dump", "disk", "logic"):
             click(f'[data-view="{v}"]')
             time.sleep(0.8)
             if v == "sessions":                       # a session's report is open, as it is when you read one
@@ -2964,6 +3108,20 @@ def main():
         c.shot(os.path.join(OUT, "18-phone.png"))
         check("phone: no horizontal scroll", c.eval("document.documentElement.scrollWidth <= 391"))
         check("phone: not box mode (the 7\" changes stay on the 7\")", not c.eval("document.documentElement.classList.contains('box')"))
+        if SIGROK:
+            c.eval("document.querySelector('[data-view=\"logic\"]').click()")
+            c.wait("(document.querySelector('#v-logic .lg-pill') || {}).textContent === 'READY'", 15)
+            c.eval("[...document.querySelectorAll('#v-logic .lg-side button')].find(b => b.textContent === 'ALL').click()")
+            c.wait("[...document.querySelectorAll('#v-logic .lg-caps .row')].some(r => r.textContent.includes('t2 healthy'))", 10)
+            c.eval("[...document.querySelectorAll('#v-logic .lg-caps .row')].find(r => r.textContent.includes('t2 healthy')).click()")
+            c.wait("document.querySelector('#v-logic .lg-pane').textContent.includes('60 / 60 PASS')", 20)
+            time.sleep(0.5)
+            check("phone: LOGIC stacks (capture column, then the waveform and its panes), and nothing scrolls sideways",
+                  c.eval("document.documentElement.scrollWidth <= 391")
+                  and c.eval("document.querySelector('#v-logic .lg-main').getBoundingClientRect().top > "
+                             "document.querySelector('#v-logic .lg-side').getBoundingClientRect().bottom - 1"))
+            c.eval("document.querySelector('#v-logic .lg-main').scrollIntoView()")
+            c.shot(os.path.join(OUT, "41-phone-logic.png"))
 
     wlog = open(f"{T}/web.log").read()
     werr = [ln for ln in wlog.splitlines() if any(k in ln for k in ("Traceback", "error on", "live: ", "Error"))]

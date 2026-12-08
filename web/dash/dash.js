@@ -117,6 +117,7 @@
     on("scan", onScan);
     on("dump", onDump);
     on("disk", onDisk);
+    on("logic", onLogic);
     on("specs", x => { if (S.view === "library" && x.slug === mnSlug()) loadManuals(); });
     on("manuals", x => { if (S.view === "library" && x.slug === mnSlug()) loadManuals(); });
     on("library", () => { LB.data = null; if (S.view === "library") loadManuals(); });
@@ -181,6 +182,7 @@
     chartDecor(); renderMeter(); renderHeader(); renderNav();
     if (S.view === "machine") loadMachine();
     if (S.view === "dump" && D.st) renderDump();          // FOR <machine> and its chip list follow the machine
+    if (S.view === "logic" && LG) LG.machineChanged();
     if (S.view === "library" && !M.slug && M.for !== (S.st.machine || null)) { M.for = S.st.machine || null; loadManuals(); }
     if (S.savedFor !== (S.st.machine || null)) loadSaved();
   }
@@ -604,6 +606,7 @@
     if (view === "system") loadSystem();
     if (view === "devices" || view === "dump") loadDevices();
     if (view === "disk") { K.sig = null; loadDisk(); loadImages(); }   // the images' archive state moves on its own (gatbox-disk-send)
+    if (view === "logic") logicTab().open();
     if (view === "meter") chart.redraw();
   }
   document.querySelectorAll("#nav button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
@@ -612,6 +615,11 @@
     const t48 = S.dev && S.dev.t48 && S.dev.t48.present;
     $("#n-dump").classList.toggle("dim", !t48);
     $("#n-dump-s").textContent = t48 ? "T48 ready" : "T48 not plugged in";
+    // LOGIC: the job's last word (S.logic, from its events) over the 15 s device poll; short words, so the tab stays one
+    // line on the 7" (nine tabs fill the side exactly)
+    const lu = (S.logic && S.logic.usb) || (S.dev && S.dev.logic);
+    $("#n-logic").classList.toggle("dim", !(lu && lu.present));
+    $("#n-logic-s").textContent = S.logic && S.logic.busy ? "busy" : !lu ? "…" : !lu.present ? "unplugged" : lu.firmware ? "ready" : "plugged in";
   }
 
   // --- SESSIONS -----------------------------------------------------------------------------
@@ -1605,6 +1613,10 @@
         [rd.flowing ? `readings flowing · ${modeLabel(rd.mode)}` : "no readings (meter off, or D02 head off the IR window)", rd.flowing ? "ok" : "warn"]]);
       card("T48 programmer", [[d.t48.present ? `connected · USB ${d.t48.usb_id}` : "not plugged in", d.t48.present ? "ok" : "mut"],
                               ["READ and BURN: the DUMP tab", "mut"]]);
+      const lg = d.logic || {};
+      card("Logic analyzer", [[!lg.present ? "not plugged in" : `${lg.firmware ? "fx2lafw firmware running" : "plugged in (firmware loads at the first scan)"} · USB ${lg.usb_id}`,
+                               lg.present ? "ok" : "mut"],
+                              ["Captures: the LOGIC tab", "mut"]]);
       const sc = d.scanner;
       card("Barcode scanner", [
         [sc.present ? `Eyoyo EY-H2 · USB ${sc.usb_id}` : "Eyoyo EY-H2 not plugged in", sc.present ? "ok" : "mut"],
@@ -2585,6 +2597,36 @@
     }
     wrap.appendChild(t);
     box.appendChild(wrap);
+  }
+
+  // --- LOGIC: the logic analyzer. web/dash/logic.js draws the tab; this is its way into the dashboard (the API, the toast,
+  // the pickers and the keyboard, the current machine). gatbox-logic.service does the capturing; nothing here opens the analyzer.
+  let LG = null;
+  function onLogic(st) {
+    S.logic = st;
+    renderNav();
+    if (LG) LG.event(st);
+  }
+  // A roster machine, or (with none) "no machine": {slug, name}, {slug: "", name: "unassigned"}, or null for CLOSE.
+  async function pickMachine(title, none) {
+    let R;
+    try { R = await api("GET", "/api/roster"); } catch (e) { fail(e); return null; }
+    const items = (none ? [{key: window.GLogic.NONE, title: "NO MACHINE", sub: "filed under unassigned", find: ["no machine", "unassigned"]}] : [])
+      .concat(R.machines.map(m => ({key: m.slug, title: m.name, sub: m.slug, find: [m.name.toLowerCase(), m.slug]})));
+    const k = await pickFrom(title, items, null);
+    if (k == null) return null;
+    if (k === window.GLogic.NONE) return {slug: "", name: "unassigned"};
+    const m = R.machines.find(m => m.slug === k);
+    return m ? {slug: m.slug, name: m.name} : null;
+  }
+  function logicTab() {
+    if (!LG) LG = window.GLogic.mount($("#v-logic"), {
+      BOX, api, toast, choose, keypad, pickFrom, pickMachine,
+      machine: () => S.st && S.st.machine ? {slug: S.st.machine, name: S.st.machine_name || S.st.machine} : null,
+      nav: st => { if (st) { S.logic = st; renderNav(); } },
+      sheetOpen: () => !$("#sheet").classList.contains("hide"),
+    });
+    return LG;
   }
 
   // --- DUMP (M7): part → label → DUMP → result. gatbox-web queues it; gatbox-dump.service does the reading. -----
@@ -4602,6 +4644,7 @@
   setInterval(loadDevices, 15000);
   loadDisk();
   setInterval(() => { if (S.view === "disk") loadDisk(); }, 5000);     // a drive put on the dock shows up
+  setInterval(() => { if (S.view === "logic" && LG) LG.refresh(); }, 5000);  // the analyzer plugged in or out
   setInterval(() => { if (S.view !== "disk") loadDisk(); }, 15000);    // the nav's line
   setInterval(() => { if (S.view === "disk" && K.send && K.send.current) loadImages(); }, 30000);   // SENDING n % while an image goes up
   setInterval(() => { if (S.view === "sessions") loadSessions(); }, 30000);

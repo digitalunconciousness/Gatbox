@@ -133,6 +133,13 @@ def main():
             block(c)
             check("the page reloads itself, styled and running, once the script can be had", came_back(c))
 
+            print("no LOGIC script (the rest of the page runs without it, so only the guard notices)")
+            load(c, "*/dash/logic.js")
+            check("the page runs without logic.js (the test's premise)", settles(c, f"{RUNNING} && !window.GLogic", 10))
+            block(c)
+            check("the page reloads itself, with LOGIC, once logic.js can be had",
+                  came_back(c) and settles(c, "!!window.GLogic", 5))
+
             print("an install: new files, then gatbox-web restarts")
             load(c)
             check("the page is up", settles(c, f"{STYLED} && {RUNNING}", 10))

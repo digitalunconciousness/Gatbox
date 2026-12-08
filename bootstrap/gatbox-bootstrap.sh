@@ -159,6 +159,7 @@ web/dash/index.html                             /usr/local/share/gatbox-web/dash
 web/dash/dash.css                               /usr/local/share/gatbox-web/dash/dash.css             644
 web/dash/dash.js                                /usr/local/share/gatbox-web/dash/dash.js              644
 web/dash/chart.js                               /usr/local/share/gatbox-web/dash/chart.js             644
+web/dash/logic.js                               /usr/local/share/gatbox-web/dash/logic.js             644
 data/profiles.json                              /usr/local/share/gatbox/profiles.json                 644
 data/gatbox-machine-specs.json                  /usr/local/share/gatbox/gatbox-machine-specs.json     644
 data/eproms.json                                /usr/local/share/gatbox/eproms.json                   644

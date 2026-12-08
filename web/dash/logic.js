@@ -1,0 +1,821 @@
+/* GATBOX LOGIC tab: the logic analyzer (fx2lafw, USB 0925:3881), read through gatbox-web's /api/logic/*.
+ * Ported from the laptop tool's page (handoff/gatbox-logic/logic.html), keeping its parts: the CAPTURE card, the
+ * CLIP MAP, the captures, the waveform (drag pans, the wheel and + / − zoom, a tap drops cursor A then B), and the
+ * CHECKS / MEASURE / DECODE / INFO panes with FAIL ◀ ▶ and decode lines that jump to the waveform.
+ *
+ * gatbox-web never opens the analyzer. A capture, a scan and an edit are requests to gatbox-logic.service; this page
+ * follows each one by its job id through the "logic" events (and a 1 s status poll while one is out, so it also works
+ * without the event stream). The dashboard (dash.js) mounts the tab with a host object: api, toast, its pickers and
+ * keyboard, the current machine. State lives in this page's memory only (hard rule 10). */
+(function () {
+  "use strict";
+  const COLORS = ["#7dfaff", "#ff2e9f", "#5ef2b0", "#ffb74d", "#c49bff", "#ff8fc8", "#9ff7ff", "#ff4d6d"];
+  const CH = ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7"];
+  const P = "/api/logic";
+  const NONE = " none";                       // the machine picker's "no machine" (a roster slug has no spaces)
+
+  // ------------------------------------------------------------------------------------------------ formatting
+  function trim(v) {
+    return (Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) >= 10 ? v.toFixed(2) : v.toFixed(3)).replace(/\.?0+$/, "");
+  }
+  function fmtT(s) {
+    if (s === null || s === undefined || !isFinite(s)) return "—";
+    const a = Math.abs(s);
+    const u = a >= 1 ? [1, "s"] : a >= 1e-3 ? [1e-3, "ms"] : a >= 1e-6 ? [1e-6, "µs"] : [1e-9, "ns"];
+    return trim(s / u[0]) + " " + u[1];
+  }
+  function fmtHz(f) {
+    if (!f || !isFinite(f)) return "—";
+    const u = f >= 1e6 ? [1e6, "MHz"] : f >= 1e3 ? [1e3, "kHz"] : [1, "Hz"];
+    return trim(f / u[0]) + " " + u[1];
+  }
+  const fmtRate = r => trim((r || 0) / 1e6) + " MHz";
+  const fmtMs = v => v >= 1000 ? trim(v / 1000) + " s" : v + " ms";
+  const fmtM = n => (n / 1e6).toFixed(n < 1e6 ? 3 : 1).replace(/\.?0+$/, "") + " M";
+  const msg = e => String((e && e.message) || e);
+  const when = c => (c || "").replace("T", " ").slice(5, 16);
+
+  function mount(root, host) {
+    const BOX = !!host.BOX;
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const add = (p, ...kids) => { kids.forEach(k => k && p.appendChild(k)); return p; };
+    const clear = e => { while (e.firstChild) e.removeChild(e.firstChild); return e; };
+    const btn = (text, cls, onclick) => {
+      const b = el("button", cls || null, text);
+      b.type = "button";
+      if (onclick) b.addEventListener("click", onclick);
+      return b;
+    };
+    const api = (method, path, body) => host.api(method, P + path, body);
+
+    const L = {
+      st: null, presets: null, caps: [], all: false, cur: null,
+      preset: null, rate: null, ms: null, label: "", for: null,       // for: null = the dashboard's current machine
+      names: {}, spec: "",
+      view: {a: 0, b: 1}, data: null, fetching: false, pending: false,
+      cursors: [], next: 0, namedOnly: true, bits: false, failNav: {}, pane: "checks",
+      job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1,
+    };
+
+    // ------------------------------------------------------------------------------------------- the frame
+    root.classList.add("lg");
+    const side = el("div", "lg-side scroll"), main = el("div", "lg-main");
+    add(root, side, main);
+    // One card on top, the analyzer's state and then the capture, so CAPTURE is on the 7" without scrolling.
+    const cTop = el("div", "card"), cStatus = el("div"), cCap = el("div"), cMap = el("div", "card"), cCaps = el("div", "card");
+    add(cTop, cStatus, cCap);
+    add(side, cTop, cMap, cCaps);
+
+    const tools = el("div", "lg-tools");
+    const tb = {};
+    for (const [k, t, f] of [["fit", "FIT", () => fit()], ["zin", "+", () => zoom(0.5)], ["zout", "−", () => zoom(2)],
+                             ["left", "◀", () => pan(-0.5)], ["right", "▶", () => pan(0.5)],
+                             ["named", "NAMED", () => { L.namedOnly = !L.namedOnly; paintTools(); draw(); }],
+                             ["clr", "A/B ✕", () => { L.cursors = []; L.next = 0; draw(); readout(); }]]) {
+      tb[k] = btn(t, null, () => { if (L.cur) { f(); readout(); } });
+      tools.appendChild(tb[k]);
+    }
+    tb.zin.setAttribute("aria-label", "zoom in"); tb.zout.setAttribute("aria-label", "zoom out");
+    tb.left.setAttribute("aria-label", "back"); tb.right.setAttribute("aria-label", "forward");
+    tb.clr.setAttribute("aria-label", "clear the A and B cursors");
+    const wave = el("div", "lg-wave"), cv = el("canvas"), ro = el("div", "lg-readout hide");
+    const empty = el("div", "lg-empty", "Capture a signal, or open one from CAPTURES.");
+    add(wave, cv, empty, ro);
+    const ctx = cv.getContext("2d");
+    const tabs = el("div", "seg lg-tabs"), pane = el("div", "lg-pane scroll");
+    const tabBtn = {};
+    for (const [k, t] of [["checks", "CHECKS"], ["measure", "MEASURE"], ["decode", "DECODE"], ["info", "INFO"]]) {
+      tabBtn[k] = btn(t, null, () => { L.pane = k; renderPane(); });
+      tabs.appendChild(tabBtn[k]);
+    }
+    add(main, tools, wave, tabs, pane);
+
+    // ------------------------------------------------------------------------------------------- status
+    const usb = () => (L.st && L.st.usb) || {};
+    const busy = () => !!(L.st && L.st.busy) || !!L.job;
+    // The analyzer's state in one word: sysfs says whether it is there now, and whether sigrok's firmware is running
+    // in it; the job's last scan says what sigrok made of it.
+    function devState() {
+      const st = L.st, u = usb(), sc = (st && st.scan) || {};
+      if (!st) return ["…", "mut", ""];
+      if (!st.spool) return ["NOT INSTALLED", "mut", "The LOGIC job isn't installed yet (no spool): the bootstrap puts it in."];
+      if (L.job || st.busy) {
+        const op = (L.job && L.job.op) || (st.request && st.request.op) || (st.status && st.status.op);
+        return [{scan: "SCANNING", meta: "SAVING"}[op] || "CAPTURING", "cy glow", ""];
+      }
+      if (!u.present) return ["UNPLUGGED", "mut", "Plug the analyzer into the Pi."];
+      if (u.firmware) return ["READY", "ok glow", st.device || ""];
+      if (sc.state === "error") return ["ERROR", "bad", sc.text || ""];
+      return ["PLUGGED IN", "cy", "Its firmware loads at the first scan or capture (a couple of seconds)."];
+    }
+    function renderStatus() {
+      clear(cStatus);
+      const [word, cls, text] = devState();
+      const top = el("div", "lg-row");
+      const rescan = btn("RESCAN", null, doScan);
+      rescan.disabled = busy() || !(L.st && L.st.spool) || !usb().present;
+      add(top, el("span", "badge lg-pill " + cls, word), el("span", "hsp"), rescan);
+      add(cStatus, top, text ? el("div", "mut lg-dev", text) : null);
+      const s = L.st && L.st.status;
+      if (s && s.op === "scan" && s.state === "stopped" && !busy())
+        add(cStatus, el("div", "bad", s.error || "the scan stopped"), s.hint ? el("div", "mut", "→ " + s.hint) : null);
+      if (host.nav) host.nav(L.st);
+    }
+    // FOR: the machine the next capture is filed under. The dashboard's current machine unless picked here; picking
+    // one here doesn't change the logger's machine (as on DUMP).
+    function forRow() {
+      const cur = host.machine && host.machine();
+      const name = L.for ? (L.for.slug ? L.for.name : "unassigned") : (cur ? cur.name : "unassigned");
+      const fr = el("div", "btnrow lg-for");
+      fr.appendChild(btn("FOR: " + name, "lg-wide", pickFor));
+      if (L.for) fr.appendChild(btn("CURRENT", null, () => { L.for = null; renderCapture(); loadCaps(); }));
+      return fr;
+    }
+    async function pickFor() {
+      const m = await host.pickMachine("File the next capture under which machine?", true);
+      if (!m) return;
+      L.for = m.slug ? m : {slug: "", name: "unassigned"};
+      renderCapture(); loadCaps();
+    }
+    const forSlug = () => {
+      if (L.for) return L.for.slug || "unassigned";
+      const cur = host.machine && host.machine();
+      return cur ? cur.slug : "unassigned";
+    };
+
+    // ------------------------------------------------------------------------------------------- capture
+    const presetOf = k => (L.presets || {})[k] || null;
+    function applyPreset(k) {
+      const p = presetOf(k);
+      L.preset = k;
+      if (!p) return;
+      if (L.st && L.st.rates.includes(p.rate)) L.rate = p.rate;
+      if (L.st && L.st.durations_ms.includes(p.ms)) L.ms = p.ms;
+      L.names = {};
+      CH.forEach(c => (L.names[c] = (p.channels || {})[c] || ""));
+      if (p.decoder) L.spec = p.decoder;
+    }
+    async function pickPreset() {
+      const ks = Object.keys(L.presets || {});
+      const k = await host.pickFrom("Which signal? (sets the rate, the length and the clip map)",
+                                    ks.map(k => ({key: k, title: L.presets[k].name, sub: L.presets[k].for || "",
+                                                  find: [k, L.presets[k].name.toLowerCase()]})), L.preset);
+      if (k == null) return;
+      applyPreset(k); renderCapture(); renderMap();
+    }
+    async function pickRate() {
+      const k = await host.choose("Sample rate", "Faster shows shorter pulses; 24 MHz is the most the Pi keeps up with.",
+                                  L.st.rates.map(r => [String(r), fmtRate(r), r === L.rate]));
+      if (k == null) return;
+      L.rate = +k; renderCapture();
+    }
+    async function pickMs() {
+      const k = await host.choose("How long", "The capture is all held in the analyzer's link at once: longer means a bigger file.",
+                                  L.st.durations_ms.map(v => [String(v), fmtMs(v), v === L.ms]));
+      if (k == null) return;
+      L.ms = +k; renderCapture();
+    }
+    async function pickLabel() {
+      const v = await host.keypad({title: "Name this capture (what it shows, e.g. U12 ADC)", max: 80, value: L.label});
+      if (v == null) return;
+      L.label = v.trim(); renderCapture();
+    }
+    function renderCapture() {
+      clear(cCap);
+      if (!L.st || !L.presets) { cCap.appendChild(el("div", "mut", "…")); return; }
+      const p = presetOf(L.preset);
+      const pb = btn(p ? p.name : "PICK A SIGNAL", "lg-wide", pickPreset);
+      add(cCap, pb, p && p.for ? el("div", "mut lg-sub", p.for) : null);
+      const rr = el("div", "btnrow lg-two");
+      add(rr, btn(L.rate ? fmtRate(L.rate) : "RATE", null, pickRate), btn(L.ms ? fmtMs(L.ms) : "LENGTH", null, pickMs));
+      cCap.appendChild(rr);
+      const n = (L.rate || 0) * (L.ms || 0) / 1000, over = n > L.st.max_samples;
+      cCap.appendChild(el("div", over ? "bad" : "mut", n ? `${fmtM(n)} samples · one every ${fmtT(1 / L.rate)}${over ? " · over the limit" : ""}` : ""));
+      cCap.appendChild(forRow());
+      cCap.appendChild(btn(L.label ? "LABEL: " + L.label : "LABEL (optional)", "lg-wide", pickLabel));
+      const go = btn(busy() && L.job && L.job.op === "capture" ? "CAPTURING…" : "CAPTURE", "primary lg-wide lg-go", doCapture);
+      go.disabled = busy() || over || !n || !L.st.spool || !usb().present;
+      cCap.appendChild(go);
+      if (!usb().present && L.st.spool && !busy()) cCap.appendChild(el("div", "mut", "Plug the analyzer in to capture."));
+      jobCard();
+    }
+    // A capture's progress: sigrok-cli takes about its length plus a second and a half (the Pi, Task 0b), so the bar runs
+    // on this page's clock from when the job said "capturing".
+    function progress() {
+      const s = L.st && L.st.status, j = L.job;
+      if (!j || !s || s.job !== j.id || s.state !== "running") return 0.03;
+      if (s.step !== "capturing") return s.progress || 0.1;
+      return 0.1 + 0.8 * Math.min(1, (Date.now() - L.stepAt) / 1000 / (s.expect_s || 2));
+    }
+    // The job's progress, else the last result.
+    function jobCard() {
+      L.fill = null;
+      const s = L.st && L.st.status, j = L.job;
+      if (j && j.op === "capture") {
+        const mine = s && s.job === j.id && s.state === "running";
+        const prog = progress();
+        const bar = el("div", "lg-bar"), fill = el("div");
+        fill.style.width = Math.round(prog * 100) + "%";
+        bar.appendChild(fill);
+        add(cCap, bar, el("div", "mut", !mine ? "queued: starting…" : s.text || s.step || ""));
+        L.fill = fill;
+        return;
+      }
+      const r = L.last;
+      if (!r || r.op !== "capture") return;
+      if (r.state === "done" && r.result) {
+        const x = r.result;
+        add(cCap, el("div", "ok", `CAPTURED ${x.id} · ${fmtM(x.samples || 0)} samples`),
+            x.short ? el("div", "warn", "SHORT: " + x.short) : null);
+      } else if (r.state === "stopped") {
+        add(cCap, el("div", "bad", "STOPPED: " + (r.error || "")), r.hint ? el("div", "mut", "→ " + r.hint) : null);
+      }
+    }
+    async function doCapture() {
+      const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(), channels: Object.assign({}, L.names)};
+      L.last = null;
+      try {
+        const r = await api("POST", "/capture", body);
+        follow(r.id, "capture");
+      } catch (e) {
+        L.last = {op: "capture", state: "stopped", error: msg(e)};
+      }
+      renderCapture(); renderStatus();
+    }
+    async function doScan() {
+      try {
+        const r = await api("POST", "/scan");
+        follow(r.id, "scan");
+      } catch (e) { host.toast(msg(e), "bad", 6000); }
+      renderStatus(); renderCapture();
+    }
+
+    // ------------------------------------------------------------------------------------------- the job
+    function follow(id, op, capture) {
+      L.job = {id, op, capture};
+      L.stepAt = 0;
+      clearTimeout(L.poll);
+      L.poll = setTimeout(pollStatus, 1000);
+    }
+    async function pollStatus() {
+      L.poll = null;
+      try { onStatus(await api("GET", "/status")); } catch (e) { /* the next poll or event */ }
+      if (L.job) L.poll = setTimeout(pollStatus, 1000);
+    }
+    function onStatus(st) {
+      L.st = st;
+      const s = st.status, j = L.job;
+      if (!j && st.busy && s && s.state === "running" && s.job) {
+        follow(s.job, s.op, s.id);                        // a job this page didn't start (the phone, or before a reload)
+      }
+      if (L.job && s && s.job === L.job.id) {
+        if (s.state === "running" && s.step === "capturing" && !L.stepAt) L.stepAt = Date.now();
+        if (s.state === "done" || s.state === "stopped") finished(s);
+      }
+      clearInterval(L.tick);
+      if (L.job && L.job.op === "capture")
+        L.tick = setInterval(() => { if (L.fill) L.fill.style.width = Math.round(progress() * 100) + "%"; }, 250);
+      renderStatus(); renderCapture();
+    }
+    function finished(s) {
+      const j = L.job;
+      L.job = null; L.stepAt = 0;
+      clearTimeout(L.poll); clearInterval(L.tick);
+      if (j.op === "capture") {
+        L.last = s;
+        if (s.state === "stopped") host.toast("CAPTURE STOPPED: " + (s.error || ""), "bad", 8000);
+        if (s.state === "done" && s.result) {
+          host.toast(`CAPTURED ${s.result.id}${s.result.short ? " (short)" : ""}`, s.result.short ? "warn" : null);
+          loadCaps();
+          openCap(s.result.id);
+        }
+      } else if (j.op === "scan") {
+        if (s.state === "done") host.toast("ANALYZER READY");
+      } else if (j.op === "meta") {
+        if (s.state === "done") {
+          host.toast("SAVED");
+          loadCaps();
+          if (L.cur && s.result && s.result.id === L.cur.meta.id) openCap(L.cur.meta.id, true);
+        } else host.toast(s.error || "not saved", "bad", 6000);
+      }
+    }
+    async function edit(body) {
+      if (!L.cur) return;
+      try {
+        const r = await api("POST", "/meta/" + encodeURIComponent(L.cur.meta.id), body);
+        follow(r.id, "meta", L.cur.meta.id);
+      } catch (e) { host.toast(msg(e), "bad", 6000); }
+      renderStatus(); renderCapture();
+    }
+
+    // ------------------------------------------------------------------------------------------- clip map
+    function renderMap() {
+      clear(cMap);
+      const p = presetOf(L.preset);
+      cMap.appendChild(el("h2", null, "CLIP MAP"));
+      // the analyzer's limits, always on screen (the laptop page's warning, word for word in substance)
+      cMap.appendChild(el("div", "warn lg-truth", "Clip GND first. TTL or 3.3 V logic only: 5.25 V is the most any input takes. " +
+                                                 "A channel left unclipped reads HIGH."));
+      if (p && p.clip) cMap.appendChild(el("div", "mut lg-sub", p.clip));
+      const g = el("div", "lg-map");
+      CH.forEach((c, i) => {
+        const b = btn(null, "lg-ch", async () => {
+          const v = await host.keypad({title: `Name CH${i} (${c}), e.g. /WR`, max: 24, value: L.names[c] || ""});
+          if (v == null) return;
+          L.names[c] = v.trim();
+          renderMap(); draw();
+        });
+        const sw = el("span", "lg-sw");
+        sw.style.background = COLORS[i];
+        add(b, sw, el("span", "mut", "CH" + i), el("b", null, L.names[c] || c));
+        g.appendChild(b);
+      });
+      cMap.appendChild(g);
+      if (L.cur) {
+        const was = L.cur.meta.channels || {};
+        const dirty = CH.some(c => (L.names[c] || "") !== (was[c] || ""));
+        if (dirty) {
+          const sv = btn("SAVE THESE NAMES TO THE CAPTURE", "lg-wide", () => {
+            const ch = {};
+            CH.forEach(c => { if (L.names[c]) ch[c] = L.names[c]; });
+            edit({channels: ch});
+          });
+          sv.disabled = busy();
+          cMap.appendChild(sv);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------------------------------- captures
+    async function loadCaps() {
+      const slug = forSlug(), all = L.all;
+      let r;
+      try { r = await api("GET", "/captures" + (all ? "" : "?machine=" + encodeURIComponent(slug))); } catch (e) { r = []; }
+      if (all !== L.all || (!all && slug !== forSlug())) return;   // changed while this was on its way
+      L.caps = r;
+      renderCaps();
+    }
+    function renderCaps() {
+      clear(cCaps);
+      cCaps.appendChild(el("h2", null, "CAPTURES"));
+      const seg = el("div", "seg");
+      for (const [k, t] of [[false, "THIS MACHINE"], [true, "ALL"]]) {
+        const b = btn(t, L.all === k ? "on" : null, () => { L.all = k; renderCaps(); loadCaps(); });
+        seg.appendChild(b);
+      }
+      cCaps.appendChild(seg);
+      const list = el("div", "lg-caps");
+      if (!L.caps.length) list.appendChild(el("div", "mut", L.all ? "None yet." : "None for this machine yet."));
+      for (const c of L.caps) {
+        const b = btn(null, "row" + (L.cur && L.cur.meta.id === c.id ? " on" : ""), () => openCap(c.id));
+        const top = el("div");
+        add(top, el("b", null, c.label || c.id),
+            c.short ? el("span", "tag bad", "SHORT") : null,
+            c.source === "laptop" ? el("span", "tag cy", "LAPTOP") : null,
+            c.example ? el("span", "tag mut", "EXAMPLE") : null);
+        add(b, top, el("div", "mut", `${when(c.created)} · ${fmtRate(c.samplerate)} · ${fmtMs(c.duration_ms || 0)}` +
+                                      (L.all ? " · " + (c.machine || "unassigned") : "")));
+        list.appendChild(b);
+      }
+      cCaps.appendChild(list);
+    }
+    async function openCap(id, keepView) {
+      let d;
+      try { d = await api("GET", "/capture/" + encodeURIComponent(id)); } catch (e) { host.toast(msg(e), "bad", 6000); return; }
+      const same = L.cur && L.cur.meta.id === id;
+      L.cur = d;
+      const m = d.meta;
+      L.names = {};
+      CH.forEach(c => (L.names[c] = (m.channels || {})[c] || ""));
+      if (m.preset && presetOf(m.preset)) L.preset = m.preset;
+      L.spec = m.decoder || (presetOf(m.preset) || {}).decoder || L.spec;
+      if (!(same && keepView)) { L.cursors = []; L.next = 0; L.failNav = {}; L.dec = null; L.decAt = -1; L.data = null; }
+      empty.classList.add("hide");
+      renderMap(); renderCaps(); renderCapture(); renderPane(); paintTools();
+      if (same && keepView) { draw(); fetchView(); } else fit();
+      readout();
+    }
+
+    // ------------------------------------------------------------------------------------------- the waveform
+    const AXIS = BOX ? 28 : 26;
+    const gut = () => (cv.getBoundingClientRect().width < 520 ? 76 : 96);
+    function rowsShown() {
+      if (!L.cur) return [];
+      const order = L.cur.order;
+      if (!L.namedOnly) return order;
+      const named = order.filter(c => (L.names[c] || "").trim());
+      return named.length ? named : order;
+    }
+    function size() {
+      const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
+        cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return {w: r.width, h: r.height};
+    }
+    const plotW = () => Math.max(10, cv.getBoundingClientRect().width - gut());
+    const xOf = s => gut() + (s - L.view.a) / (L.view.b - L.view.a) * plotW();
+    const sOf = x => L.view.a + (x - gut()) / plotW() * (L.view.b - L.view.a);
+    function setView(a, b) {
+      const n = L.cur.nsamples, span = Math.max(8, Math.min(n, b - a));
+      a = Math.max(0, Math.min(a, n - span));
+      L.view = {a, b: a + span};
+      draw(); fetchView();
+    }
+    function fit() { if (L.cur) setView(0, L.cur.nsamples); }
+    function zoom(f, at) {
+      if (!L.cur) return;
+      const c = at ?? (L.view.a + L.view.b) / 2;
+      setView(c - (c - L.view.a) * f, c + (L.view.b - c) * f);
+    }
+    function pan(frac) { if (L.cur) { const s = (L.view.b - L.view.a) * frac; setView(L.view.a + s, L.view.b + s); } }
+    function jumpTo(sample, before, after) {
+      if (!L.cur) return;
+      const sr = L.cur.samplerate;
+      setView(sample - before * sr, sample + after * sr);
+      L.cursors = [sample]; L.next = 1; readout();
+    }
+    // The visible window plus one window either side, so a short pan draws at once. One request out at a time; the
+    // latest view wins.
+    async function fetchView() {
+      if (!L.cur || !root.offsetParent) return;
+      if (L.fetching) { L.pending = true; return; }
+      L.fetching = true;
+      const id = L.cur.meta.id, span = L.view.b - L.view.a;
+      const a = Math.max(0, Math.floor(L.view.a - span)), b = Math.min(L.cur.nsamples, Math.ceil(L.view.b + span));
+      const px = Math.max(10, Math.min(4000, Math.round(plotW() * (b - a) / span)));
+      try {
+        const d = await api("GET", `/view/${encodeURIComponent(id)}?a=${a}&b=${b}&px=${px}`);
+        if (L.cur && L.cur.meta.id === id) { L.data = d; draw(); }
+      } catch (e) { /* keep the last picture */ }
+      L.fetching = false;
+      if (L.pending) { L.pending = false; fetchView(); }
+    }
+    function niceStep(span) {
+      const raw = span / 8, p = Math.pow(10, Math.floor(Math.log10(raw)));
+      for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+      return 10 * p;
+    }
+    function draw() {
+      if (!root.offsetParent) return;
+      const {w, h} = size(), G = gut();
+      ctx.clearRect(0, 0, w, h);
+      if (!L.cur) return;
+      const sr = L.cur.samplerate, rows = rowsShown(), small = BOX ? 14 : 12;
+      const rowH = Math.max(16, Math.min(70, (h - AXIS - 6) / Math.max(rows.length, 1)));
+      ctx.font = `${small}px 'Share Tech Mono', monospace`;
+      const tA = L.view.a / sr, tB = L.view.b / sr, step = niceStep(tB - tA);
+      ctx.strokeStyle = "rgba(61,30,107,.7)"; ctx.fillStyle = "#9080b0"; ctx.lineWidth = 1;
+      for (let t = Math.ceil(tA / step) * step; t <= tB; t += step) {
+        const x = Math.round(xOf(t * sr)) + .5;
+        ctx.beginPath(); ctx.moveTo(x, AXIS - 6); ctx.lineTo(x, h); ctx.stroke();
+        ctx.fillText(fmtT(t), x + 3, small + 3);
+      }
+      // a check's failures (red) and slow ones (amber) as markers on its start channel's row
+      const marks = [];
+      (L.cur.checks || []).forEach((c, ci) => {
+        const chk = (L.cur.meta.checks || [])[ci];
+        if (!chk) return;
+        (c.fails || []).forEach(s => marks.push([chk.a, s, "#ff4d6d"]));
+        (c.warns || []).forEach(s => marks.push([chk.a, s, "#ffb74d"]));
+      });
+      rows.forEach((ch, i) => {
+        const y0 = AXIS + i * rowH, hi = y0 + 6, lo = y0 + rowH - 6;
+        const ci = CH.indexOf(ch), col = COLORS[ci >= 0 ? ci : i % 8];
+        const nm = (L.names[ch] || "").trim();
+        ctx.fillStyle = col;
+        if (rowH < 36) {
+          ctx.font = `600 ${small}px 'Chakra Petch', sans-serif`;
+          ctx.fillText(nm ? nm + " " + ch : ch, 8, y0 + rowH / 2 + 5, G - 12);
+        } else {
+          ctx.font = `600 ${small + 2}px 'Chakra Petch', sans-serif`;
+          ctx.fillText(nm || ch, 8, y0 + rowH / 2 + 1, G - 12);
+          ctx.fillStyle = "#9080b0"; ctx.font = `${small - 1}px 'Share Tech Mono', monospace`;
+          ctx.fillText(ch, 8, y0 + rowH / 2 + small + 2);
+        }
+        ctx.strokeStyle = "rgba(61,30,107,.5)";
+        ctx.beginPath(); ctx.moveTo(G, y0 + rowH - .5); ctx.lineTo(w, y0 + rowH - .5); ctx.stroke();
+        const d = L.data && L.data.ch[ch];
+        if (!d) return;
+        ctx.save(); ctx.beginPath(); ctx.rect(G, y0, w - G, rowH); ctx.clip();
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
+        const yl = v => (v ? hi : lo);
+        if (d.edges) {
+          let lvl = d.start;
+          ctx.beginPath();
+          ctx.moveTo(Math.max(G, xOf(L.data.a)), yl(lvl));      // the fetched window may start left of the screen
+          for (const e of d.edges) {
+            const xe = xOf(e);
+            if (xe < G) { lvl ^= 1; ctx.moveTo(G, yl(lvl)); continue; }
+            if (xe > w) break;
+            ctx.lineTo(xe, yl(lvl)); lvl ^= 1; ctx.lineTo(xe, yl(lvl));
+          }
+          ctx.lineTo(Math.min(w, xOf(L.data.b)), yl(lvl));
+          ctx.stroke();
+        } else {
+          const span = (L.data.b - L.data.a) / L.data.px;
+          ctx.beginPath();
+          for (let k = 0; k < d.counts.length; k++) {
+            const x1 = xOf(L.data.a + k * span), x2 = xOf(L.data.a + (k + 1) * span);
+            if (x2 < G || x1 > w) continue;
+            if (d.counts[k] > 0) {      // edges closer together than a pixel: a filled block
+              ctx.globalAlpha = .55; ctx.fillRect(x1, hi, Math.max(1, x2 - x1), lo - hi); ctx.globalAlpha = 1;
+            } else {
+              ctx.moveTo(x1, yl(d.levels[k])); ctx.lineTo(x2, yl(d.levels[k]));
+            }
+          }
+          ctx.stroke();
+        }
+        for (const [mch, s, mc] of marks) {
+          if (mch !== ch) continue;
+          const x = xOf(s);
+          if (x < G || x > w) continue;
+          ctx.fillStyle = mc;
+          ctx.beginPath(); ctx.moveTo(x - 5, y0 + 1); ctx.lineTo(x + 5, y0 + 1); ctx.lineTo(x, y0 + 9); ctx.fill();
+        }
+        ctx.restore();
+      });
+      ctx.font = `${small}px 'Share Tech Mono', monospace`;
+      L.cursors.forEach((s, i) => {
+        const x = Math.round(xOf(s)) + .5;
+        if (x < G || x > w) return;
+        ctx.strokeStyle = i ? "#ff2e9f" : "#7dfaff"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(x, AXIS - 6); ctx.lineTo(x, h); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = ctx.strokeStyle; ctx.fillText(i ? "B" : "A", x + 3, AXIS + small - 2);
+      });
+    }
+    function readout() {
+      ro.classList.toggle("hide", !L.cur);
+      if (!L.cur) return;
+      const sr = L.cur.samplerate, c = L.cursors;
+      clear(ro);
+      ro.appendChild(document.createTextNode("view " + fmtT((L.view.b - L.view.a) / sr)));
+      if (c.length) add(ro, document.createTextNode(" · "), el("b", "cy", "A " + fmtT(c[0] / sr)));
+      if (c.length > 1) {
+        const dt = Math.abs(c[1] - c[0]) / sr;
+        add(ro, document.createTextNode(" · "), el("b", "lg-b", "B " + fmtT(c[1] / sr)),
+            document.createTextNode(` · Δ ${fmtT(dt)}` + (dt > 0 ? ` · 1/Δ ${fmtHz(1 / dt)}` : "")));
+      }
+    }
+    function paintTools() {
+      tb.named.classList.toggle("on", L.namedOnly);
+      for (const b of Object.values(tb)) b.disabled = !L.cur;
+    }
+
+    // a drag pans; a tap drops cursor A, then B, then A again
+    let drag = null;
+    const SLOP = BOX ? 10 : 5;
+    cv.addEventListener("pointerdown", e => {
+      if (!L.cur) return;
+      cv.setPointerCapture(e.pointerId);
+      drag = {x: e.clientX, a: L.view.a, b: L.view.b, moved: false};
+    });
+    cv.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > SLOP) drag.moved = true;
+      if (drag.moved) { const s = dx / plotW() * (drag.b - drag.a); setView(drag.a - s, drag.b - s); }
+    });
+    cv.addEventListener("pointerup", e => {
+      if (drag && !drag.moved) {
+        const x = e.clientX - cv.getBoundingClientRect().left;
+        if (x > gut()) {
+          L.cursors[L.next] = Math.round(sOf(x));
+          L.next = L.cursors.length === 1 ? 1 : L.next ? 0 : 1;
+          draw();
+        }
+      }
+      drag = null; readout();
+    });
+    cv.addEventListener("pointercancel", () => { drag = null; });
+    cv.addEventListener("wheel", e => {
+      if (!L.cur) return;
+      e.preventDefault();
+      zoom(e.deltaY > 0 ? 1.25 : 0.8, sOf(e.clientX - cv.getBoundingClientRect().left));
+      readout();
+    }, {passive: false});
+    window.addEventListener("resize", () => { draw(); fetchView(); });
+    document.addEventListener("keydown", e => {
+      if (!root.offsetParent || !L.cur || (host.sheetOpen && host.sheetOpen())) return;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (e.key === "+" || e.key === "=") zoom(0.5); else if (e.key === "-") zoom(2);
+      else if (e.key === "ArrowLeft") pan(-0.25); else if (e.key === "ArrowRight") pan(0.25);
+      else if (e.key === "f") fit();
+      else return;
+      readout();
+    });
+
+    // ------------------------------------------------------------------------------------------- panes
+    function renderPane() {
+      for (const k in tabBtn) tabBtn[k].classList.toggle("on", k === L.pane);
+      clear(pane);
+      if (!L.cur) { pane.appendChild(el("div", "mut", "Open a capture to see its checks, measurements and decodes.")); return; }
+      if (L.cur.truncated)
+        pane.appendChild(el("div", "warn", `A busy capture: the first ${L.cur.max_edges.toLocaleString("en-US")} edges are shown, ` +
+                                           "measured and checked. The .sr file holds all of it (PulseView)."));
+      ({checks: paneChecks, measure: paneMeasure, decode: paneDecode, info: paneInfo})[L.pane]();
+    }
+    function paneChecks() {
+      const c = L.cur, checks = c.checks || [];
+      if (!checks.length) {
+        pane.appendChild(el("div", "mut", "No timing checks for this signal. Use the cursors, MEASURE and DECODE."));
+        return;
+      }
+      checks.forEach((r, i) => {
+        const def = (c.meta.checks || [])[i] || {}, box = el("div", "lg-chk");
+        if (r.error) { add(box, el("div", "lg-name", r.name), el("div", "bad", r.error)); pane.appendChild(box); return; }
+        const judged = r.pass + r.warn + r.fail;
+        let v, cls, hint = "";
+        if (!r.a_count) { v = "NOTHING TO CHECK"; cls = "warn"; hint = def.none_hint; }
+        else if (r.fail) { v = `${r.fail} / ${judged} FAIL`; cls = "bad"; hint = def.fail_hint; }
+        else if (r.warn) { v = `${r.warn} / ${judged} SLOW`; cls = "warn"; }
+        else { v = `${r.pass} / ${judged} PASS`; cls = "ok"; }
+        const top = el("div", "lg-row");
+        add(top, el("span", "lg-verdict " + cls, v), el("span", "lg-name", r.name));
+        const lim = r.max_us != null ? `limit ${r.warn_us != null ? r.warn_us + " µs (slow) / " : ""}${r.max_us} µs` : "before the next one";
+        const nums = el("div", "mut lg-nums",
+                        [`${r.a_count} start edges`, lim, r.lat ? `took ${fmtT(r.lat.min)} · ${fmtT(r.lat.avg)} · ${fmtT(r.lat.max)} (min · avg · max)` : "",
+                         r.incomplete ? `${r.incomplete} cut off by the end of the capture` : ""].filter(Boolean).join(" · "));
+        add(box, top, el("div", "mut", def.why || ""), r.note ? el("div", "warn", r.note) : null, nums,
+            hint ? el("div", cls, hint) : null);
+        const after = def.max_us != null ? def.max_us * 1.6e-6 : 100e-6;
+        const nav = el("div", "btnrow");
+        if (r.fails.length) {
+          const go = dir => {
+            const n = r.fails.length, cur = L.failNav[i] ?? -1, next = ((cur + dir) % n + n) % n;
+            L.failNav[i] = next;
+            jumpTo(r.fails[next], after * .3, after);
+            pos.textContent = `FAIL ${next + 1} of ${n}`;
+          };
+          const pos = el("span", "mut", L.failNav[i] != null ? `FAIL ${L.failNav[i] + 1} of ${r.fails.length}` : `${r.fails.length} failed`);
+          add(nav, btn("◀ FAIL", null, () => go(-1)), btn("FAIL ▶", null, () => go(1)), pos);
+        }
+        if (r.warns.length) nav.appendChild(btn("FIRST SLOW", null, () => jumpTo(r.warns[0], after * .3, after)));
+        if (judged) nav.appendChild(btn("FIRST ONE", null, () => jumpTo(r.first_a, after * .3, after)));
+        if (nav.childNodes.length) box.appendChild(nav);
+        pane.appendChild(box);
+      });
+    }
+    function paneMeasure() {
+      const c = L.cur, t = el("table", "t lg-meas");
+      pane.appendChild(el("div", "mut", `${fmtRate(c.samplerate)} · ${(c.nsamples / 1e6).toFixed(2)} M samples · ${fmtT(c.duration_s)}. ` +
+                                        "Widths are min · avg · max."));
+      const hr = el("tr");
+      for (const h of ["CH", "NAME", "EDGES", "RISES/S", "AVG FREQ", "HIGH", "LOW"]) hr.appendChild(el("th", null, h));
+      t.appendChild(hr);
+      const w3 = s => s ? `${fmtT(s.min)} · ${fmtT(s.avg)} · ${fmtT(s.max)}` : "—";
+      c.order.forEach(ch => {
+        const m = c.measure[ch], tr = el("tr"), name = el("td", null, ch);
+        name.style.color = COLORS[Math.max(0, CH.indexOf(ch))];
+        add(tr, name, el("td", null, (L.names[ch] || "").trim()),
+            m.edges === 0 ? el("td", "warn", `stuck ${m.init ? "HIGH" : "LOW"}`) : el("td", null, String(m.edges)),
+            el("td", null, m.rate_per_s ? trim(m.rate_per_s) + " /s" : "—"), el("td", null, fmtHz(m.freq)),
+            el("td", null, w3(m.high)), el("td", null, w3(m.low)));
+        t.appendChild(tr);
+        if (m.partial) { const pr = el("tr"), td = el("td", "warn", `${ch}: widths from its first 2 M edges`); td.colSpan = 7; pr.appendChild(td); t.appendChild(pr); }
+      });
+      const wrap = el("div", "lg-tablewrap");
+      wrap.appendChild(t);
+      pane.appendChild(wrap);
+    }
+    // DECODE: sigrok's protocol decoders. The spec comes from the signal's preset or is picked; the lines are read here,
+    // and ◀ ▶ step the waveform through them (a line can be tapped too).
+    function paneDecode() {
+      const row = el("div", "btnrow lg-row");
+      add(row, btn(L.spec ? "DECODER: " + L.spec : "PICK A DECODER", "lg-spec", pickSpec),
+          btn("BITS", L.bits ? "on" : null, () => { L.bits = !L.bits; renderPane(); }),
+          btn("DECODE", "primary", runDecode));
+      pane.appendChild(row);
+      const d = L.dec;
+      if (!d) return;
+      if (d.error) { pane.appendChild(el("div", "bad", d.error)); return; }
+      if (d.busy) { pane.appendChild(el("div", "mut", "decoding…")); return; }
+      if (!d.lines.length) {
+        pane.appendChild(el("div", "mut", "Nothing decoded: check the channels in the spec (D0, D1…) against the clip map."));
+        return;
+      }
+      const nav = el("div", "btnrow lg-row"), pos = el("span", "mut");
+      const go = k => { L.decAt = Math.max(0, Math.min(d.lines.length - 1, k)); jumpLine(d.lines[L.decAt]); paint(); };
+      add(nav, btn("◀ LINE", null, () => go(L.decAt - 1)), btn("LINE ▶", null, () => go(L.decAt + 1)), pos);
+      pane.appendChild(nav);
+      const list = el("div", "lg-dec");
+      d.lines.forEach((l, i) => {
+        const r = el("div", "lg-line");
+        add(r, el("span", "mut", l.t != null ? fmtT(l.t) : ""), document.createTextNode(l.text));
+        r.addEventListener("click", () => go(i));
+        list.appendChild(r);
+      });
+      pane.appendChild(list);
+      if (d.truncated) pane.appendChild(el("div", "warn", "The first 5000 lines only."));
+      function paint() {
+        pos.textContent = L.decAt >= 0 ? `${L.decAt + 1} of ${d.lines.length}` : `${d.lines.length} lines`;
+        [...list.children].forEach((r, i) => r.classList.toggle("on", i === L.decAt));
+        const on = list.children[L.decAt];
+        if (on) on.scrollIntoView({block: "nearest"});
+      }
+      paint();
+    }
+    function jumpLine(l) {
+      if (l.a == null) return;
+      const w = Math.max(l.b - l.a, 40);
+      setView(l.a - w * 2, l.b + w * 6);
+      L.cursors = [l.a, l.b]; L.next = 0; draw(); readout();
+    }
+    async function pickSpec() {
+      const specs = [];
+      for (const p of Object.values(L.presets || {})) if (p.decoder && !specs.includes(p.decoder)) specs.push(p.decoder);
+      const opts = specs.map(s => [s, s, s === L.spec]);
+      opts.push(["\u0000type", "TYPE ONE"]);
+      const k = await host.choose("Which decoder?", "sigrok's decoder and the channels it reads, e.g. i2c:scl=D1:sda=D0", opts);
+      if (k == null) return;
+      if (k === "\u0000type") {
+        const v = await host.keypad({title: "Decoder spec, e.g. uart:rx=D0:baudrate=9600", max: 200, value: L.spec});
+        if (v == null) return;
+        L.spec = v.trim();
+      } else L.spec = k;
+      L.dec = null; renderPane();
+    }
+    async function runDecode() {
+      if (!L.cur || !L.spec) return;
+      const id = L.cur.meta.id;
+      L.dec = {busy: true}; L.decAt = -1; renderPane();
+      try {
+        const d = await api("POST", "/decode/" + encodeURIComponent(id), {spec: L.spec, bits: L.bits});
+        if (!L.cur || L.cur.meta.id !== id) return;
+        L.dec = d;
+      } catch (e) { L.dec = {error: msg(e)}; }
+      if (L.pane === "decode") renderPane();
+    }
+    function paneInfo() {
+      const m = L.cur.meta;
+      const kv = [["id", m.id], ["created", m.created ? `${m.created} (${m.clock || "host"} clock)` : ""], ["label", m.label],
+        ["machine", m.machine || "unassigned"], ["signal", (presetOf(m.preset) || {}).name || m.preset], ["rate", fmtRate(m.samplerate)],
+        ["samples", L.cur.nsamples.toLocaleString("en-US") + (m.samples_requested ? " of " + m.samples_requested.toLocaleString("en-US") + " asked for" : "")],
+        ["length", fmtT(L.cur.duration_s)], ["from", m.source], ["device", m.device], ["command", m.command],
+        ["took", m.took_s != null ? m.took_s + " s" : ""], ["notes", m.notes], ["sigrok", m.sigrok_cli],
+        ["sigrok said", m.sigrok_stderr]].filter(([, v]) => v !== undefined && v !== null && v !== "");
+      if (m.short) pane.appendChild(el("div", "warn", "SHORT: " + m.short));
+      const g = el("div", "lg-kv");
+      for (const [k, v] of kv) add(g, el("div", "mut", k), el("div", null, String(v)));
+      pane.appendChild(g);
+      const acts = el("div", "btnrow lg-row");
+      const lock = b => { b.disabled = busy(); return b; };
+      add(acts,
+          lock(btn("LABEL", null, async () => {
+            const v = await host.keypad({title: "Label", max: 80, value: m.label || ""});
+            if (v != null) edit({label: v.trim()});
+          })),
+          lock(btn("NOTES", null, async () => {
+            const v = await host.keypad({title: "Notes", max: 500, value: m.notes || ""});
+            if (v != null) edit({notes: v});
+          })),
+          lock(btn("FILE UNDER", null, async () => {
+            const p = await host.pickMachine("File this capture under which machine?", true);
+            if (p) edit({machine: p.slug || "unassigned"});
+          })));
+      pane.appendChild(acts);
+      if (!BOX) {                                  // the kiosk has no way back from a download
+        const a = el("a", "btnlink", "DOWNLOAD THE .sr (opens in PulseView)");
+        a.href = "/logic/" + encodeURIComponent(m.id) + ".sr";
+        a.setAttribute("download", m.id + ".sr");
+        pane.appendChild(a);
+      }
+    }
+
+    // ------------------------------------------------------------------------------------------- the host's side
+    async function open() {
+      paintTools();
+      try {
+        const [st, pr] = await Promise.all([api("GET", "/status"), L.presets ? null : api("GET", "/presets")]);
+        if (pr) {
+          L.presets = pr;
+          L.st = st;
+          if (!L.preset) applyPreset(Object.keys(pr)[0]);
+        }
+        onStatus(st);
+      } catch (e) {
+        L.st = L.st || null;
+        host.toast(msg(e), "bad", 6000);
+      }
+      renderMap(); renderCaps(); renderPane();
+      loadCaps();
+      draw();
+      if (L.cur) fetchView();
+    }
+    function event(st) { onStatus(st); }
+    // while the tab is open: sysfs changes (the analyzer plugged in or out) send no event, so the host asks every few s
+    function refresh() { if (!L.job) api("GET", "/status").then(onStatus).catch(() => {}); }
+    function machineChanged() { if (!L.for) { renderCapture(); loadCaps(); } }
+
+    renderStatus(); renderCapture(); renderMap(); renderCaps(); renderPane(); paintTools();
+    return {open, event, refresh, machineChanged, openCap, state: L};
+  }
+
+  window.GLogic = {mount, fmtT, fmtHz, CH, COLORS, NONE};
+})();

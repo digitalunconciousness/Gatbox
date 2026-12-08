@@ -429,7 +429,13 @@ class Library:
             return {r["kind"]: r["n"] for r in c.execute("SELECT kind, COUNT(*) AS n FROM records WHERE deleted=0 GROUP BY kind")}
 
     def size(self):
-        return sum(os.path.getsize(p) for p in (self.path, self.path + "-wal") if os.path.exists(p))
+        n = 0
+        for p in (self.path, self.path + "-wal"):
+            try:      # no exists() first: the -wal goes when the last connection closes, maybe another request's
+                n += os.path.getsize(p)
+            except FileNotFoundError:
+                pass
+        return n
 
     def meta(self, key, default=None):
         with closing(self._conn()) as c:

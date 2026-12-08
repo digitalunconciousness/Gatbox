@@ -246,18 +246,30 @@ button.dk-frow{display:block;width:100%;text-align:left;margin:4px 0;min-height:
 .dk-err{margin:0 0 8px}
 pre.dk-text{margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);
   font:15px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;user-select:text}
-/* PRINT OR SAVE AS PDF on a phone: only the record, black on white, a blank rule where the deck has no value */
+/* RECORDS and WRITES in a sheet (SESSIONS, DUMP, SYSTEM → WRITES): the list or the record scrolls under the sheet's title */
+.rec-scroll{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.rec-card .dk-rt td{overflow-wrap:anywhere}
+.wr-kinds{flex-wrap:wrap}
+.wr-kinds button{flex:1 1 90px;min-width:0;padding:6px 8px}
+button.wr-row{flex:none;min-height:64px}
+.wr-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wr-top b{font:600 16px/1.25 var(--disp);overflow-wrap:anywhere}
+/* PRINT OR SAVE AS PDF on a phone: only the record, black on white, a blank rule where the deck has no value. dk-printing is
+   DISK's card in its tab; rec-printing the card in a sheet. */
 @media print{
-  body.dk-printing{display:block;height:auto;overflow:visible;background:#fff;color:#000;font-size:12pt}
+  body.dk-printing,body.rec-printing{display:block;height:auto;overflow:visible;background:#fff;color:#000;font-size:12pt}
   body.dk-printing::before,body.dk-printing header,body.dk-printing nav,body.dk-printing .view:not(#v-disk),
   body.dk-printing #dk-body>*:not(.dk-rec),body.dk-printing .dk-noprint{display:none!important}
   body.dk-printing #v-disk{display:block!important;position:static;height:auto;overflow:visible;padding:0}
-  body.dk-printing .dk-rec{border:0;background:none;box-shadow:none;padding:0}
-  body.dk-printing .dk-rec h2,body.dk-printing .dk-rec h3{color:#000}
-  body.dk-printing .dk-rt th,body.dk-printing .dk-rt td{border-top:1px solid #999;color:#000}
-  body.dk-printing .dk-rt .mut,body.dk-printing .dk-rt th{color:#444}
-  body.dk-printing .dk-rt .ok,body.dk-printing .dk-rt .bad{color:#000}
-  body.dk-printing .dk-blank{color:transparent;display:inline-block;min-width:60%;border-bottom:1px solid #000}
+  body.rec-printing::before,body.rec-printing>*:not(#sheet),body.rec-printing .pane-head,body.rec-printing .dk-noprint{display:none!important}
+  body.rec-printing #sheet{display:block;position:static;background:none;padding:0}
+  body.rec-printing .pane,body.rec-printing .rec-scroll{display:block;width:auto;max-height:none;overflow:visible;border:0;background:none;padding:0}
+  body.dk-printing .dk-rec,body.rec-printing .dk-rec{border:0;background:none;box-shadow:none;padding:0}
+  body.dk-printing .dk-rec h2,body.dk-printing .dk-rec h3,body.rec-printing .dk-rec h2,body.rec-printing .dk-rec h3{color:#000}
+  body.dk-printing .dk-rt th,body.dk-printing .dk-rt td,body.rec-printing .dk-rt th,body.rec-printing .dk-rt td{border-top:1px solid #999;color:#000}
+  body.dk-printing .dk-rt .mut,body.dk-printing .dk-rt th,body.rec-printing .dk-rt .mut,body.rec-printing .dk-rt th{color:#444}
+  body.dk-printing .dk-rt .ok,body.dk-printing .dk-rt .bad,body.rec-printing .dk-rt .ok,body.rec-printing .dk-rt .bad{color:#000}
+  body.dk-printing .dk-blank,body.rec-printing .dk-blank{color:transparent;display:inline-block;min-width:60%;border-bottom:1px solid #000}
 }
 /* CHECK: each comparison as a word and a level, then the marks */
 .ck-row{margin:8px 0}

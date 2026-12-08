@@ -250,7 +250,7 @@ def dumps(slug):
             continue
         ri = j.get("romident") or {}
         name = os.path.basename(side)[:-5] + ".bin"
-        out.append({"file": name, "label": j.get("label"), "part": j.get("part"),
+        out.append({"key": f"dump:{slug}/{name}", "file": name, "label": j.get("label"), "part": j.get("part"),
                     "size": j.get("size"), "sha1": j.get("sha1"), "crc32": j.get("crc32"), "date": j.get("date"),
                     "epoch": j.get("epoch"), "match": ri.get("match"), "matches": ri.get("matches", []),
                     "blank": j.get("blank"), "id_check": j.get("id_check"),

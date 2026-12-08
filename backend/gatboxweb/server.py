@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import (browse, captures, config, devices, disk, dump, games, hubgames, hubs, libconflicts, libsource, libsync_api, logic,
                mame, mame_request, manual_request, manuals, meter, orders, phone, report, rom_check, romsync, roster,
-               sessions, system, titles, wifi)
+               sessions, system, titles, wifi, writelog)
 from .live import LIVE
 from .meter import Bad
 
@@ -730,6 +730,16 @@ def api_disk_record(h, m, q):
     h.json(200, disk.record(q1(q, "image")))
 
 
+def api_writes(h, m, q):
+    """GET /api/writes?kind=&limit=: the hardware writes the deck logged (burns, disk writes, restores, formats, HOLES), newest first."""
+    h.json(200, writelog.writes(q1(q, "kind") or None, q1(q, "limit")))
+
+
+def api_record(h, m, q):
+    """GET /api/record?kind=&id=: the printable record of one procedure (a session, a dump, a burn or a disk job)."""
+    h.json(200, writelog.record(q1(q, "kind"), q1(q, "id")))
+
+
 def _browse(route):
     """A route of the drive browser (FILES): for the Pi's own screen only, answered by gatbox-browse."""
     def handler(h, m, q):
@@ -1235,6 +1245,8 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/disk", api_disk_get),
     ("GET", r"/api/disk/images", api_disk_images),
     ("GET", r"/api/disk/record", api_disk_record),
+    ("GET", r"/api/writes", api_writes),
+    ("GET", r"/api/record", api_record),
     ("GET", r"/api/browse/volumes", _browse("/volumes")),
     ("GET", r"/api/browse/ls", _browse("/ls")),
     ("GET", r"/api/browse/stats", _browse("/stats")),

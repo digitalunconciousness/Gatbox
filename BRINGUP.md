@@ -164,6 +164,21 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       header: at 56 px a tab, nine did not fit under it (516 px). The owner's answers: no MEGA4 arming (Q1), keep the
       laptop tool sharing the code (Q2), phone captures (Q3), sigrok's firmware load is not a hardware write (Q4, rule 6),
       edits through the job (Q5), a ninth tab (Q6).
+- [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
+      for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
+      **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
+      WRITE, RESTORE, FORMAT and HOLES pass (`<store>/writes.jsonl`, gatbox-disk) merged newest first, a filter by kind,
+      each row its record. Reads stay out of the log. RECORD on SESSIONS, the DUMP tab and the MACHINE fold opens a session's,
+      dump's or burn's record; one card draws them all, DISK's job record included (unchanged: `/api/disk/record`). A phone
+      reads both and PRINTs a record (black on white, a blank is a rule to write on); the 7" has no PRINT. New routes:
+      `GET /api/writes?kind=&limit=` and `GET /api/record?kind=&id=`. Log changes: HOLES now appends an `op: holes` line;
+      a burn line adds `written` and, from the CLI, `armed: {"by": "terminal", "typed": …}`. No system config: three new
+      files in the MANIFEST (`gatboxlib/records.py`, `gatboxlib/writelog.py`, `gatboxweb/writelog.py`).
+      Also fixed: the MACHINE fold's dump CHECK opened `undefined/<file>`.
+      [x] code and tests [ ] ⏸ install (the bootstrap from main once it's merged) and a look at SYSTEM → WRITES on the 7".
+      Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
+      `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
+      print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

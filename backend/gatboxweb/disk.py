@@ -21,6 +21,7 @@ import time
 import uuid
 
 from gatboxlib import disks as dl
+from gatboxlib import records as R
 
 from . import config, hubs, roster
 from .live import LIVE
@@ -489,40 +490,7 @@ def tick(body):
 # The bench procedure's Appendix B ("Job record"), filled in from what the deck wrote down: the image's sidecar, the store's
 # writes.jsonl and the swap checklist. A line the deck does not know stays blank (value None) to be written in by hand.
 # Times go out as epochs, for the browser to show in its own zone.
-def _row(label, value=None, at=None, ok=None):
-    return {"label": label, "value": value, "at": at, "ok": ok}
-
-
-def _took(start, end):
-    if not (isinstance(start, (int, float)) and isinstance(end, (int, float))) or end < start:
-        return None
-    s = int(round(end - start))
-    return f"{s // 60} min {s % 60:02d} s" if s >= 60 else f"{s} s"
-
-
-def _drive_text(i):
-    i = i or {}
-    if i.get("imported"):
-        return f"imported from a file: {i['imported']}"
-    name = f"{i.get('vendor') or ''} {i.get('model') or ''}".strip()
-    if not name:
-        return None
-    return " · ".join(x for x in (name, f"serial {i['serial']}" if i.get("serial") else None,
-                                  f"{i['bytes']:,} bytes" if isinstance(i.get("bytes"), int) else None,
-                                  f"{i['logical']}-byte sectors" if i.get("logical") else None) if x)
-
-
-def _contents_text(c):
-    if not isinstance(c, dict):
-        return None
-    if c.get("blank"):
-        return "blank"
-    if c.get("table"):
-        n = len(c.get("partitions") or [])
-        return f"a {c['table']} partition table with {n} partition{'' if n == 1 else 's'}"
-    if c.get("fs"):
-        return f"a {c['fs']} filesystem on the whole drive"
-    return "no signatures, but not empty"
+_row, _took, _drive_text, _contents_text = R.row, R.took, R.drive_text, R.contents_text   # shared with every record (gatboxlib/records.py)
 
 
 def record(rel):

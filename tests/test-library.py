@@ -225,6 +225,19 @@ def main():
     b.put("game", "widget-wars", dict(GAME, notes="n2"), 2)
     check("... and stop agreeing when a record differs", a.digest() != b.digest())
     check("counts by kind, and the file's size", a.counts() == {"game": 1} and a.size() > 0)
+    # SQLite deletes the -wal when its last connection closes, which another request can do between any check and the stat
+    # (CI, 2026-12-08: GET /api/library from the 7" and a phone at once, FileNotFoundError). Every file reads as present here.
+    real_exists = os.path.exists
+    os.path.exists = lambda p: True
+    try:
+        try:
+            gone = a.size()
+        except OSError as e:
+            gone = e
+    finally:
+        os.path.exists = real_exists
+    check("the size when the -wal goes between a look and the stat: no error",
+          gone == os.path.getsize(a.path) + (os.path.getsize(a.path + "-wal") if os.path.exists(a.path + "-wal") else 0))
     c = fresh()
     c.put("game", "widget-wars", GAME, 0, uid="c-1")
     c.put("game", "widget-wars", dict(GAME, notes="n"), 1, uid="c-2")

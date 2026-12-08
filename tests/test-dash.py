@@ -90,6 +90,17 @@ MC_ORDERS_FIRST = """(() => {
   const f = document.querySelector('#mc-body button.fold');
   return !!(o && f) && o.getBoundingClientRect().top < f.getBoundingClientRect().top; })()"""
 KB_LETTERS = {}              # the number pad's top on the 7", for the letters keyboard to match
+# A sheet on the 7" (WRITES, a record): buttons under 56 px, text under 14 px, and whether the sheet keeps inside the bezel.
+PANE_SIZES = """(() => { const low = [], small = new Set(), p = document.querySelector('#pane');
+  for (const b of p.querySelectorAll('button')) { const r = b.getBoundingClientRect();
+    if (r.height && r.height < 55.5) low.push(b.textContent.slice(0, 20) + ' ' + Math.round(r.height)); }
+  const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode()); ) { if (!n.textContent.trim()) continue;
+    const e = n.parentElement, r = e.getBoundingClientRect(); if (!r.width || !r.height) continue;
+    const f = parseFloat(getComputedStyle(e).fontSize); if (f < 14) small.add(e.tagName.toLowerCase() + '.' + e.className + ' ' + f + 'px'); }
+  const r = p.getBoundingClientRect();
+  return {low: low.slice(0, 6), small: [...small].slice(0, 6),
+          inside: r.left >= 19.5 && r.top >= 15.5 && r.right <= innerWidth - 19.5 && r.bottom <= innerHeight - 15.5}; })()"""
 # The 7" box: the frame (header, nav, main) inside the bezel margin, and the smallest visible text.
 BOX_FRAME = """(() => { const bad = [];
   for (const s of ['header', 'nav', 'main']) { const r = document.querySelector(s).getBoundingClientRect();
@@ -2696,6 +2707,123 @@ def main():
         q("document.querySelector('#toast').classList.add('hide')")
         check("box: a toast never takes a tap, and sits inside the margin", tst["pe"] == "none" and tst["l"] >= 19.5
               and tst["t"] >= 15.5 and tst["r"] <= 1004.5 and tst["b"] <= 584.5)
+
+        print("WRITES and RECORDS (SYSTEM → WRITES; RECORD on SESSIONS and DUMP):")
+        wl = api("GET", "/api/writes")
+        click('[data-view="system"]')
+        wcard = "[...document.querySelectorAll('#sy-grid .card')].find(c => (c.querySelector('h2') || {}).textContent === 'Hardware writes')"
+        check("box: SYSTEM has a Hardware writes card: how many are logged, and a WRITES button",
+              settles(c, f"!!{wcard}", 15) and f"logged{wl['total']}" in q(f"{wcard}.textContent")
+              and q(f"[...{wcard}.querySelectorAll('button')].some(b => b.textContent === 'WRITES')") and wl["total"] >= 2)
+        q(f"[...{wcard}.querySelectorAll('button')].find(b => b.textContent === 'WRITES').click()")
+        c.wait("!document.querySelector('#sheet').classList.contains('hide') && document.querySelectorAll('#pane .wr-row').length > 0", 10)
+        check("box: WRITES lists every logged write, newest first, a filter by kind above it",
+              q("document.querySelectorAll('#pane .wr-row').length") == min(wl["total"], 200)
+              and q("[...document.querySelectorAll('#pane .wr-kinds button')].map(b => b.textContent).join(' ')") == "ALL BURN WRITE RESTORE FORMAT HOLES"
+              and q("document.querySelector('#pane .wr-kinds button.on').textContent") == "ALL")
+        sizes = q(PANE_SIZES)
+        check("box: in WRITES every button is a 56 px target, no text under 14 px, and the sheet stays inside the bezel",
+              not sizes["low"] and not sizes["small"] and sizes["inside"])
+        if sizes["low"] or sizes["small"]:
+            print("    ", sizes)
+        shot("42-writes-box")
+        q("[...document.querySelectorAll('#pane .wr-kinds button')].find(b => b.textContent === 'BURN').click()")
+        check("box: the BURN filter lists the burns only", settles(c, "document.querySelector('#pane .wr-kinds button.on').textContent === 'BURN' "
+                                                                 "&& document.querySelectorAll('#pane .wr-row').length > 0", 10)
+              and q("[...document.querySelectorAll('#pane .wr-row .tag.cy')].every(t => t.textContent === 'BURN')"))
+        q("document.querySelector('#pane .wr-row').click()")
+        check("box: a row opens its record: the burn, the board's blanks, BACK, and no PRINT (the 7\" has no printer)",
+              settles(c, "!!document.querySelector('#pane .rec-card table.dk-rt')", 10)
+              and q("document.querySelector('#pane .rec-card h2').textContent").startswith("EPROM BURN")
+              and "The socket it went into" in text("#pane .rec-card")
+              and q("[...document.querySelectorAll('#pane button')].some(b => b.textContent === 'BACK')")
+              and not q("[...document.querySelectorAll('#pane button')].some(b => b.textContent.startsWith('PRINT'))"))
+        sizes = q(PANE_SIZES)
+        check("box: the record's buttons are 56 px targets, no text under 14 px", not sizes["low"] and not sizes["small"] and sizes["inside"])
+        shot("42b-record-burn-box")
+        q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'BACK').click()")
+        check("box: BACK is the list again, the filter kept", settles(c, "document.querySelectorAll('#pane .wr-row').length > 0 "
+                                                                  "&& document.querySelector('#pane .wr-kinds button.on').textContent === 'BURN'", 10))
+        kept = next((w for w in wl["writes"] if w["kind"] in ("write", "restore")
+                     and api("GET", f"/api/record?kind={w['kind']}&id={w['id']}").get("image")), None)
+        if kept:
+            q("[...document.querySelectorAll('#pane .wr-kinds button')].find(b => b.textContent === 'ALL').click()")
+            sel = f"#pane .wr-row[data-kind={json.dumps(kept['kind'])}][data-id={json.dumps(kept['id'])}]"
+            c.wait(f"!!document.querySelector({json.dumps(sel)})", 10)
+            q(f"document.querySelector({json.dumps(sel)}).click()")
+            c.wait("[...document.querySelectorAll('#pane button')].some(b => b.textContent === \"THE IMAGE'S RECORD\")", 10)
+            q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === \"THE IMAGE'S RECORD\").click()")
+            check("box: a WRITE's record leads to the record of the image it wrote (the DISK tab's job record)",
+                  settles(c, "(document.querySelector('#pane .rec-card h2') || {textContent: ''}).textContent.startsWith('JOB RECORD')", 10)
+                  and "THE READ" in text("#pane .rec-card"))
+        else:
+            print("  skip  a WRITE's record (no write here whose image is still in the store)")
+        q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'CLOSE').click()")
+        click('[data-view="sessions"]')
+        c.wait("document.querySelectorAll('#s-list .row').length >= 1", 20)
+        q("document.querySelector('#s-list .row').click()")
+        c.wait("[...document.querySelectorAll('#s-detail button')].some(b => b.textContent === 'RECORD')", 30)
+        q("[...document.querySelectorAll('#s-detail button')].find(b => b.textContent === 'RECORD').click()")
+        check("box: SESSIONS → RECORD: the session's record, with what was found, what was done and tech to write in",
+              settles(c, "(document.querySelector('#pane .rec-card h2') || {textContent: ''}).textContent.startsWith('RAIL SESSION')", 30)
+              and q("(() => { const t = [...document.querySelectorAll('#pane .rec-card h3')].find(h => h.textContent === 'ON THE BENCH');"
+                    " return !!t && [...t.nextElementSibling.querySelectorAll('tr')].map(r => r.textContent).join('|'); })()")
+              == "What was foundnot recorded|What was donenot recorded|Technot recorded")
+        shot("42c-record-session-box")
+        q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'CLOSE').click()")
+        api("PUT", "/api/machine", {"slug": "gauntlet-legends"})
+        click('[data-view="dump"]')
+        c.wait("[...document.querySelectorAll('#du-body button')].filter(b => b.textContent === 'RECORD').length >= 2", 20)
+        check("box: DUMP lists each dump and burn with a RECORD button at 56 px",
+              q("[...document.querySelectorAll('#du-body button')].filter(b => b.textContent === 'RECORD')"
+                ".every(b => b.getBoundingClientRect().height >= 55.5)"))
+        q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'RECORD').click()")
+        check("box: a dump's record: MAME's answer, and where it sits on the board to write in",
+              settles(c, "(document.querySelector('#pane .rec-card h2') || {textContent: ''}).textContent.startsWith('ROM DUMP')", 10)
+              and "gauntleg/legend15.u10" in text("#pane .rec-card") and "Where it sits on the board" in text("#pane .rec-card"))
+        q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'CLOSE').click()")
+        api("DELETE", "/api/machine")
+        lan = next((a for a in _lan_addrs() if "." in a and not a.startswith("127.")), None)
+        if lan:
+            c.open(f"http://{lan}:{PORT}/dash/?box=0", 390, 844)
+            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+            click('[data-view="system"]')
+            c.wait(f"!!{wcard}", 15)
+            q(f"[...{wcard}.querySelectorAll('button')].find(b => b.textContent === 'WRITES').click()")
+            c.wait("document.querySelectorAll('#pane .wr-row').length > 0", 10)
+            check("from a phone: WRITES lists the same, and nothing runs past the sheet's edge",
+                  q("document.querySelectorAll('#pane .wr-row').length") == min(wl["total"], 200)
+                  and q("document.documentElement.scrollWidth <= 391")
+                  and q("[...document.querySelectorAll('#pane, #pane .wr-row')].every(e => e.scrollWidth <= e.clientWidth + 1)"))
+            shot("43-writes-phone")
+            q("[...document.querySelectorAll('#pane .wr-kinds button')].find(b => b.textContent === 'BURN').click()")
+            c.wait("document.querySelector('#pane .wr-kinds button.on').textContent === 'BURN' && document.querySelectorAll('#pane .wr-row').length > 0", 10)
+            q("document.querySelector('#pane .wr-row').click()")
+            check("from a phone: a record has PRINT OR SAVE AS PDF, and its hashes wrap instead of running off",
+                  settles(c, "[...document.querySelectorAll('#pane button')].some(b => b.textContent === 'PRINT OR SAVE AS PDF')", 10)
+                  and q("document.documentElement.scrollWidth <= 391")
+                  and q("[...document.querySelectorAll('#pane .rec-card, #pane .rec-scroll')].every(e => e.scrollWidth <= e.clientWidth + 1)"))
+            shot("43b-record-burn-phone")
+            c.send("Emulation.setEmulatedMedia", {"media": "print"})
+            q("document.body.classList.add('rec-printing')")
+            check("the record's print view: only the record, no sheet title, no buttons; black on white",
+                  q("['header', 'nav', 'main'].every(s => getComputedStyle(document.querySelector(s)).display === 'none')")
+                  and q("getComputedStyle(document.querySelector('#pane .pane-head')).display") == "none"
+                  and q("getComputedStyle(document.querySelector('#pane .rec-card')).display") != "none"
+                  and q("getComputedStyle(document.querySelector('#pane .dk-noprint')).display") == "none"
+                  and q("getComputedStyle(document.querySelector('#sheet')).position") == "static"
+                  and q("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
+                  and q("getComputedStyle(document.body).color") == "rgb(0, 0, 0)")
+            check("... and the board's blanks are rules to write on",
+                  q("getComputedStyle(document.querySelector('#pane .dk-blank')).color") == "rgba(0, 0, 0, 0)"
+                  and q("getComputedStyle(document.querySelector('#pane .dk-blank')).borderBottomStyle") == "solid")
+            c.send("Emulation.setEmulatedMedia", {"media": ""})
+            q("document.body.classList.remove('rec-printing')")
+            c.open(B + "/dash/", 1024, 600)
+            c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
+        else:
+            print("  skip  WRITES and a record from a phone (no LAN address here)")
+        c.close_others()
 
         print("LIBRARY after the seed (the games):")
         penv = dict(os.environ, GATBOX_DATA=f"{T}/data", GATBOX_STATE=f"{T}/ctrl", GATBOX_MANUALS=f"{T}/manuals", GATBOX_ROMS=f"{T}/roms",

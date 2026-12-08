@@ -253,6 +253,8 @@ def burn_cli():
     code, out = burn("--burn", f"{T}/img.bin", "-p", "27C020@DIP32", inp="27C010@DIP32\n")
     check("the part name mistyped at the prompt: nothing written",
           code == 2 and "not burned" in out and chip_now() == blank)
+    check("... logged with the terminal's go-ahead not given and nothing written (WRITES)",
+          burns()[-1]["armed"] == {"by": "terminal", "typed": False} and burns()[-1]["written"] is False)
     code, out = burn("--burn", f"{T}/img.bin", "-p", "27C020@DIP32", "-m", "sonic-test", inp="27C020@DIP32\n")
     check("a good burn: blank check, write, minipro's verify, 2 read-backs = the image: VERIFIED",
           code == 0 and "VERIFIED" in out and chip_now() == img)
@@ -260,10 +262,12 @@ def burn_cli():
     check("... logged in burns.jsonl: image, its SHA-1, part, VPP, verified",
           last["state"] == "verified" and last["sha1"] == hashlib.sha1(img).hexdigest() and last["part"] == "27C020@DIP32"
           and last["image"] == f"{T}/img.bin" and last["vpp"] == "12.5V" and last["machine"] == "sonic-test")
+    check("... with how it was let go (the part name typed) and that the chip was written",
+          last["armed"] == {"by": "terminal", "typed": True} and last["written"] is True)
     chip()
     code, out = burn("--burn", f"{T}/img.bin", "-p", "27C020@DIP32", inp="27C020@DIP32\n", FAKE_WRITE_FAIL=1)
     check("minipro's verify fails after the write: FAILED, with its address, logged",
-          code == 2 and "Verification failed" in out and burns()[-1]["state"] == "stopped")
+          code == 2 and "Verification failed" in out and burns()[-1]["state"] == "stopped" and burns()[-1]["written"] is True)
     chip()
     code, out = burn("--burn", f"{T}/img.bin", "-p", "27C020@DIP32", inp="27C020@DIP32\n", FAKE_FLAKY=1)
     check("the read-backs disagree: FAILED (reseat and read it again)", code == 2 and "read-back" in out and "VERIFIED" not in out)

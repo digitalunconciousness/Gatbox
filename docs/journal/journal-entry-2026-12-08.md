@@ -45,7 +45,12 @@
 - Task 0 on the Pi: the store is behind the MEGA4 at 5000M, ext4. Nine images, about 324 GB as files and 169 GB on the drive
   (RUSH2049's 149 GB image takes 1.8 GB: the rest are holes). Two 75 GB images, `simpsons/TEST2` and `unassigned/wd800jd-test`,
   end in the same eight digits of SHA-1, so they are most likely the same bytes stored twice. Nothing here deletes either; the
-  choice is hers. The `sha256sum` timing and a `chdman verify` are still to come (the first try ran the note's placeholders).
+  choice is hers.
+- Task 0's timings, both stopped by hand: `sha256sum` of CARDGL's 15 GB image (no holes) ran 1 min 45 s on 11 s of CPU, so
+  the drive set the pace; of RUSH2049's 149 GB image, 1 min 31 s on 71 s of CPU, the holes read as zeros without the drive.
+  Neither finished, so there is no rate yet. The sweep's journal line now gives each matched image's size, the part on the
+  drive and the rate, so its first run times the store on the MEGA4. `chdman verify -i` of the CarnEvil CHD (1.6 GB) printed
+  "Overall SHA1 verification successful!" and exited 0, which is what the sweep reads as good.
 - The deck's sweep is its own job and user, reads the store and nothing else, and stops whenever a disk job is queued. An image
   that differs is read again before it is called a MISMATCH; two reads that disagree are their own answer (the drive or its
   link is failing). The DISK tab says INTEGRITY on the store line and the last check on each image, and an image that failed

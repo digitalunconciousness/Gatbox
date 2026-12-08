@@ -197,13 +197,18 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
       [x] code and tests [ ] ⏸ the owner's OK on the system-config diff [ ] ⏸ install (the bootstrap from main once it's
       merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
-      Tests: `test-disk-sweep.sh` (new) 42, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
+      Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` DASHCOUNT (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
       reading both without buttons).
       Task 0 (2026-12-08, the owner): the store is behind the MEGA4 at 5000M, ext4; nine images, about 324 GB as files and
       169 GB on the drive; two 75 GB images share the first eight digits of their SHA-1 (`_5706740a`), likely the same bytes
-      stored twice (nothing here deletes either). The `sha256sum` timing and `chdman verify` output are still to come.
+      stored twice (nothing here deletes either). Timings (both stopped by hand): `sha256sum` of CARDGL's 15 GB image (no
+      holes) ran 1 min 45 s on 11 s of CPU, so the drive set the pace; of RUSH2049's 149 GB image, 1 min 31 s on 71 s of CPU
+      (holes read as zeros without the drive). No rate yet: the sweep's journal line gives each matched image's size, the
+      part on the drive and the rate, so its first run times the store on the MEGA4 (`journalctl -u gatbox-disk-sweep`).
+      `chdman verify -i` of the CarnEvil CHD (1.6 GB): "Raw SHA1 verification successful!", "Overall SHA1 verification
+      successful!", exit 0; the sweep goes by the exit status.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

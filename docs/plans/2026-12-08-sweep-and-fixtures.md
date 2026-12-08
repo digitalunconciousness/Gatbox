@@ -131,6 +131,13 @@ The first two say the store is on the MEGA4 at 5000M; the listing gives each ima
 `sha256sum` time is the sweep's real rate on the MEGA4, and its output should equal the image's sidecar `sha256`; `chdman verify`
 shows what a good CHD prints and that it exits 0. Nothing here writes.
 
+**Timings, 2026-12-08** (both hashes stopped by hand): `sha256sum` of `gauntlet-legends/CARDGL` (15 GB, no holes) ran 1 min 45 s
+on 11 s of CPU, so the drive set the pace, not the hash; of RUSH2049's 149 GB image (1.8 GB on the drive), 1 min 31 s on 71 s of
+CPU, the holes read as zeros without the drive. Neither finished, so the rate on the MEGA4 isn't known yet: the sweep's journal
+line gives each matched image's size, the part on the drive and the rate, and its first run times it. `chdman verify -i` of
+`_chd/carnevil.chd` (1.6 GB, the owner's file, 0644) printed "Raw SHA1 verification successful!" and "Overall SHA1 verification
+successful!" and exited 0. The sweep goes by chdman's exit status, so nothing in the code changes for it.
+
 ## Risks
 
 - **Load on the store:** idle priority, it stops for any disk job, and disk-send may read the store at the same time (both idle).

@@ -1789,8 +1789,6 @@ def main():
             q("document.querySelector('#dk-body button.hold').scrollIntoView({block: 'center'})")
             shot("23l-format-armable")
             q("document.querySelector('#dk-body button.hold').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
-            if not dk_has("FORMATTED", 40):
-                print("DEBUG dk-body:", text("#dk-body")[:3000])
             check("held 3 s: FORMATTED, said in full: MBR, one FAT16 partition, its label, read back twice",
                   dk_has("FORMATTED", 40) and "sdp is now MBR with one FAT16 partition 'WIDGET'" in text("#dk-body") and "read back twice: both match" in text("#dk-body"))
             card = open(f"{FD.dev}/sdp", "rb").read()
@@ -2595,11 +2593,17 @@ def main():
                   settles(c, "!!document.querySelector('#dk-body .dk-refs')", 10) and "Marked images (0)" in text("#dk-body .dk-refs")
                   and "are on the Pi's own screen" in text("#dk-body .dk-refs") and not q("document.querySelector('#dk-body .dk-refs button')")
                   and q("document.documentElement.scrollWidth <= 391"))
+            q("document.querySelector('#dk-body .dk-refs').scrollIntoView()")
+            time.sleep(0.5)
+            shot("24c-disk-references-phone")
             click('[data-view="system"]')
             icard = "[...document.querySelectorAll('#sy-grid .card')].find(c => (c.querySelector('h2') || {}).textContent === 'Image integrity')"
             check("from a phone: the Image integrity tile, without SWEEP NOW (the Pi's own screen)",
                   settles(c, f"!!{icard}", 15) and "SWEEP NOW is on the Pi's own screen" in q(f"{icard}.textContent")
                   and not q(f"{icard}.querySelector('button')"))
+            q(f"{icard}.scrollIntoView()")
+            time.sleep(0.5)
+            shot("24d-system-integrity-phone")
             c.open(B + "/dash/", 1024, 600)
             c.wait("document.querySelector('#m-profile').textContent.length > 0", 15)
         else:

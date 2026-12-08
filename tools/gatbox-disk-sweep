@@ -120,6 +120,10 @@ def chd_entries(store):
     return out
 
 
+def size_words(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
+
+
 # --- reading ---------------------------------------------------------------------------------------------------------------
 
 def hash_file(path, algo, progress):
@@ -283,6 +287,13 @@ def _run(every):
         def progress(done, cur=cur):
             cur["done"] = done
             save()
+        size = on_drive = None
+        if kind == "image":
+            try:
+                fst = os.stat(os.path.join(store, key))
+                size, on_drive = fst.st_size, fst.st_blocks * 512
+            except OSError:
+                pass
         t0 = time.monotonic()
         try:
             r = check_image(store, key, e, progress) if kind == "image" else verify_chd(os.path.join(store, CHD.CHD_DIR, key))
@@ -292,13 +303,18 @@ def _run(every):
             return end("no_store", f"the image store went away during the sweep, at {key}")
         except OSError as err:                # the file went away between the listing and the read
             r = {"state": "unreadable", "error": err.strerror or str(err)}
-        r.update(e, at=round(time.time(), 3), took=round(time.monotonic() - t0, 1))
+        took = time.monotonic() - t0
+        r.update(e, at=round(time.time(), 3), took=round(took, 1))
         if r["state"] == "unreadable":
             r["fails"] = (old.get("fails") or 1) + 1 if old.get("state") == "unreadable" else 1
         (imgs if kind == "image" else chds)[key] = r
         st["run"]["checked"] += 1
         bad += SW.level(r) in ("warn", "bad")
-        log(f"{key}: {r['state']} ({r['took']} s){': ' + SW.words(r) if r['state'] not in ('match', 'ok') else ''}")
+        # A match read the file once: its size, the part on the drive (the rest are holes, read as zeros without the drive) and the
+        # rate, so the journal times the store where it is plugged in now.
+        rate = (f"; {size_words(size)}, {size_words(on_drive)} of it on the drive, {size / took / 1e6:.0f} MB/s"
+                if r["state"] == "match" and size and on_drive is not None and took > 0 else "")
+        log(f"{key}: {r['state']} ({r['took']} s{rate}){': ' + SW.words(r) if r['state'] not in ('match', 'ok') else ''}")
     st.pop("all_since", None)
     n = st["run"]["checked"]
     if not n:

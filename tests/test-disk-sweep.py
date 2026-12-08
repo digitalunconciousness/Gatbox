@@ -157,6 +157,11 @@ def run(tmp):
           im["widget-wars/GOOD_20261201_aaaaaaaa.img"]["sha256"] == hashlib.sha256(data).hexdigest()
           and isinstance(im["widget-wars/GOOD_20261201_aaaaaaaa.img"]["took"], float) and s["current"] is None)
     check("the journal gets a line per image", "widget-wars/FLIP_20261201_bbbbbbbb.img: mismatch" in r.stdout)
+    good = next((ln for ln in r.stdout.splitlines() if "widget-wars/GOOD_20261201_aaaaaaaa.img: match" in ln), "")
+    sparse = next((ln for ln in r.stdout.splitlines() if "widget-wars/SPARSE_20261201_dddddddd.img: match" in ln), "")
+    check("... a match's line has its size, the part on the drive and the rate (Task 0: the sweep times the store itself)",
+          "of it on the drive" in good and "MB/s" in good and "of it on the drive" in sparse)
+    print("   ", good.strip(), "|", sparse.strip())
     check("it wrote nothing to the store", sorted(os.listdir(f"{store}/widget-wars")) == sorted(
         ["GOOD_20261201_aaaaaaaa.img", "GOOD_20261201_aaaaaaaa.json", "FLIP_20261201_bbbbbbbb.img", "FLIP_20261201_bbbbbbbb.json",
          "SHORT_20261201_cccccccc.img", "SHORT_20261201_cccccccc.json", "SPARSE_20261201_dddddddd.img", "SPARSE_20261201_dddddddd.json",

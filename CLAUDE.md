@@ -88,6 +88,12 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   a read, and it may start from a phone (PHONE_WRITES). `tools/gatbox-logic-desk` is the same tab and job on a laptop
   for a job away from the Pi: it serves the checkout's own `logic.js` and `dash.css`, and `tests/test-logic-desk.py`
   fails when its routes or host drift from gatbox-web's.
+- WRITES and RECORDS (`docs/plans/2026-12-08-write-log-and-records.md`): WRITES (SYSTEM → Hardware writes) is an index over
+  the two hardware-write logs, one writer each: `burns.jsonl` (gatbox-dump) and `<store>/writes.jsonl` (gatbox-disk: WRITE,
+  RESTORE, FORMAT and HOLES lines; listed only while the store is mounted). `gatboxlib/writelog.py` merges them,
+  `gatboxlib/records.py` builds every procedure's record (session, dump, burn, each disk op; a row the deck doesn't know is a
+  blank to write in), `gatboxweb/writelog.py` serves `/api/writes` and `/api/record`. Reads stay out of WRITES. One card in
+  dash.js (`recordInto`) draws every record, DISK's job record included; a phone prints it, the 7" has no PRINT.
 - The original Phase 1 script and its payload are in `docs/history/`.
 - Installs need `sudo`, which asks for a password: the owner runs the install command herself.
 
@@ -201,6 +207,11 @@ tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed,
 through the job, and a ninth tab rather than LOGIC inside DUMP. Task 0 and 0b on the Pi are in BRINGUP: without
 `sigrok-firmware-fx2lafw` every capture failed; with it, 8 to 24 MHz for 250 ms to 2 s each returned every sample asked for,
 so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
+
+**WRITES and RECORDS, built 2026-12-08 on `write-log`, not installed.** The owner's picks of 2026-12-08: an audit log of every
+hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of
+the log, the session record's blanks are what was found, what was done and tech, and a phone reads WRITES and every record.
+No system config: three new Python files in the MANIFEST.
 
 **Drive browser (FILES on the DISK tab), F1 to F4d built 2026-11-15 and installed on the Pi the same day (main a692799; the unit's sandbox ran, `systemd-analyze security` 0.8 SAFE).** Look inside a stored disk image on the 7" only:
 volumes, folders by inode, counts by kind, photos, PDF pages and text, with nothing mounted. `backend/gatbox-browse` is a

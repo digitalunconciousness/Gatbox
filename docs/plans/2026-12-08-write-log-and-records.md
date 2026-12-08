@@ -78,8 +78,9 @@ has no printer, so no button). It stays exactly as it is (rule 14).
 ## Tests
 
 - `tests/test-writelog.sh` (new): the merge from fixture logs (burns verified and stopped, a WRITE, a RESTORE, a FORMAT, a
-  HOLES line, a broken line), newest first, the filter, the store-unmounted reply; each record builder against fixtures (the
-  09-25 rail CSV for a session, a dump sidecar, a burn line, each disk op), with blanks where the deck doesn't know.
+  HOLES line, a broken line), newest first, the filter, the store-unmounted reply; each record builder against fixtures (an
+  invented rail CSV for a session, a dump sidecar, a burn line, each disk op), with blanks where the deck doesn't know. The
+  09-25 CSV isn't in the repo, so the session's CSV is invented.
 - `tests/test-disk.sh`: HOLES appends its line, and a stopped HOLES says why.
 - `tests/test-dash.py`: SYSTEM → WRITES on the 7" and a phone; a record from SESSIONS, from DUMP and from a WRITES row; the
   print view on a phone (black on white, blanks as rules); no print button on the 7"; the DISK job record unchanged.

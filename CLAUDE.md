@@ -221,7 +221,7 @@ above). Her answers: weekly per image, the deck sends a damaged archive copy aga
 PR on 2026-12-08 (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units); the install is the
 bootstrap from main.
 
-**WRITES and RECORDS, built 2026-12-08 on `write-log`, not installed.** The owner's picks of 2026-12-08: an audit log of every
+**WRITES and RECORDS, built 2026-12-08 on `write-log`, merged that evening (#110), not installed.** The owner's picks of 2026-12-08: an audit log of every
 hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of
 the log, the session record's blanks are what was found, what was done and tech, and a phone reads WRITES and every record.
 No system config: three new Python files in the MANIFEST.

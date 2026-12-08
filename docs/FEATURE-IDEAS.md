@@ -1,9 +1,40 @@
 # GATBOX: features for the next phase
 
-The owner's picks on 2026-11-17, from a list written at the end of phase 2. Nothing here is built. Each one gets its own plan
-note and the owner's OK before any code, as every milestone has.
+The owner's picks on 2026-11-17, from a list written at the end of phase 2. Each one gets its own plan note and the owner's OK
+before any code, as every milestone has. As of 2026-12-08 four are built and merged, none of them installed yet, and three are
+still to start.
 
-## Picked for the next phase
+## Built
+
+**An audit log of every hardware write: WRITES** (built 2026-12-08, merged #110, not installed). SYSTEM → "Hardware writes"
+lists every burn (`burns.jsonl`, written by gatbox-dump) and every disk WRITE, RESTORE, FORMAT and HOLES pass
+(`<store>/writes.jsonl`, written by gatbox-disk), newest first, with a filter by kind; each row opens its record. It is one
+index over the two logs, not a third log. The owner's answers: WRITES lives under SYSTEM, reads stay out of it, and a phone can
+read it. Plan: `docs/plans/2026-12-08-write-log-and-records.md`.
+
+**A printable record for every procedure: RECORDS** (built 2026-12-08, merged #110, not installed). RECORD on SESSIONS, the
+DUMP tab and the MACHINE fold opens a session's, a dump's or a burn's record, and the same card draws DISK's job record. A
+blank on the sheet is a rule to write on; a session's blanks are what was found, what was done, and the tech. A phone prints it
+black on white; the 7" has no PRINT. Same plan note as WRITES.
+
+**An image integrity sweep** (built 2026-12-08, merged #111, follow-ups in #112, not installed). `gatbox-disk-sweep` wakes
+every 4 hours and re-hashes each stored image against its sidecar's SHA-256 once a week, and runs `chdman verify` on the CHDs.
+It reads only, and stops for any disk job. The DISK tab's store line shows the result, each image carries its last check (a
+MISMATCH says not to write it), and SYSTEM has an Image integrity tile with SWEEP NOW on the Pi's own screen. The archive sweeps
+its copies too: a damaged copy there is kept aside, and the deck sends it again when its own copy matched at the last check.
+Task 0 timed the store at about 5 GB a minute, so a first sweep of today's 169 GB takes about 33 minutes.
+Plan: `docs/plans/2026-12-08-sweep-and-fixtures.md`.
+
+**A test-fixture library: REFERENCES** (built 2026-12-08, merged #111, not installed). A segment on the DISK tab: MARK a stored
+image as known good (its sidecar only), the CHDs beside them, and CHECK AGAINST THE REFERENCES, a disk job that reads a drive
+once and answers MATCHES, DIFFERS (where, and whether it reads as the game's own writes) or NO REFERENCE. It writes nothing.
+It checks against the FOR machine's references, or every one for NOT ARCADE. One change from the idea above: the owner decided
+a reference needs no MAME CHECK result. Same plan note as the sweep.
+
+Left on these four: the install (the bootstrap from main on the Pi, and `archive/install.sh` in the archive's container for the
+archive's sweep), then a look at SYSTEM and DISK on the 7".
+
+## Still to do
 
 **Power-loss indicator.** In a cabinet the Pi runs from a 12 V buck converter, and nothing tells it when the converter's
 input sags or drops. A voltage reading on the converter's input, logged beside the rail readings, would show whether a
@@ -11,25 +42,19 @@ glitch in a session was the cabinet's supply or the Pi's. *Needs hardware that i
 sense) from the 12 V side onto a 3.3 V input (hard rule 7), and the converter's make and rating read off it first
 (CLAUDE.md). The plan starts with that part list; no code assumes it before then.
 
-**An audit log of every hardware write.** One append-only record of every burn, WRITE, RESTORE, FORMAT and HOLES pass:
-when, from which screen, which chip or drive (its model and serial), which image, and the result. `burns.jsonl` and the
-disk job records hold most of this already, in different places; this is one index over them, readable on the 7".
-
-**A test-fixture library.** Known-good images and CHDs kept as references, each with the result of its MAME CHECK and its
-SHA-256, so a drive or a card can be checked against the right reference in one step instead of being matched by hand.
-
 **Session templates.** A preset per machine or platform (the rail limits, the dial modes to expect, the usual marks), so a
 new session starts with the right window and the 7" says which mode to set next.
 
-**An image integrity sweep.** A scheduled re-hash of every stored image against the SHA-256 in its sidecar, on the deck's
-store and on the archive, with the last result on the DISK tab. It catches a bad sector on the store before the image is
-needed. It reads only.
-
-**A printable record for every procedure.** The DISK tab's job record exists. The same printable sheet for a rail-logger
-session (machine, dates, window, marks, what was found) and for a T48 dump or burn.
-
 **Help on each tab.** One short line per tab on the 7", in the owner's words, saying what the tab is for and what to press
 first, so the screen explains itself without the manual.
+
+## Done outside this list
+
+- **LOGIC**, the logic analyzer as the ninth tab: built 2026-12-07 (#107), installed on the Pi 2026-12-08. The first capture
+  on the 7" and the import of the 12-06 laptop captures are still to do. Plan: `docs/plans/2026-12-07-logic.md`.
+- **POWER CYCLE T48** through the MEGA4: the design note and uhubctl in the bootstrap (#106). Paused: the cycle test of
+  2026-11-22, on a bus-powered MEGA4, tripped over-current on every port and dropped the store.
+  Plan: `docs/plans/2026-11-22-mega4-t48-power-cycle.md`.
 
 ## Punted, on hold beside M8
 

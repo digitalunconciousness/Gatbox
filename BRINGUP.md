@@ -166,7 +166,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       edits through the job (Q5), a ninth tab (Q6).
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
-      **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
+      merged #110, **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
       WRITE, RESTORE, FORMAT and HOLES pass (`<store>/writes.jsonl`, gatbox-disk) merged newest first, a filter by kind,
       each row its record. Reads stay out of the log. RECORD on SESSIONS, the DUMP tab and the MACHINE fold opens a session's,
       dump's or burn's record; one card draws them all, DISK's job record included (unchanged: `/api/disk/record`). A phone
@@ -175,7 +175,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       a burn line adds `written` and, from the CLI, `armed: {"by": "terminal", "typed": …}`. No system config: three new
       files in the MANIFEST (`gatboxlib/records.py`, `gatboxlib/writelog.py`, `gatboxweb/writelog.py`).
       Also fixed: the MACHINE fold's dump CHECK opened `undefined/<file>`.
-      [x] code and tests [ ] ⏸ install (the bootstrap from main once it's merged) and a look at SYSTEM → WRITES on the 7".
+      [x] code and tests [x] merged (#110, 2026-12-08) [ ] ⏸ install (the bootstrap from main) and a look at SYSTEM → WRITES on the 7".
       Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
@@ -195,8 +195,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       System config (rule 5, shown in the PR): the `gatbox-disk-sweep` user in the `gatbox-disk-queue` group (sysusers), its
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
-      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [ ] ⏸ install (the bootstrap from main once it's
-      merged; `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
+      [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [ ] ⏸ install (the bootstrap from main;
+      `archive/install.sh` in the archive's container) and a look at DISK and SYSTEM on the 7".
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone

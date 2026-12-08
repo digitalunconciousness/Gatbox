@@ -3743,7 +3743,7 @@
       const m = refcheckFor();
       add(c, add(el("div", "btnrow"), go), el("div", "mut", (m === "unassigned" ? "Against every reference (NOT ARCADE)." : `Against ${machineWord(m)}'s references.`)
                                               + " It reads the drive once and writes nothing to it."));
-    }
+    } else c.appendChild(el("div", "mut", "CHECK, MARK and WRITE IT are on the Pi's own screen."));
     const refs = R.references || [], chds = R.chds || [];
     add(c, el("h3", null, `Marked images (${refs.length})`));
     if (!refs.length) c.appendChild(el("div", "mut", "None yet. Mark an image you know works, such as a card that ran the game."));
@@ -3789,7 +3789,6 @@
                                   + (r.bytes ? " · " + GB(r.bytes) : "")),
                  r.distrust ? el("div", "warn", `Left out of every check: ${r.distrust}.`) : null));
     }
-    if (!ctl) c.appendChild(el("div", "mut", "CHECK, MARK and WRITE IT are on the Pi's own screen."));
     return c;
   }
   function diskImagesCard(st) {

@@ -2601,7 +2601,7 @@ def main():
             check("from a phone: the Image integrity tile, without SWEEP NOW (the Pi's own screen)",
                   settles(c, f"!!{icard}", 15) and "SWEEP NOW is on the Pi's own screen" in q(f"{icard}.textContent")
                   and not q(f"{icard}.querySelector('button')"))
-            q(f"{icard}.scrollIntoView()")
+            q(f"{icard}.scrollIntoView({{block: 'center'}})")
             time.sleep(0.5)
             shot("24d-system-integrity-phone")
             c.open(B + "/dash/", 1024, 600)

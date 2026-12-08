@@ -75,6 +75,19 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   → CONFIRM (only then the logger's window) and actual values from the field beside them (own window optional). Spec
   layers in `profiles.machine_specs()`: specs file < confirmed (`machine-specs-confirmed.json`) < actual window
   (`machine-actuals.json`), both in /var/lib/gatbox-web.
+- LOGIC (the logic analyzer, `docs/plans/2026-12-07-logic.md`): `gatbox-logic` + `gatbox-logic.path/.service` (user
+  gatbox-logic, plugdev only: the analyzer, `/srv/gatbox/logic` and its spool) is the dump job's pattern. gatbox-web writes
+  `/var/spool/gatbox-logic/request.json`; ops `scan`, `capture` (sigrok-cli as argv items, the samples counted from the file,
+  a short capture filed and flagged) and `meta` (label, notes, channel names, FILE UNDER: gatbox-web only reads the
+  archive). Captures: `/srv/gatbox/logic/<slug>/<id>.sr` + `.json` (`_unassigned` for none), ids unique across the archive,
+  never overwritten; the folder is the truth for the machine. `gatbox-logic import DIR` files the laptop's captures
+  (`source: laptop`, `clock: host`). Analysis is `gatboxlib/logic.py` (pure, from the laptop tool), everything else
+  `gatboxlib/logicio.py`; presets in `data/gatbox-logic-presets.json`. `gatboxweb/logic.py` serves `/api/logic/*` and
+  `/logic/<id>.sr` and reads captures with sigrok-cli itself; it never opens the analyzer. The dashboard's LOGIC tab is
+  `web/dash/logic.js` (on the 7″ the nav runs the full height beside the header, so nine tabs fit at 56 px). A capture is
+  a read, and it may start from a phone (PHONE_WRITES). `tools/gatbox-logic-desk` is the same tab and job on a laptop
+  for a job away from the Pi: it serves the checkout's own `logic.js` and `dash.css`, and `tests/test-logic-desk.py`
+  fails when its routes or host drift from gatbox-web's.
 - The original Phase 1 script and its payload are in `docs/history/`.
 - Installs need `sudo`, which asks for a password: the owner runs the install command herself.
 
@@ -85,7 +98,10 @@ connector J5 with a **non-rechargeable** cell (fitted 2026-09-26/27, BATT_V ~3.1
 USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: the disk image store (with the owner from
 2026-11-04) · UUGear MEGA4, used as a plain USB hub (no uhubctl, no port switching; the 2026-11-17 audit found the store on the Pi's own USB 3 port instead, with nothing on the MEGA4) · a 12 V
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
-read them off it before anything relies on them). A CF reader is on order (the current one has a broken pin): read
+read them off it before anything relies on them) · an FX2 logic analyzer (a Saleae Logic clone, 8 channels, USB
+**0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; arrived 2026-12-06, read
+on the Pi 2026-12-07: straight into the Pi at 480M, not behind the MEGA4). uhubctl 2.6.0 is on the Pi, put there by hand
+and not by the bootstrap; nothing here uses it, and port switching stays unowned below. A CF reader is on order (the current one has a broken pin): read
 its USB ID on the Pi before code relies on it.
 **Not owned: don't write code that assumes these, don't ask the owner to test with them:** ADALM2000, uhubctl / any
 USB port power switching, INA226, relays, MAK Strike, GBS-Control, RP2350B bus driver, InfiRay P2 Pro. The build journal
@@ -111,7 +127,8 @@ USB port power switching, INA226, relays, MAK Strike, GBS-Control, RP2350B bus d
    from (RESTORE) is a disk write, armed and acknowledged like any other, with the one "this is the drive the image came from"
    refusal lifted on purpose; a quick FORMAT of a target drive is a disk write too (built 2026-11-16, installed 2026-11-17).
    `docs/plans/2026-11-16-restore-and-format.md`. 2026-11-17: a hold through Raspberry Pi Connect's screen sharing counts as the
-   Pi's own screen; the owner is fine with that.)
+   Pi's own screen; the owner is fine with that. 2026-12-07: sigrok loading its fx2lafw firmware into the logic analyzer's RAM
+   at a scan or capture is not a hardware write (it is gone at power-off), and a capture is a read.)
 7. **GPIO is 3.3 V only, Pi 5 included.** gpiozero (+lgpio), never RPi.GPIO. GPIO3 and GPIO26 reserved; keep I²C
    (2/3), UART (14/15) and SPI free. Anything at 5 V goes through a divider / opto / level shifter.
 8. **The board under test is always external.** Nothing here energizes a board.
@@ -163,6 +180,14 @@ the bootstrap, CLAUDE.md, the plan/progress and journal entries.
 Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail flight recorder) done and in use:
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
+
+**LOGIC (the logic analyzer), built 2026-12-07 on `logic`, not installed.** The FX2 analyzer's first job (2026-12-06) ran
+from the owner's laptop with the stand-alone gatbox-logic 0.1.0; this ports it into a job, an archive, an API and a ninth
+tab (Components, above). The owner's answers (2026-12-07): no MEGA4 arming (the analyzer is always powered), the laptop
+tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed, the rule 6 line on firmware, meta edits
+through the job, and a ninth tab rather than LOGIC inside DUMP. Task 0 and 0b on the Pi are in BRINGUP: without
+`sigrok-firmware-fx2lafw` every capture failed; with it, 8 to 24 MHz for 250 ms to 2 s each returned every sample asked for,
+so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
 
 **Drive browser (FILES on the DISK tab), F1 to F4d built 2026-11-15 and installed on the Pi the same day (main a692799; the unit's sandbox ran, `systemd-analyze security` 0.8 SAFE).** Look inside a stored disk image on the 7" only:
 volumes, folders by inode, counts by kind, photos, PDF pages and text, with nothing mounted. `backend/gatbox-browse` is a

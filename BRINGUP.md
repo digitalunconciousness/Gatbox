@@ -130,6 +130,32 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       sync takes to the archive; one that reads like a game the library has waits under LIBRARY → FROM THE HUBS (N) for SAME AS (the key
       kept, retired onto that game, which the apps follow) or ADD AS NEW. The apps (cabcrawl and the tracker PRs) give a new machine a key
       from its name. No system config: one new file in the MANIFEST. `test-library-web.sh`: 150, `test-dash.sh`: 384.
+- [ ] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07 on `logic`, **not installed**).
+      [x] Task 0 on the Pi (2026-12-07): the analyzer is USB `0925:3881` "Lakeview Research Saleae Logic", straight into the
+      Pi (bus 1, port 1, 480M; nothing on the MEGA4). sigrok-cli 0.7.2, libsigrok4t64 0.5.2, libsigrokdecode4 0.5.3 were
+      there; `sigrok-firmware-fx2lafw` (0.1.7-3) and pulseview were not. uhubctl 2.6.0 is installed, by hand, not by the
+      bootstrap. The packaged `60-libsigrok` + `61-libsigrok-plugdev` rules give `0925:3881` mode 660 to plugdev, so there
+      is no rule of ours. Without the firmware a scan still lists the analyzer and exits 0, and every capture failed in
+      about 0.11 s (`Failed to open resource 'fx2lafw-saleae-logic.fw'` / `Firmware upload failed` / `LIBUSB_ERROR_TIMEOUT`):
+      the job calls a scan ready only when sigrok's stderr is clean.
+      [x] Task 0b (2026-12-07, the firmware package unpacked under /tmp): the analyzer keeps `0925:3881` once the firmware
+      runs, and its sysfs strings turn to `sigrok` / `fx2lafw` (that is what /api/devices and the tab's READY read). The node
+      is root:plugdev 660 plus the seat's ACL. A plain `--scan` also lists libsigrok's demo device, so only fx2lafw's lines
+      count. 8, 12, 16 and 24 MHz at 250 ms, 1 s and 2 s each returned exactly the samples asked for, twice, with
+      gatbox-raillog running, in about the length plus 0.02 s: the cap is 48 M samples (24 MHz × 2 s), and longer was
+      not tried. Under gatbox-web's own sandbox, `sigrok-cli -i … -O vcd` and `-P i2c` work; GLib only complains about
+      the missing HOME, so gatbox-web gives sigrok-cli `HOME=/tmp`. The job's sandbox ran a scan and captures; a cold
+      firmware upload inside it is not tried yet.
+      [x] the job, `gatboxlib/logic.py` + `logicio.py`, gatbox-web's `/api/logic/*`, the LOGIC tab, import, the desk tool
+      (`tools/gatbox-logic-desk`, the owner's Q2) [ ] ⏸ the owner's OK on the system-config diff (rule 5: the apt package,
+      the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web joining
+      the group for the spool, the owner joining it for import) [ ] ⏸ install and a first capture on the 7″
+      [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
+      Tests: `test-logic.sh` (logic.py 45, the job 49, the API 39, the desk's drift checks 3), `test-dash.sh` (the LOGIC
+      tab on the 7″ and a phone, then the desk tool in a browser, 10). The 7″'s nav now runs the full height beside the
+      header: at 56 px a tab, nine did not fit under it (516 px). The owner's answers: no MEGA4 arming (Q1), keep the
+      laptop tool sharing the code (Q2), phone captures (Q3), sigrok's firmware load is not a hardware write (Q4, rule 6),
+      edits through the job (Q5), a ninth tab (Q6).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

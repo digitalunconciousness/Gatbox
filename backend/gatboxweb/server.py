@@ -614,6 +614,18 @@ def api_logic_capture_post(h, m, q):
     h.json(202, req)
 
 
+def api_logic_clipcheck(h, m, q):
+    req = logic.clipcheck_request(h.body())
+    h.log_line(f"logic: clip check {req['preset'] or '-'}")
+    LIVE.emit("logic", logic.status())
+    h.json(202, req)
+
+
+def api_logic_settings(h, m, q):
+    h.json(200, logic.settings_request(h.body()))
+    LIVE.emit("logic", logic.status())
+
+
 def api_logic_capture(h, m, q):
     h.json(200, logic.summary(m["id"]))
 
@@ -1197,10 +1209,12 @@ def api_live(h, m, q):
 # METER tab's at the cabinet (start and stop, a mark, a new file, the profile, the alarm, which machine, a capture), ADD PDF
 # (the dashboard tells her to add a manual from her phone), a tick on the swap checklist (her 2026-11-03 answer: the
 # phone ticks the bench steps) and LOGIC's (her 2026-12-07 answer: a capture from the phone at the board; a capture reads,
-# and an edit or a decode writes no hardware). Each is still refused when another site's page sends it.
+# and an edit or a decode writes no hardware; CLIP CHECK is a capture that isn't kept, and the 1-8 / 0-7 channel labels are
+# a display setting she changes from either, 2026-12-09). Each is still refused when another site's page sends it.
 PHONE_WRITES = {post_control, api_mark, api_session_new, api_session_stop, api_profile_put, api_alarm_put, api_machine_put,
                 api_captures_post, api_manuals_upload, api_disk_checklist_post,
-                api_logic_scan, api_logic_capture_post, api_logic_meta, api_logic_decode}
+                api_logic_scan, api_logic_capture_post, api_logic_meta, api_logic_decode, api_logic_clipcheck,
+                api_logic_settings}
 
 ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     # phone view
@@ -1262,6 +1276,8 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/logic/presets", api_logic_presets),
     ("GET", r"/api/logic/captures", api_logic_captures),
     ("POST", r"/api/logic/capture", api_logic_capture_post),
+    ("POST", r"/api/logic/clipcheck", api_logic_clipcheck),
+    ("POST", r"/api/logic/settings", api_logic_settings),
     ("GET", r"/api/logic/capture/(?P<id>[^/]+)", api_logic_capture),
     ("GET", r"/api/logic/view/(?P<id>[^/]+)", api_logic_view),
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", api_logic_meta),

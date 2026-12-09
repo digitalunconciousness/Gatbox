@@ -27,6 +27,7 @@ B = f"http://127.0.0.1:{PORT}"
 HEALTHY, DEAD, I2C, PWM, SCAN = ("20261206_000000_EXAMPLE-t2-healthy", "20261206_000001_EXAMPLE-t2-dead-adc",
                                  "20261206_000002_EXAMPLE-i2c", "20261206_222102", "20261206_222425")
 CYC_OK, CYC_DEAD = "20261209_000000_EXAMPLE-t2-cycle-healthy", "20261209_000001_EXAMPLE-t2-cycle-dead"
+FLAT = "20261206_221855"          # the 12-06 bring-up before the PWM started: not one edge on any channel
 passed = failed = 0
 
 
@@ -81,7 +82,7 @@ def setup():
                                            {"slug": "gizmo-galaxy", "name": "Gizmo Galaxy", "platform": "x"}],
                "pinball": []}, open(f"{DATA}/gatbox-barcade-roster.json", "w"))
     for cid, folder in ((HEALTHY, "widget-wars"), (DEAD, "widget-wars"), (I2C, "_unassigned"), (PWM, "_unassigned"),
-                        (SCAN, "_unassigned"), (CYC_OK, "widget-wars"), (CYC_DEAD, "widget-wars")):
+                        (SCAN, "_unassigned"), (CYC_OK, "widget-wars"), (CYC_DEAD, "widget-wars"), (FLAT, "_unassigned")):
         for ext in (".sr", ".json"):
             shutil.copy(os.path.join(FIX, cid + ext), os.path.join(ROOT, folder))
     os.symlink("/etc/hostname", f"{ROOT}/_unassigned/20260101_000000_out.sr")     # a link out of the archive
@@ -145,12 +146,12 @@ def main():
         check("presets from data/", code == 200 and {"adc0844", "i2c", "uart", "blank"} <= set(p))
         code, rows, _ = call("GET", "/api/logic/captures")
         check("every capture, newest first; the link out of the archive is not one",
-              code == 200 and [r["id"] for r in rows] == [CYC_DEAD, CYC_OK, SCAN, PWM, I2C, DEAD, HEALTHY])
+              code == 200 and [r["id"] for r in rows] == [CYC_DEAD, CYC_OK, SCAN, PWM, FLAT, I2C, DEAD, HEALTHY])
         code, rows, _ = call("GET", "/api/logic/captures?machine=widget-wars")
         check("?machine=: that machine's only, the machine from its folder",
               [(r["id"], r["machine"]) for r in rows] == [(x, "widget-wars") for x in (CYC_DEAD, CYC_OK, DEAD, HEALTHY)])
         code, rows, _ = call("GET", "/api/logic/captures?machine=unassigned")
-        check("?machine=unassigned: the ones filed under none", [r["id"] for r in rows] == [SCAN, PWM, I2C])
+        check("?machine=unassigned: the ones filed under none", [r["id"] for r in rows] == [SCAN, PWM, FLAT, I2C])
         check("?machine=../x -> 400", call("GET", "/api/logic/captures?machine=../x")[0] == 400)
 
         print("reading a capture (gatbox-web runs sigrok-cli -i itself):")
@@ -159,10 +160,15 @@ def main():
         check("T2 healthy: 60 conversions, 60 PASS", code == 200 and (done["a_count"], done["pass"], done["fail"]) == (60, 60, 0))
         code, s, _ = call("GET", f"/api/logic/capture/{DEAD}")
         check("T2 dead ADC: 60 FAIL", code == 200 and (s["checks"][0]["pass"], s["checks"][0]["fail"]) == (0, 60))
+        check("... and the preset's expectation says which line didn't move", s["quiet"] is False
+              and [i["signal"] for i in s["issues"]] == ["/INTR"] and "/INTR should move but is stuck" in s["issues"][0]["text"])
         check("... and its READINGS, from its preset (a v1 sidecar has none): no data line on that clip, said so",
               [(r["name"], r["error"], r["n"]) for r in s["readings"]]
               == [("Result", "no data line is clipped", 0), ("Channel select", "no data line is clipped", 0)]
               and s["expect"]["/WR"] == "moves" and s["pins"] == {})
+        code, s, _ = call("GET", f"/api/logic/capture/{FLAT}")
+        check("not one edge anywhere: quiet (the tab's banner: board off, or every hook off?)",
+              code == 200 and s["quiet"] is True and {v["state"] for v in s["lines"].values()} == {"low", "high"})
         code, s, _ = call("GET", f"/api/logic/capture/{CYC_OK}")
         r = s["readings"][0] if code == 200 and s["readings"] else {}
         check("T2 cycle, a sweep on a working board: four named slots that move, DB0 left off (each value may be 1 more)",
@@ -229,6 +235,27 @@ def main():
               and s["meta"]["channels"].get("D0") == "SDA" and s["meta"]["machine"] == "gizmo-galaxy")
         code, rows, _ = call("GET", "/api/logic/captures?machine=gizmo-galaxy")
         check("... listed under its machine", [r["id"] for r in rows] == [cid])
+
+        print("CLIP CHECK and the channel labels:")
+        bad = [call("POST", "/api/logic/clipcheck", b)[0] for b in ({"preset": "nope"}, {"channels": ["D0"]}, [])]
+        check("an unknown preset, bad channels, not an object -> 400", bad == [400, 400, 400])
+        code, req, _ = call("POST", "/api/logic/clipcheck", {"preset": "adc0844-t2"})
+        st = settle()
+        cc = st.get("clipcheck") or {}
+        check("CLIP CHECK -> 202; its result in the status: D0 moves, and /CS should sit LOW but reads HIGH",
+              code == 202 and req["op"] == "clipcheck" and st["status"]["state"] == "done"
+              and cc["lines"]["D0"]["state"] == "moving" and cc["lines"]["D3"]["state"] == "high"
+              and "/CS should sit LOW but is stuck HIGH: hook off its leg?" in [i["text"] for i in cc["issues"]]
+              and st["clipcheck_fresh_s"] == 600)
+        check("... and nothing filed", [r["id"] for r in call("GET", "/api/logic/captures?machine=gizmo-galaxy")[1]] == [cid])
+        check("the labels: 1 to 8 unless she says otherwise", call("GET", "/api/logic/status")[1]["labels"] == "1-8")
+        code, r, _ = call("POST", "/api/logic/settings", {"labels": "0-7"})
+        check("... 0 to 7, kept by gatbox-web (its state dir, not the browser)", code == 200 and r == {"labels": "0-7"}
+              and call("GET", "/api/logic/status")[1]["labels"] == "0-7"
+              and json.load(open(f"{T}/ctrl/logic-settings.json")) == {"labels": "0-7"})
+        check("... anything else -> 400",
+              [call("POST", "/api/logic/settings", b)[0] for b in ({"labels": "2-9"}, {}, [])] == [400, 400, 400])
+        call("POST", "/api/logic/settings", {"labels": "1-8"})
 
         hold.set()
         c1 = call("POST", "/api/logic/capture", {"rate": 4_000_000, "ms": 100, "machine": "unassigned"})[0]

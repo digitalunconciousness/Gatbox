@@ -16,6 +16,7 @@ from bisect import bisect_left, bisect_right
 __all__ = [
     "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
     "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS", "readings", "run_readings",
+    "line_states", "expectations",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -538,6 +539,45 @@ def readings(cap, sset, names=None, sweep=False):
 def run_readings(cap, sets, names=None, sweep=False):
     """Every sample set on a capture (readings)."""
     return [readings(cap, s, names, sweep) for s in (sets or [])]
+
+
+def line_states(cap):
+    """Per channel: 'moving' (it has an edge), else 'high' or 'low' (its level all through), and its edge count. What
+    CLIP CHECK shows on the clip map, and what says a capture caught nothing at all."""
+    out = {}
+    for ch in cap.order:
+        c = cap.channels[ch]
+        n = len(c["edges"])
+        out[ch] = {"state": "moving" if n else ("high" if c["init"] else "low"), "edges": n}
+    return out
+
+
+_WANT = {"moves": "move", "low": "sit LOW", "high": "sit HIGH"}
+_GOT = {"moving": "moves", "high": "is stuck HIGH", "low": "is stuck LOW"}
+
+
+def expectations(lines, names, expect):
+    """A preset's expectations ({signal: 'moves'|'low'|'high'}) against line_states: [{signal, ch, want, got, text}]
+    for each one the line doesn't meet. A signal no channel is named is left out (the checks say NOT CLIPPED)."""
+    by_name, dup = _name_index(names)
+    out = []
+    for sig, want in (expect or {}).items():
+        k = _key(sig)
+        cid = None if k in dup else by_name.get(k)
+        if cid is None or cid not in lines or want not in _WANT:
+            continue
+        got = lines[cid]["state"]
+        if got == {"moves": "moving"}.get(want, want):
+            continue
+        if got == "high":
+            why = "hook off its leg?"                 # this analyzer reads a loose hook HIGH
+        elif got == "moving":
+            why = "hook on the wrong pin?"
+        else:
+            why = "hook on the wrong pin, or the board not running?"
+        out.append({"signal": sig, "ch": cid, "want": want, "got": got,
+                    "text": "%s should %s but %s: %s" % (sig, _WANT[want], _GOT[got], why)})
+    return out
 
 
 def view(cap, a, b, px):

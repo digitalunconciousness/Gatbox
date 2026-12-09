@@ -173,6 +173,44 @@ def main():
     m = sidecar(f"gizmo-galaxy/{st['result']['id']}.json")
     check("... the sidecar names the analyzer sigrok found", (m["device"] or "").startswith("fx2lafw:conn=1.3 - Saleae Logic"))
 
+    print("clip check (C6):")
+    real = shutil.which("sigrok-cli")
+    if not real:
+        print("  skip  (no sigrok-cli to read the clip check back: apt install sigrok-cli)")
+    else:
+        tmp = f"{T}/tmp"
+        os.makedirs(tmp, exist_ok=True)
+        before = tree()
+        code, st = job({"op": "clipcheck", "preset": "adc0844-t2"}, FAKE_SIGROK_REAL=real, TMPDIR=tmp)
+        cc = json.load(open(f"{SPOOL}/clipcheck.json"))
+        cap = next(a for a in calls() if "-o" in a)
+        check("100 ms at 4 MHz, into the job's own /tmp, then gone; nothing in the archive",
+              st["state"] == "done" and cap[:6] == ["-d", "fx2lafw", "--config", "samplerate=4000000", "--samples",
+                                                    "400000"]
+              and cap[-1].startswith(tmp + "/") and os.listdir(tmp) == [] and tree() == before)
+        check("each line: D0 moves (the Pi's PWM), the rest read HIGH (nothing on them)",
+              cc["lines"]["D0"]["state"] == "moving" and {cc["lines"]["D%d" % i]["state"] for i in range(1, 8)} == {"high"}
+              and cc["quiet"] is False and st["result"]["lines"] == cc["lines"])
+        check("the preset's expectations: /RD and /INTR should move, /CS sit LOW; each says what to look at",
+              [i["text"] for i in cc["issues"]] == [
+                  "/RD should move but is stuck HIGH: hook off its leg?",
+                  "/INTR should move but is stuck HIGH: hook off its leg?",
+                  "/CS should sit LOW but is stuck HIGH: hook off its leg?"])
+        code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": "gizmo-galaxy", "preset": "adc0844-t2",
+                        "sweep": True})
+        m = sidecar(f"gizmo-galaxy/{st['result']['id']}.json")
+        check("a capture within 10 minutes of it says what the clip check found (the owner's Q2), and SWEEP",
+              m["clipcheck"]["lines"]["D0"] == "moving" and m["clipcheck"]["age_s"] < 60
+              and len(m["clipcheck"]["issues"]) == 3 and m["sweep"] is True)
+        cc["epoch"] -= 700
+        json.dump(cc, open(f"{SPOOL}/clipcheck.json", "w"))
+        code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": "gizmo-galaxy"})
+        m = sidecar(f"gizmo-galaxy/{st['result']['id']}.json")
+        check("... one older than that doesn't; SWEEP not asked for is false", "clipcheck" not in m and m["sweep"] is False)
+        code, st = job({"op": "clipcheck", "preset": ""}, FAKE_SIGROK_CAPTURE="busy")
+        check("a clip check that can't open the analyzer stops like a capture", st["state"] == "stopped"
+              and "PulseView" in st["hint"])
+
     print("edits and moves:")
     code, st = job({"op": "meta", "capture": cid, "label": "Gun X axis", "notes": "after the cap swap",
                     "channels": {"D0": "/CS", "D9": "nope"}})
@@ -188,6 +226,10 @@ def main():
     m = sidecar(f"widget-wars/{cid}.json")
     check("a preset with channel names in the same request keeps the names (a relabel survives)",
           st["state"] == "done" and m["channels"] == clip and m["preset"] == "adc0844-t2" and m["pins"]["/WR"] == 19)
+    code, st = job({"op": "meta", "capture": cid, "sweep": True})
+    check("SWEEP can be set after the capture", st["state"] == "done" and sidecar(f"widget-wars/{cid}.json")["sweep"] is True)
+    code, st = job({"op": "meta", "capture": cid, "sweep": "yes"})
+    check("... and only to true or false", st["state"] == "stopped" and "sweep" in st["error"])
     code, st = job({"op": "meta", "capture": cid, "machine": "gizmo-galaxy"})
     check("FILE UNDER: the pair moves, the id stays, the sidecar follows", st["state"] == "done"
           and os.path.exists(f"{ROOT}/gizmo-galaxy/{cid}.sr") and not os.path.exists(f"{ROOT}/widget-wars/{cid}.sr")

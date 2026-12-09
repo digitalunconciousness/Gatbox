@@ -427,6 +427,35 @@ class Readings(unittest.TestCase):
                 self.assertEqual(f.read(), js, fid)
 
 
+class Lines(unittest.TestCase):
+    """line_states and expectations (C6): what CLIP CHECK and a capture's own lines say about the hooks."""
+
+    def test_states(self):
+        cap = build(4e6, 1000, {"D0": (0, [10, 20]), "D1": (1, []), "D2": (0, [])})
+        self.assertEqual(logic.line_states(cap), {"D0": {"state": "moving", "edges": 2},
+                                                  "D1": {"state": "high", "edges": 0}, "D2": {"state": "low", "edges": 0}})
+
+    def test_expectations(self):
+        lines = {"D0": {"state": "high"}, "D1": {"state": "low"}, "D2": {"state": "moving"}, "D3": {"state": "high"},
+                 "D4": {"state": "moving"}}
+        names = {"D0": "/WR", "D1": "/RD", "D2": "/CS", "D3": "/INTR", "D4": "DB1"}
+        expect = {"/WR": "moves", "/RD": "moves", "/CS": "low", "/INTR": "low", "DB1": "moves", "DB7": "moves",
+                  "/OE": "high"}
+        got = {i["signal"]: i["text"] for i in logic.expectations(lines, names, expect)}
+        self.assertEqual(got, {
+            "/WR": "/WR should move but is stuck HIGH: hook off its leg?",
+            "/RD": "/RD should move but is stuck LOW: hook on the wrong pin, or the board not running?",
+            "/CS": "/CS should sit LOW but moves: hook on the wrong pin?",
+            "/INTR": "/INTR should sit LOW but is stuck HIGH: hook off its leg?"})   # DB7, /OE: not clipped, not judged
+        self.assertEqual(logic.expectations(lines, dict(names, D4="/WR"), {"/WR": "moves"}), [])   # two named /WR
+
+    def test_sweep_edit(self):
+        m = logicio.edit({"id": "x"}, {"sweep": True}, {})
+        self.assertIs(m["sweep"], True)
+        with self.assertRaises(ValueError):
+            logicio.edit(m, {"sweep": 1}, {})
+
+
 class View(unittest.TestCase):
     def test_exact_and_bucketed(self):
         cap = build(1e6, 10_000, {"D0": (0, list(range(100, 10_000, 2)))})

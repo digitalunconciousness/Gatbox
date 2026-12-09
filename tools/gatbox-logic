@@ -8,8 +8,9 @@
 gatbox-web never opens the analyzer. It writes <spool>/request.json; gatbox-logic.path starts gatbox-logic.service as
 the user gatbox-logic (group plugdev for the analyzer's USB node; the capture archive and the spool, nothing else).
 The job claims the request (rename to running.json, so the path unit doesn't fire again), does it, writes status.json
-and removes running.json. Ops: scan, capture, meta. One at a time: gatbox-web refuses a request while one is queued
-or running, and the job holds <spool>/.lock while it uses the analyzer, as `gatbox-logic scan` does.
+and removes running.json. Ops: scan, capture, clipcheck (CLIP CHECK: a short capture that isn't kept) and meta. One
+at a time: gatbox-web refuses a request while one is queued or running, and the job holds <spool>/.lock while it uses
+the analyzer, as `gatbox-logic scan` does.
 
 A capture is a read: sigrok-cli samples the inputs, and nothing is sent to the board. fx2lafw loads its firmware into
 the analyzer's own RAM when it is opened (lost at unplug, CLAUDE.md rule 6). The archive is
@@ -30,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -43,6 +45,7 @@ def lib_path():
 
 
 sys.path.insert(0, lib_path())
+from gatboxlib import logic  # noqa: E402
 from gatboxlib import logicio as L  # noqa: E402
 
 VERSION = "gatbox-logic (GATBOX)"
@@ -200,6 +203,7 @@ def do_capture(job, req, spool, root):
         "channels": L.clean_channels(req.get("channels") or preset.get("channels") or {}),
         **L.from_preset(preset),
         "decoder": preset.get("decoder", ""),
+        "sweep": req.get("sweep") is True,
         "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
         "took_s": round(took, 2),
         "sigrok_stderr": err.strip()[-2000:],
@@ -208,6 +212,9 @@ def do_capture(job, req, spool, root):
     }
     if got_rate and got_rate != rate:
         meta["samplerate_file"] = got_rate
+    cc = recent_clipcheck(spool)
+    if cc:
+        meta["clipcheck"] = cc
     if got < samples:
         meta["short"] = ("got %d of %d samples: the Pi fell behind the analyzer. Lower the rate or shorten the "
                          "capture." % (got, samples))
@@ -223,6 +230,58 @@ def do_capture(job, req, spool, root):
     _rm(part)
     job.info.update(result={"id": cid, "machine": meta["machine"], "samples": got, "samples_requested": samples,
                             "short": meta.get("short")})
+
+
+def recent_clipcheck(spool, now=None):
+    """The last CLIP CHECK, in a few words, when it ran in the CLIPCHECK_FRESH_S before this capture: what each line
+    did and what didn't meet the preset. None otherwise."""
+    try:
+        with open(os.path.join(spool, "clipcheck.json"), encoding="utf-8") as f:
+            cc = json.load(f)
+        age = (now or time.time()) - float(cc["epoch"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not 0 <= age <= L.CLIPCHECK_FRESH_S:
+        return None
+    return {"at": cc.get("at"), "age_s": round(age), "lines": {ch: v.get("state") for ch, v in (cc.get("lines") or {}).items()},
+            "issues": [i.get("text") for i in cc.get("issues") or []]}
+
+
+def do_clipcheck(job, req, spool):
+    """CLIP CHECK: 100 ms at 4 MHz into this job's own /tmp (PrivateTmp on the Pi), read, and thrown away. The result
+    (<spool>/clipcheck.json) says per channel MOVING / HIGH / LOW, and which of the preset's expectations a line misses.
+    A read, like a capture: nothing is written to the board or the archive."""
+    rate, ms = L.CLIPCHECK_RATE, L.CLIPCHECK_MS
+    samples = rate * ms // 1000
+    presets = L.load_presets()
+    preset = presets.get(req.get("preset") or "") or {}
+    names = L.clean_channels(req.get("channels") if isinstance(req.get("channels"), dict) else preset.get("channels"))
+    tmp = tempfile.mkdtemp(prefix="gatbox-clipcheck-")
+    try:
+        part = os.path.join(tmp, "clipcheck.sr")
+        job.step("checking the clips", "%g MHz for %d ms, not kept" % (rate / 1e6, ms), 0.1, expect_s=2)
+        timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or 30)
+        try:
+            rc, out, err = L.run(L.capture_args(rate, samples, part), timeout)
+        except subprocess.TimeoutExpired:
+            raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
+        if rc != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
+            msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
+            raise Stop(msg.splitlines()[-1], L.hint(msg))
+        job.step("reading", "which lines move", 0.7)
+        try:
+            cap = L.load(part, samplerate=rate, max_edges=100_000)
+        except RuntimeError as e:
+            raise Stop("sigrok-cli couldn't read the clip check back: %s" % e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    lines = logic.line_states(cap)
+    res = {"at": now_iso(), "epoch": round(time.time(), 3), "rate": rate, "ms": ms, "samples": cap.nsamples,
+           "preset": req.get("preset") or "", "channels": names, "lines": lines,
+           "issues": logic.expectations(lines, names, preset.get("expect")),
+           "quiet": not any(v["state"] == "moving" for v in lines.values())}
+    L.write_json(os.path.join(spool, "clipcheck.json"), res)
+    job.info.update(result=res)
 
 
 def _rm(path):
@@ -245,7 +304,7 @@ def do_meta(job, req, root):
     except FileNotFoundError:
         raise Stop("no capture %s in the archive" % cid)
     job.step("saving", cid, 0.5, id=cid)
-    edits = {k: req[k] for k in ("label", "notes", "channels", "preset") if k in req}
+    edits = {k: req[k] for k in ("label", "notes", "channels", "preset", "sweep") if k in req}
     try:
         new = L.edit(meta, edits, L.load_presets()) if edits else meta
         dest = L.folder_for(req["machine"]) if "machine" in req else meta["folder"]
@@ -289,6 +348,9 @@ def run_job(request, status, root):
             elif op == "capture":
                 with Lock(spool):
                     do_capture(job, req, spool, root)
+            elif op == "clipcheck":
+                with Lock(spool):
+                    do_clipcheck(job, req, spool)
             elif op == "meta":
                 do_meta(job, req, root)
             else:

@@ -68,14 +68,47 @@ def status():
     """GET /api/logic/status: the analyzer (sysfs now, and the job's last scan), the job, and what a capture may ask."""
     queued, running = os.path.exists(spool("request.json")), os.path.exists(spool("running.json"))
     req = (_read("request.json") if queued else _read("running.json") if running else None) or {}
-    request = {k: req.get(k) for k in ("op", "id", "preset", "rate", "ms", "label", "machine", "capture") if k in req} or None
+    request = {k: req.get(k) for k in ("op", "id", "preset", "rate", "ms", "label", "machine", "capture", "sweep")
+               if k in req} or None
     scan = _read("scan.json")
     return {"driver": logicio.DRIVER, "sigrok": sigrok_version(), "usb": devices.analyzer(), "scan": scan,
             "device": scan.get("text") if isinstance(scan, dict) and scan.get("state") == "ready" else None,
             "busy": queued or running, "queued": queued, "running": running, "request": request,
             "status": _read("status.json"), "spool": os.path.isdir(config.LOGIC_SPOOL), "dir": config.LOGIC,
             "rates": logicio.RATES, "durations_ms": logicio.DURATIONS_MS, "max_samples": logicio.MAX_SAMPLES,
-            "max_edges": MAX_EDGES}
+            "max_edges": MAX_EDGES, "clipcheck": _read("clipcheck.json"), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
+            "labels": settings()["labels"]}
+
+
+# The tab's channel labels (the owner, 2026-12-09): 1 to 8 as on the analyzer's sticker, or 0 to 7 as sigrok counts.
+# A display setting only (ids stay D0-D7 everywhere), kept here rather than in the browser (rule 10).
+LABELS = ("1-8", "0-7")
+
+
+def _settings_path():
+    return os.path.join(config.CTRL, "logic-settings.json")
+
+
+def settings():
+    try:
+        with open(_settings_path(), encoding="utf-8") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {}
+    return {"labels": s.get("labels") if isinstance(s, dict) and s.get("labels") in LABELS else LABELS[0]}
+
+
+def settings_request(body):
+    """POST /api/logic/settings {labels: "1-8"|"0-7"}."""
+    if not isinstance(body, dict) or body.get("labels") not in LABELS:
+        raise Bad(400, "labels: \"1-8\" or \"0-7\"")
+    s = dict(settings(), labels=body["labels"])
+    path = _settings_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    os.replace(tmp, path)
+    return s
 
 
 def presets():
@@ -135,8 +168,28 @@ def capture_request(body):
     channels = body.get("channels")
     if channels is not None and not isinstance(channels, dict):
         raise Bad(400, "channels: {D0: name, ...}")
+    sweep = body.get("sweep", False)
+    if not isinstance(sweep, bool):
+        raise Bad(400, "sweep: true or false")
     fields = {"op": "capture", "rate": rate, "ms": ms, "preset": preset, "label": label.strip(),
-              "machine": _machine(body)}
+              "machine": _machine(body), "sweep": sweep}
+    if channels is not None:
+        fields["channels"] = logicio.clean_channels(channels)
+    return _queue(fields)
+
+
+def clipcheck_request(body):
+    """POST /api/logic/clipcheck {preset, channels}: CLIP CHECK, a 100 ms look at the lines that isn't kept. Its result
+    is <spool>/clipcheck.json, in /api/logic/status."""
+    if not isinstance(body, dict):
+        raise Bad(400, "expected a JSON object")
+    preset = body.get("preset") or ""
+    if preset and (not isinstance(preset, str) or preset not in presets()):
+        raise Bad(400, f"no such preset: {preset!r}")
+    channels = body.get("channels")
+    if channels is not None and not isinstance(channels, dict):
+        raise Bad(400, "channels: {D0: name, ...}")
+    fields = {"op": "clipcheck", "preset": preset}
     if channels is not None:
         fields["channels"] = logicio.clean_channels(channels)
     return _queue(fields)
@@ -163,7 +216,7 @@ def meta_request(cid, body):
     if not isinstance(body, dict):
         raise Bad(400, "expected a JSON object")
     m = meta(cid)
-    edits = {k: body[k] for k in ("label", "notes", "channels", "preset") if k in body}
+    edits = {k: body[k] for k in ("label", "notes", "channels", "preset", "sweep") if k in body}
     try:
         logicio.edit(m, edits, presets() if "preset" in edits else {})
     except ValueError as e:
@@ -220,11 +273,14 @@ def summary(cid):
     cap = load(cid)
     names = m.get("channels") or {}
     parts = _preset_parts(m)
+    lines = L.line_states(cap)
     return {"meta": m, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
             "checks": L.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
             "readings": L.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
             "pins": parts["pins"], "expect": parts["expect"],
+            "lines": lines, "issues": L.expectations(lines, names, parts["expect"]),
+            "quiet": not any(v["state"] == "moving" for v in lines.values()),
             "truncated": cap.truncated, "max_edges": MAX_EDGES}
 
 

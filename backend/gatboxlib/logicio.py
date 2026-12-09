@@ -156,7 +156,7 @@ def from_preset(pr):
 
 
 def edit(meta, req, presets):
-    """A sidecar with an edit applied (POST /api/logic/meta): label, notes, channel names, a preset (which brings its
+    """A sidecar with an edit applied (POST /api/logic/meta): label, notes, SWEEP, channel names, a preset (which brings its
     checks, readings, pins, expectations, decoder and channel names; channel names sent in the same request win, so
     a relabel survives choosing the preset). Pure; the machine (a move) is the caller's."""
     m = dict(meta)
@@ -169,6 +169,10 @@ def edit(meta, req, presets):
         if not isinstance(req["channels"], dict):
             raise ValueError("channels: {D0: name, ...}")
         m["channels"] = clean_channels(req["channels"])
+    if "sweep" in req:                        # SWEEP: the inputs were moved during the capture (READINGS flags a still one)
+        if not isinstance(req["sweep"], bool):
+            raise ValueError("sweep: true or false")
+        m["sweep"] = req["sweep"]
     if "preset" in req:
         pr = presets.get(req["preset"]) if isinstance(req["preset"], str) else None
         if pr is None:
@@ -242,6 +246,11 @@ def load_presets(path=None):
     if not isinstance(p, dict):
         raise ValueError("presets: expected an object")
     return p
+
+
+# CLIP CHECK (C6): a short capture that isn't kept, to see which hooks are on something before the real one.
+CLIPCHECK_RATE, CLIPCHECK_MS = 4_000_000, 100
+CLIPCHECK_FRESH_S = 600       # a clip check this recent goes into the next capture's sidecar (the owner's Q2)
 
 
 # ------------------------------------------------------------------------------------------------ .sr files

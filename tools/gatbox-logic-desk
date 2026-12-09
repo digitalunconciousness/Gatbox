@@ -81,6 +81,8 @@ ROUTES = [
     ("GET", r"/api/logic/presets", "presets"),
     ("GET", r"/api/logic/captures", "captures"),
     ("POST", r"/api/logic/capture", "capture_post"),
+    ("POST", r"/api/logic/clipcheck", "clipcheck"),
+    ("POST", r"/api/logic/settings", "settings"),
     ("GET", r"/api/logic/capture/(?P<id>[^/]+)", "capture"),
     ("GET", r"/api/logic/view/(?P<id>[^/]+)", "view"),
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", "meta"),
@@ -179,6 +181,12 @@ def make_handler(args):
 
         def r_capture_post(self, m, q):
             self.json(202, logic.capture_request(self.body()))
+
+        def r_clipcheck(self, m, q):
+            self.json(202, logic.clipcheck_request(self.body()))
+
+        def r_settings(self, m, q):              # the desk keeps its own labels setting, for as long as it runs
+            self.json(200, logic.settings_request(self.body()))
 
         def r_capture(self, m, q):
             self.json(200, logic.summary(m["id"]))

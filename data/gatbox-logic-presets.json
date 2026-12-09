@@ -230,7 +230,7 @@
       "DB7": "moves"
     },
     "rate": 4000000,
-    "ms": 2000,
+    "ms": 5000,
     "clip": "Ground first: the GND hook on DGND, pin 10, not AGND (pin 7) or a coil or lamp ground. DB0 doesn't fit beside /WR on 8 channels, so each value is the top seven bits and may be 1 low. Sweep both guns across the screen while it captures. A loose hook reads HIGH whatever the line does. With liquid damage near the chip, check each pin with the DMM before clipping: this board carries lamp and coil voltages, and 5.25 V is the most the analyzer takes.",
     "checks": [],
     "readings": [

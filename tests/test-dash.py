@@ -2653,6 +2653,32 @@ def main():
                   q("(() => { const s = document.querySelector('#v-logic .lg-side'), "
                     "b = [...s.querySelectorAll('button')].find(b => b.textContent === 'CAPTURE'); "
                     "return s.scrollTop === 0 && b.getBoundingClientRect().bottom <= s.getBoundingClientRect().bottom; })()"))
+
+            def lg_pick(which, pick=None):
+                """RATE or LENGTH (the button showing `which`): the choices offered, then `pick` taps one (or CANCEL)."""
+                q("(document.querySelector('#pane h2') || {}).textContent = ''")
+                q(lbtn(".lg-two", which) + ".click()")
+                c.wait("!document.querySelector('#sheet').classList.contains('hide') && "
+                       "((document.querySelector('#pane h2') || {}).textContent || '') !== ''", 10)
+                opts = q("[...document.querySelectorAll('#pane .btnrow button')].map(b => b.textContent).filter(t => t !== 'CANCEL')")
+                q(f"[...document.querySelectorAll('#pane .btnrow button')].find(b => b.textContent === {json.dumps(pick or 'CANCEL')}).click()")
+                c.wait("document.querySelector('#sheet').classList.contains('hide')", 10)
+                return opts
+            capoff = lbtn(".lg-side", "CAPTURE") + ".disabled"
+            lens = lg_pick("250 ms")
+            check("LOGIC: at 24 MHz LENGTH offers up to 2 s, the longest the Pi returned whole at that rate (Task 0, 2026-12-09)",
+                  lens[-1] == "2 s" and "5 s" not in lens and "250 ms" in lens)
+            rates = lg_pick("24 MHz", "4 MHz · up to 10 s")
+            check("... RATE says each rate's longest: 10 s up to 16 MHz, 2 s at 24 MHz",
+                  "16 MHz · up to 10 s" in rates and "1 MHz · up to 10 s" in rates and rates[-1] == "24 MHz · up to 2 s")
+            lens = lg_pick("250 ms", "10 s")
+            check("... at 4 MHz LENGTH runs to 5 s and 10 s (C4: a gun sweep), and 10 s is 40 M samples",
+                  lens[-2:] == ["5 s", "10 s"] and "40 M samples" in text("#v-logic .lg-side") and not q(capoff))
+            lg_pick("4 MHz", "24 MHz · up to 2 s")
+            check("... 24 MHz with 10 s set: it says 24 MHz holds 2 s at most, and CAPTURE is off",
+                  "24 MHz holds 2 s at most" in text("#v-logic .lg-side") and q(capoff))
+            lg_pick("10 s", "250 ms")
+            check("... 250 ms again: 6 M samples, CAPTURE on", "6 M samples" in text("#v-logic .lg-side") and not q(capoff))
             forbtn = "document.querySelector('#v-logic .lg-for button').textContent"
 
             def lg_for_open():

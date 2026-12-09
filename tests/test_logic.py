@@ -504,6 +504,7 @@ class Presets(unittest.TestCase):
                 names = set(pr["channels"].values())
                 self.assertIn(pr["rate"], logicio.RATES)
                 self.assertIn(pr["ms"], logicio.DURATIONS_MS)
+                logicio.check_capture(pr["rate"], pr["ms"])     # within its rate's length (C4)
                 for chk in pr["checks"]:
                     gate = chk.get("gate") or {}
                     used = {chk["a"], chk["b"]} | ({gate.get("signal", gate.get("ch"))} if gate else set())
@@ -556,6 +557,7 @@ class Presets(unittest.TestCase):
 
     def test_t2_readings(self):
         rs = self.p["adc0844-t2-readings"]
+        self.assertEqual((rs["rate"], rs["ms"]), (4_000_000, 5000))     # the owner's Q4: a gun sweep wants 5 s at 4 MHz
         cap = T2.capture(4e6, 1000, rs["channels"], T2.dead, T2.FIRST_US)
         r, = logic.run_readings(cap, rs["readings"], rs["channels"], sweep=True)
         self.assertEqual((r["flags"], r["missing_weight"], [s["name"] for s in r["slots"]]), (["ALL ZERO"], 1, T2.SLOTS))
@@ -699,14 +701,27 @@ class LogicIO(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 logicio.check_spec(bad)
 
-    def test_caps_reach_the_pis_measured_ceiling_and_no_further(self):
-        # Task 0b on the Pi (2026-12-07): every rate from 8 to 24 MHz at 250 ms, 1 s and 2 s came back with exactly the
-        # samples asked for, twice each. The largest was 24 MHz x 2 s = 48 M samples, so that is the cap.
-        self.assertEqual(logicio.MAX_SAMPLES, 48_000_000)
-        self.assertEqual(max(logicio.RATES), 24_000_000)
-        self.assertEqual(max(logicio.DURATIONS_MS), 2000)
+    def test_each_rate_stops_at_the_length_the_pi_returned_whole(self):
+        # LOGIC v2's Task 0 on the Pi (2026-12-09), written to /tmp: 1 to 16 MHz came back whole at every length up to
+        # 10 s; 24 MHz at 250 ms and 2 s, while 1 s, 5 s and 10 s stopped about 1.2 s in. So 10 s up to 16 MHz, and
+        # 24 MHz keeps Task 0b's 2 s.
+        self.assertEqual(sorted(logicio.MAX_MS), logicio.RATES)
+        self.assertEqual({r: ms for r, ms in logicio.MAX_MS.items() if r <= 16_000_000},
+                         {r: 10000 for r in logicio.RATES if r <= 16_000_000})
+        self.assertEqual(logicio.MAX_MS[24_000_000], 2000)
+        self.assertEqual(max(logicio.DURATIONS_MS), 10000)
+        self.assertTrue(set(logicio.MAX_MS.values()) <= set(logicio.DURATIONS_MS))
+        self.assertEqual(logicio.MAX_SAMPLES, 160_000_000)
+        # C4's example: a gun sweep at 4 MHz for 10 s
+        self.assertEqual(logicio.check_capture(4_000_000, 10000), (4_000_000, 10000, 40_000_000))
+        self.assertEqual(logicio.check_capture(16_000_000, 10000), (16_000_000, 10000, 160_000_000))
         self.assertEqual(logicio.check_capture(24_000_000, 2000), (24_000_000, 2000, 48_000_000))
-        self.assertEqual(max(r * ms // 1000 for r in logicio.RATES for ms in logicio.DURATIONS_MS), logicio.MAX_SAMPLES)
+        for rate, ms in ((24_000_000, 5000), (24_000_000, 10000)):
+            with self.assertRaises(ValueError) as e:
+                logicio.check_capture(rate, ms)
+            self.assertIn("24 MHz holds 2 s at most", str(e.exception))
+        with self.assertRaises(ValueError):
+            logicio.check_capture(4_000_000, 20000)            # not a length on offer
 
     def test_scan_counts_only_the_analyzer(self):
         # A plain `sigrok-cli --scan` on the Pi also lists libsigrok's demo device; it must never read as the analyzer.

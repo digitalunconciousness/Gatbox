@@ -17,12 +17,14 @@ the analyzer, as `gatbox-logic scan` does.
 A capture is a read: sigrok-cli samples the inputs, and nothing is sent to the board. fx2lafw loads its firmware into
 the analyzer's own RAM when it is opened (lost at unplug, CLAUDE.md rule 6). The archive is
 /srv/gatbox/logic/<slug>/<id>.sr + <id>.json (gatboxlib/logicio.py); a file is never overwritten, and a capture that
-came back short is filed and flagged, never passed off as whole.
+came back short is filed and flagged, never passed off as whole. sigrok-cli writes into the job's own /tmp (RAM, the
+unit's PrivateTmp) and the file is copied into the archive after: written straight to the SD card, long captures came
+back short (LOGIC v2's Task 0, 2026-12-09).
 
 Environment: GATBOX_LOGIC (the archive), GATBOX_LOGIC_SPOOL, GATBOX_API (gatbox-web, for the clock source; default
 http://127.0.0.1), GATBOX_SIGROK (tests: tests/fake-sigrok-cli), GATBOX_DATA (the presets), GATBOX_LIB,
-GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop).
-docs/plans/2026-12-07-logic.md
+GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop), TMPDIR (tests).
+docs/plans/2026-12-07-logic.md, docs/plans/2026-12-09-logic-v2.md
 """
 import argparse
 import datetime
@@ -144,7 +146,18 @@ def do_scan(job, spool):
 
 # ---------------------------------------------------------------------------------------------------------- capture
 def do_capture(job, req, spool, root):
-    """sigrok-cli -d fx2lafw → <slug>/.<id>.sr.part; the sidecar; then the .sr linked into place (never over one)."""
+    """sigrok-cli -d fx2lafw → <id>.sr in this job's own /tmp; copied to <slug>/.<id>.sr.part; the sidecar; then the .sr
+    linked into place (never over one). /tmp first because the SD card can't keep up: written straight to it, 11 of the
+    37 captures in LOGIC v2's Task 0 came back short; written to /tmp (RAM, PrivateTmp on the Pi), none at 16 MHz or
+    under did (logicio's MAX_MS)."""
+    tmp = tempfile.mkdtemp(prefix="gatbox-capture-")
+    try:
+        _capture(job, req, spool, root, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _capture(job, req, spool, root, tmp):
     try:
         rate, ms, samples = L.check_capture(req.get("rate"), req.get("ms"))
         folder = L.folder_for(req.get("machine"))
@@ -156,9 +169,10 @@ def do_capture(job, req, spool, root):
     cid = L.new_id(label, root)
     d = os.path.join(root, folder)
     os.makedirs(d, exist_ok=True)
+    raw = os.path.join(tmp, cid + ".sr")
     part = os.path.join(d, "." + cid + ".sr.part")
     final = os.path.join(d, cid + ".sr")
-    args = L.capture_args(rate, samples, part)
+    args = L.capture_args(rate, samples, raw)
     timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30)    # the env: tests only
     scan = {}
     try:
@@ -172,19 +186,32 @@ def do_capture(job, req, spool, root):
     try:
         rc, out, err = L.run(args, timeout)
     except subprocess.TimeoutExpired:
-        _rm(part)
         raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
     took = time.monotonic() - t0
-    if rc != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
-        _rm(part)
+    if rc != 0 or not os.path.isfile(raw) or os.path.getsize(raw) == 0:
         msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
-        raise Stop(msg.splitlines()[-1], L.hint(msg))
-    job.step("checking", "counting the samples", 0.9)
+        # at 24 MHz, 2 of Task 0's 5 captures to /tmp ended like this, exit 0, 1.2 s in; no lower rate did
+        early = ("at 24 MHz a capture now and then stops in its first second: capture again, or use 16 MHz"
+                 if rc == 0 and rate == 24_000_000 else None)
+        raise Stop(msg.splitlines()[-1], L.hint(msg) or early)
+    job.step("checking", "counting the samples", 0.85)
     try:
-        got_rate, got = L.sr_info(part)
+        got_rate, got = L.sr_info(raw)
     except ValueError as e:
-        _rm(part)
         raise Stop("sigrok-cli wrote something that isn't a capture: %s" % e)
+    job.step("filing", "copying it into the archive", 0.9)
+    try:
+        shutil.copyfile(raw, part)
+        fd = os.open(part, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if os.path.getsize(part) != os.path.getsize(raw):
+            raise OSError("the copy is %d bytes, the capture %d" % (os.path.getsize(part), os.path.getsize(raw)))
+    except OSError as e:
+        _rm(part)
+        raise Stop("couldn't copy the capture into the archive: %s" % e, "is %s full?" % root)
     meta = {
         "id": cid,
         "tool": VERSION,
@@ -218,8 +245,8 @@ def do_capture(job, req, spool, root):
     if cc:
         meta["clipcheck"] = cc
     if got < samples:
-        meta["short"] = ("got %d of %d samples: the Pi fell behind the analyzer. Lower the rate or shorten the "
-                         "capture." % (got, samples))
+        meta["short"] = ("got %d of %d samples: sigrok-cli stopped early. Capture again; if it keeps happening, lower "
+                         "the rate or shorten the capture." % (got, samples))
     if os.path.exists(final):                     # new_id found it free; something filed one since
         _rm(part)
         raise Stop("%s appeared while capturing" % cid, "capture again")

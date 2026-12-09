@@ -76,6 +76,7 @@ def status():
             "busy": queued or running, "queued": queued, "running": running, "request": request,
             "status": _read("status.json"), "spool": os.path.isdir(config.LOGIC_SPOOL), "dir": config.LOGIC,
             "rates": logicio.RATES, "durations_ms": logicio.DURATIONS_MS, "max_samples": logicio.MAX_SAMPLES,
+            "max_ms": {str(r): ms for r, ms in logicio.MAX_MS.items()},          # per rate: what the tab offers
             "max_edges": MAX_EDGES, "clipcheck": _clipcheck(), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
             "labels": settings()["labels"]}
 

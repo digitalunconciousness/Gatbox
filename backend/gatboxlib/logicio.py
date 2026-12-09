@@ -24,13 +24,18 @@ UNASSIGNED = "_unassigned"
 SIGROK = os.environ.get("GATBOX_SIGROK", "sigrok-cli")
 DRIVER = "fx2lafw"
 
-# What a capture may ask for. The FX2 streams to the host as it samples, so the ceiling is the Pi's USB and CPU, not
-# the analyzer. Measured on the Pi (Task 0b, 2026-12-07, BRINGUP LOGIC): 8, 12, 16 and 24 MHz at 250 ms, 1 s and 2 s,
-# twice each, every one exactly the samples asked for. 24 MHz is fx2lafw's top rate for this analyzer; the rates under
-# 8 MHz ask less of the same link. The cap is the largest capture measured, 24 MHz x 2 s.
+# What a capture may ask for. The FX2 streams to the host as it samples, so the ceiling is the Pi, not the analyzer.
+# Measured on the Pi by LOGIC v2's Task 0 (2026-12-09, BRINGUP LOGIC v2), the analyzer behind the MEGA4 and
+# gatbox-raillog running: written to /tmp (RAM), every rate up to 16 MHz returned every sample asked for, up to 10 s.
+# At 24 MHz, 250 ms and 2 s came back whole, and 1 s, 5 s and 10 s stopped about 1.2 s in with no data; 2 s is also
+# what Task 0b (2026-12-07) measured clean, so 24 MHz stops there. Written to the SD card, the same lengths came back
+# short from 5 s on (22 to 80 %), so the job captures into its own /tmp and copies the file into the archive after
+# (tools/gatbox-logic, do_capture).
 RATES = [1_000_000, 2_000_000, 4_000_000, 8_000_000, 12_000_000, 16_000_000, 24_000_000]
-DURATIONS_MS = [1, 5, 10, 50, 100, 250, 500, 1000, 2000]
-MAX_SAMPLES = 48_000_000
+DURATIONS_MS = [1, 5, 10, 50, 100, 250, 500, 1000, 2000, 5000, 10000]
+MAX_MS = {1_000_000: 10000, 2_000_000: 10000, 4_000_000: 10000, 8_000_000: 10000, 12_000_000: 10000,
+          16_000_000: 10000, 24_000_000: 2000}          # the longest capture each rate may ask for
+MAX_SAMPLES = max(r * MAX_MS[r] // 1000 for r in RATES)  # 160 M (16 MHz x 10 s): the largest any rate allows
 
 ID_RE = re.compile(r"^[0-9]{8}_[0-9]{6}(_[A-Za-z0-9-]{1,40})?$")
 SPEC_RE = re.compile(r"^[a-z0-9_]+(:[a-z0-9_]+=[A-Za-z0-9_.]+)*$")      # i2c:scl=D1:sda=D0
@@ -367,7 +372,7 @@ def capture_args(rate, samples, out):
 
 
 def check_capture(rate, ms):
-    """(rate, ms, samples) of a capture request, refused outside the measured caps."""
+    """(rate, ms, samples) of a capture request, refused past the length measured for its rate (MAX_MS)."""
     try:
         rate, ms = int(rate), int(ms)
     except (TypeError, ValueError):
@@ -376,10 +381,14 @@ def check_capture(rate, ms):
         raise ValueError("rate: one of %s" % ", ".join("%g MHz" % (r / 1e6) for r in RATES))
     if ms not in DURATIONS_MS:
         raise ValueError("duration: one of %s ms" % ", ".join(map(str, DURATIONS_MS)))
-    samples = rate * ms // 1000
-    if samples > MAX_SAMPLES:
-        raise ValueError("%d samples is over the %d cap: shorten it or lower the rate" % (samples, MAX_SAMPLES))
-    return rate, ms, samples
+    if ms > MAX_MS[rate]:
+        raise ValueError("%g MHz holds %s at most: shorten it or lower the rate"
+                         % (rate / 1e6, fmt_ms(MAX_MS[rate])))
+    return rate, ms, rate * ms // 1000
+
+
+def fmt_ms(ms):
+    return "%g s" % (ms / 1000) if ms >= 1000 else "%d ms" % ms
 
 
 def vcd(sr_path):

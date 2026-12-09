@@ -180,15 +180,22 @@
       if (k == null) return;
       applyPreset(k); renderCapture(); renderMap();
     }
+    // the longest capture a rate may ask for (measured on the Pi: logicio.MAX_MS); an older server sends one cap
+    const maxMs = r => {
+      const m = L.st && L.st.max_ms && L.st.max_ms[String(r)];
+      return m != null ? m : L.st ? Math.floor(L.st.max_samples * 1000 / (r || 1)) : 0;
+    };
     async function pickRate() {
-      const k = await host.choose("Sample rate", "Faster shows shorter pulses; 24 MHz is the most the Pi keeps up with.",
-                                  L.st.rates.map(r => [String(r), fmtRate(r), r === L.rate]));
+      const k = await host.choose("Sample rate", "Faster shows shorter pulses but holds a shorter capture.",
+                                  L.st.rates.map(r => [String(r), `${fmtRate(r)} · up to ${fmtMs(maxMs(r))}`, r === L.rate]));
       if (k == null) return;
       L.rate = +k; renderCapture();
     }
     async function pickMs() {
-      const k = await host.choose("How long", "The capture is all held in the analyzer's link at once: longer means a bigger file.",
-                                  L.st.durations_ms.map(v => [String(v), fmtMs(v), v === L.ms]));
+      const top = maxMs(L.rate);
+      const k = await host.choose("How long", L.rate ? `${fmtRate(L.rate)} holds ${fmtMs(top)} at most. Longer means a bigger file.`
+                                                     : "Longer means a bigger file.",
+                                  L.st.durations_ms.filter(v => !L.rate || v <= top).map(v => [String(v), fmtMs(v), v === L.ms]));
       if (k == null) return;
       L.ms = +k; renderCapture();
     }
@@ -214,8 +221,9 @@
       const rr = el("div", "btnrow lg-two");
       add(rr, btn(L.rate ? fmtRate(L.rate) : "RATE", null, pickRate), btn(L.ms ? fmtMs(L.ms) : "LENGTH", null, pickMs));
       cCap.appendChild(rr);
-      const n = (L.rate || 0) * (L.ms || 0) / 1000, over = n > L.st.max_samples;
-      cCap.appendChild(el("div", over ? "bad" : "mut", n ? `${fmtM(n)} samples, one per ${fmtT(1 / L.rate)}${over ? " · over the limit" : ""}` : ""));
+      const n = (L.rate || 0) * (L.ms || 0) / 1000, over = !!n && L.ms > maxMs(L.rate);
+      cCap.appendChild(el("div", over ? "bad" : "mut", !n ? "" : over ? `${fmtRate(L.rate)} holds ${fmtMs(maxMs(L.rate))} at most: shorten it or lower the rate`
+                                                                    : `${fmtM(n)} samples, one per ${fmtT(1 / L.rate)}`));
       cCap.appendChild(forRow());
       // SWEEP only where a preset reads values: it says the inputs moved during the capture, so a reading that never
       // changes is flagged (READINGS)

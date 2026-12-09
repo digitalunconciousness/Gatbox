@@ -135,10 +135,12 @@ def main():
 
         print("status, presets, the list:")
         code, st, _ = call("GET", "/api/logic/status")
-        check("status: the caps measured on the Pi (24 MHz top, 2 s, 48 M samples), the analyzer seen in sysfs",
-              code == 200 and max(st["rates"]) == 24_000_000 and max(st["durations_ms"]) == 2000
-              and st["max_samples"] == 48_000_000 and st["usb"] == {"present": True, "usb_id": "0925:3881",
-                                                                     "product": "fx2lafw", "firmware": True})
+        check("status: the lengths measured on the Pi per rate (10 s up to 16 MHz, 2 s at 24 MHz), the analyzer seen in sysfs",
+              code == 200 and max(st["rates"]) == 24_000_000 and max(st["durations_ms"]) == 10000
+              and st["max_ms"] == {"1000000": 10000, "2000000": 10000, "4000000": 10000, "8000000": 10000,
+                                   "12000000": 10000, "16000000": 10000, "24000000": 2000}
+              and st["max_samples"] == 160_000_000 and st["usb"] == {"present": True, "usb_id": "0925:3881",
+                                                                      "product": "fx2lafw", "firmware": True})
         check("... no scan yet, nothing queued, sigrok-cli's version, the spool there",
               st["scan"] is None and st["device"] is None and not st["busy"] and st["sigrok"] == "sigrok-cli 0.7.2"
               and st["spool"])
@@ -221,6 +223,9 @@ def main():
             {"rate": 4_000_000, "ms": 100, "channels": ["D0"]})]
         check("a rate or length off the list, an unknown preset, machine, a long label, bad channels -> 400s and a 404",
               bad == [400, 400, 400, 404, 400, 400])
+        code, r, _ = call("POST", "/api/logic/capture", {"rate": 24_000_000, "ms": 5000})
+        check("24 MHz for 5 s, past what the Pi returned whole at that rate -> 400, saying so (C5), nothing queued",
+              code == 400 and "24 MHz holds 2 s at most" in r["error"] and not call("GET", "/api/logic/status")[1]["busy"])
         code, req, _ = call("POST", "/api/logic/capture", {"preset": "i2c", "rate": 4_000_000, "ms": 100, "label": "Gun X",
                                                            "machine": "gizmo-galaxy"})
         check("a good one -> 202, queued for the job", code == 202 and req["op"] == "capture" and req["machine"] == "gizmo-galaxy")

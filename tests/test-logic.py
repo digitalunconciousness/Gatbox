@@ -20,6 +20,7 @@ TOOL = os.path.join(REPO, "tools/gatbox-logic")
 FIX = os.path.join(REPO, "tests/fixtures/logic")
 T = tempfile.mkdtemp(prefix="gatbox-logic-job-")
 ROOT, SPOOL, DATA, LOG = f"{T}/logic", f"{T}/spool", f"{T}/data", f"{T}/sigrok.log"
+JOBTMP = f"{T}/tmp"                 # the job's own /tmp (PrivateTmp on the Pi): a capture lands here first
 passed = failed = 0
 
 
@@ -30,8 +31,9 @@ def check(name, ok):
 
 
 def env(**kw):
+    os.makedirs(JOBTMP, exist_ok=True)
     e = dict(os.environ, GATBOX_LOGIC=ROOT, GATBOX_LOGIC_SPOOL=SPOOL, GATBOX_DATA=DATA, GATBOX_API="http://127.0.0.1:9",
-             GATBOX_SIGROK=os.path.join(REPO, "tests/fake-sigrok-cli"), FAKE_SIGROK_LOG=LOG)
+             GATBOX_SIGROK=os.path.join(REPO, "tests/fake-sigrok-cli"), FAKE_SIGROK_LOG=LOG, TMPDIR=JOBTMP)
     e.update({k: str(v) for k, v in kw.items()})
     return e
 
@@ -159,12 +161,14 @@ def main():
           (m["readings"], m["pins"], m["expect"]) == (pr["readings"], {}, pr["expect"]))
     c = calls()
     cap = next(a for a in c if "-o" in a)
-    check("sigrok-cli got argv items, the output a hidden part file beside the capture",
+    check("sigrok-cli got argv items, and wrote into the job's own /tmp (RAM on the Pi), not the archive (Task 0: "
+          "the SD card cut long captures short)",
           cap[:6] == ["-d", "fx2lafw", "--config", "samplerate=4000000", "--samples", "400000"]
-          and os.path.basename(cap[-1]) == f".{cid}.sr.part" and os.path.dirname(cap[-1]) == f"{ROOT}/widget-wars")
-    check("the .sr is the analyzer's bytes", sha(f"{ROOT}/widget-wars/{cid}.sr") == sha(f"{FIX}/20261206_222102.sr"))
-    check("status: the capturing step said how long to expect", any(s["step"] == "capturing" for s in st["steps"])
-          and st.get("expect_s") == 1.6)
+          and os.path.dirname(os.path.dirname(cap[-1])) == JOBTMP and os.path.basename(cap[-1]) == f"{cid}.sr")
+    check("the .sr is the analyzer's bytes, copied into the archive; nothing left in /tmp",
+          sha(f"{ROOT}/widget-wars/{cid}.sr") == sha(f"{FIX}/20261206_222102.sr") and os.listdir(JOBTMP) == [])
+    check("status: the capturing step said how long to expect, then the copy into the archive",
+          [s["step"] for s in st["steps"]][-3:] == ["capturing", "checking", "filing"] and st.get("expect_s") == 1.6)
 
     code, st2 = job({"op": "capture", "rate": 4_000_000, "ms": 100, "label": "Gun X", "machine": "widget-wars"})
     cid2 = st2["result"]["id"]
@@ -177,6 +181,11 @@ def main():
     check("a short capture is filed and flagged, never passed off as whole",
           st["state"] == "done" and st["result"]["short"] and m["samples"] == 400_000 and m["samples_requested"] == 1_000_000
           and "got 400000 of 1000000" in m["short"])
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 10000, "label": "sweep", "machine": ""})
+    m = sidecar(f"_unassigned/{st['result']['id']}.json")
+    check("4 MHz for 10 s is asked for (C4: a gun sweep), and filed as asked",
+          st["state"] == "done" and m["duration_ms"] == 10000 and m["samples_requested"] == 40_000_000
+          and calls()[0][4:6] == ["--samples", "40000000"])
     check("no machine: _unassigned", m["machine"] == "" and os.path.exists(f"{ROOT}/_unassigned/{cid3}.sr"))
 
     print("a capture that fails:")
@@ -188,12 +197,17 @@ def main():
     check("claimed by something else: 'close PulseView'", st["state"] == "stopped" and "PulseView" in st["hint"])
     code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="empty")
     check("no file: stopped", st["state"] == "stopped" and "no file" in st["error"])
+    code, st = job({"op": "capture", "rate": 24_000_000, "ms": 1000, "machine": ""}, FAKE_SIGROK_CAPTURE="empty")
+    check("... at 24 MHz, where Task 0 saw it happen in the first second: capture again, or 16 MHz",
+          st["state"] == "stopped" and "16 MHz" in (st["hint"] or ""))
     code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": ""}, FAKE_SIGROK_CAPTURE="hang",
                    GATBOX_LOGIC_TIMEOUT=1)
     check("a hung sigrok-cli: stopped after the timeout, told to replug", st["state"] == "stopped"
           and "didn't finish" in st["error"] and "unplug" in st["hint"])
-    check("... and none of those left a file or a part file", tree() == before)
+    check("... and none of those left a file or a part file, in the archive or in /tmp", tree() == before
+          and os.listdir(JOBTMP) == [])
     for bad, why in (({"rate": 3_000_000, "ms": 100}, "rate"), ({"rate": 4_000_000, "ms": 7}, "duration"),
+                     ({"rate": 24_000_000, "ms": 5000}, "24 MHz holds 2 s at most"),
                      ({"rate": 24_000_000, "ms": 2000, "machine": "../roms"}, "machine")):
         code, st = job(dict({"op": "capture", "machine": ""}, **bad))
         check(f"bad request ({why}): stopped, nothing run", st["state"] == "stopped" and why in st["error"]

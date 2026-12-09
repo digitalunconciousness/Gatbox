@@ -3,6 +3,8 @@
 
     gatbox-logic import DIR [--machine SLUG] [--dry-run]   copy the laptop tool's .sr + .json pairs into the archive
     gatbox-logic scan                                      look for the analyzer, as the dashboard's SCAN does
+    gatbox-logic report SR|DIR... [--preset ID]... [--names D0=/WR,...] [--json]
+                                                           a capture's CHECKS and READINGS as text; writes nothing
     gatbox-logic --job REQUEST --status STATUS             gatbox-logic.service (gatbox-logic.path starts it)
 
 gatbox-web never opens the analyzer. It writes <spool>/request.json; gatbox-logic.path starts gatbox-logic.service as
@@ -458,6 +460,119 @@ def import_dir(src, root, machine=None, dry=False, say=print):
     return counts
 
 
+# ---------------------------------------------------------------------------------------------------------- report
+def parse_names(text):
+    """--names D0=/WR,D1=/CS: {id: signal}. Every channel the option leaves out has no name."""
+    out = {}
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        cid, eq, sig = part.partition("=")
+        cid = cid.strip().upper()
+        if not eq or not logic.is_channel_id(cid) or not sig.strip():
+            raise ValueError("--names: D0=/WR,D1=/CS ... (got %r)" % part)
+        out[cid] = sig.strip()
+    return out
+
+
+def report_files(paths):
+    """The .sr files named, a folder's in name order (its subfolders too)."""
+    out = []
+    for p in paths:
+        if os.path.isdir(p):
+            for d, subs, files in os.walk(p):
+                subs.sort()
+                out += [os.path.join(d, f) for f in sorted(files) if f.endswith(".sr")]
+        else:
+            out.append(p)
+    return out
+
+
+def report_one(sr, presets, preset_ids, names):
+    """CHECKS and READINGS for one capture file, as the LOGIC tab reads them. PRESET_IDS: take the checks, readings
+    and expectations from these presets instead of the sidecar's; NAMES: these channel names instead of the
+    sidecar's. Reads the .sr and the .json beside it; writes nothing."""
+    js = sr[:-3] + ".json" if sr.endswith(".sr") else sr + ".json"
+    try:
+        with open(js, encoding="utf-8") as f:
+            meta = json.load(f)
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    nm = names if names is not None else L.clean_channels(meta.get("channels") or {})
+    if preset_ids:
+        checks = [c for pid in preset_ids for c in presets[pid].get("checks") or []]
+        sets = [r for pid in preset_ids for r in presets[pid].get("readings") or []]
+        expect = {}
+        for pid in preset_ids:
+            expect.update(presets[pid].get("expect") or {})
+        legacy = None
+    else:
+        parts = L.preset_parts(meta, presets)
+        checks, sets, expect, legacy = meta.get("checks") or [], parts["readings"], parts["expect"], meta.get("preset") or None
+    cap = L.load(sr)
+    lines = logic.line_states(cap)
+    return {"file": sr, "samplerate": cap.samplerate, "nsamples": cap.nsamples, "names": nm,
+            "names_from": "--names" if names is not None else "the sidecar" if meta else "none (no sidecar)",
+            "from": ("--preset " + " ".join(preset_ids)) if preset_ids else "the sidecar (preset %s)" % (meta.get("preset") or "none"),
+            "lines": lines, "quiet": not any(v["state"] == "moving" for v in lines.values()),
+            "issues": logic.expectations(lines, nm, expect),
+            "checks": logic.run_checks(cap, checks, nm, legacy),
+            "readings": logic.run_readings(cap, sets, nm, bool(meta.get("sweep")))}
+
+
+def _us(s):
+    return "%.1f us" % (s * 1e6)
+
+
+def report_text(r):
+    """One capture's report, for a person to read against a record."""
+    sr = r["samplerate"]
+    out = ["== %s  (%g MHz, %d samples, %.1f ms)" % (os.path.basename(r["file"]), sr / 1e6, r["nsamples"], r["nsamples"] / sr * 1e3),
+           "names (%s): %s" % (r["names_from"], " · ".join("%s %s" % (k, v) for k, v in sorted(r["names"].items())) or "none"),
+           "checks and readings from %s" % r["from"],
+           "lines: " + " · ".join("%s %s" % (k, v["state"].upper()) for k, v in sorted(r["lines"].items()))]
+    if r["quiet"]:
+        out.append("!! No edges on any channel: board off, or every hook off? (no verdicts)")
+        return "\n".join(out)
+    out += ["!! " + i["text"] for i in r["issues"]]
+    out.append("CHECKS" + ("" if r["checks"] else ": none"))
+    for c in r["checks"]:
+        used = " · judged on " + ", ".join("%s=%s" % kv for kv in c.get("map", {}).items()) if c.get("map") else ""
+        if c.get("error"):
+            out.append("  %s: %s" % (c["name"], c["error"]))
+        elif c.get("not_clipped"):
+            out.append("  %s: NOT CLIPPED: %s%s" % (c["name"], ", ".join(c["not_clipped"]), used))
+        else:
+            judged = c["pass"] + c["warn"] + c["fail"]
+            v = ("NOTHING TO CHECK" if not c["a_count"] else "%d / %d FAIL" % (c["fail"], judged) if c["fail"]
+                 else "%d / %d SLOW" % (c["warn"], judged) if c["warn"] else "%d / %d PASS" % (c["pass"], judged))
+            lat = c.get("lat")
+            took = " · took %s · %s · %s (min · avg · max)" % (_us(lat["min"]), _us(lat["avg"]), _us(lat["max"])) if lat else ""
+            out.append("  %s: %s%s%s%s" % (c["name"], v, took, " · ungated (%s not clipped)" % c["ungated"] if c.get("ungated") else "", used))
+    out.append("READINGS" + ("" if r["readings"] else ": none"))
+    for x in r["readings"]:
+        word = {"rise": "rise", "fall": "fall", "any": "edge"}[x["edge"]]
+        head = "  %s: at each %s %s, %s it" % (x["name"], x["ref"], word, x["at"])
+        if x["error"]:
+            out.append(head + ": " + x["error"])
+            continue
+        out.append(head + ": %d readings%s%s" % (x["n"], " (the first %d only)" % x["n"] if x["capped"] else "",
+                                                  " · " + ", ".join(x["flags"]) if x["flags"] else ""))
+        if x["partial"]:
+            out.append("    not clipped: %s (each value may be up to %d higher)"
+                       % (", ".join(m["signal"] for m in x["missing"]), x["missing_weight"]))
+        if x["slot_note"]:
+            out.append("    " + x["slot_note"])
+        for sl in x["slots"]:
+            out.append("    %s: %d readings, %d to %d, spread %d" % (sl["name"], sl["n"], sl["min"], sl["max"], sl["spread"]))
+        for b in x["bits"]:
+            out.append("    %s (%s): %d zeros, %d ones%s" % (b["signal"], b["ch"], b["n0"], b["n1"],
+                                                              " · STUCK %d" % b["stuck"] if b["stuck"] is not None else ""))
+    return "\n".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--job", help=argparse.SUPPRESS)
@@ -468,6 +583,12 @@ def main():
     imp.add_argument("--machine", help="file them all under this roster slug ('' for _unassigned)")
     imp.add_argument("--dry-run", action="store_true", help="say what would be imported, copy nothing")
     sub.add_parser("scan", help="look for the analyzer")
+    rp = sub.add_parser("report", help="a capture's CHECKS and READINGS as text (reads only)")
+    rp.add_argument("paths", nargs="+", metavar="SR|DIR", help=".sr files, or folders of them")
+    rp.add_argument("--preset", action="append", default=[], metavar="ID",
+                    help="take the checks, readings and expectations from this preset (repeat for several)")
+    rp.add_argument("--names", help="these channel names instead of the sidecar's, e.g. D0=/WR,D1=/CS,D4=DB7")
+    rp.add_argument("--json", action="store_true", help="the results as JSON")
     args = ap.parse_args()
     # The archive is shared by the owner (import) and gatbox-logic.service, both in group gatbox-logic, and
     # /srv/gatbox/logic is setgid: a folder either one makes must stay writable by the other.
@@ -485,6 +606,30 @@ def main():
             c = import_dir(args.dir, root, args.machine, args.dry_run)
             print("%d imported, %d skipped, %d bad" % (c["imported"], c["skipped"], c["bad"]))
             return 1 if c["bad"] else 0
+        if args.cmd == "report":
+            try:
+                names = parse_names(args.names) if args.names is not None else None
+            except ValueError as e:
+                ap.error(str(e))
+            presets = L.load_presets()
+            bad = [p for p in args.preset if p not in presets]
+            if bad:
+                ap.error("no preset %s (there are: %s)" % (", ".join(bad), ", ".join(presets)))
+            files = report_files(args.paths)
+            if not files:
+                ap.error("no .sr file in %s" % " ".join(args.paths))
+            res, rc = [], 0
+            for sr in files:
+                try:
+                    res.append(report_one(sr, presets, args.preset, names))
+                except (OSError, RuntimeError, ValueError) as e:
+                    res.append({"file": sr, "error": str(e)})
+                    rc = 1
+            if args.json:
+                print(json.dumps(res, indent=1))
+            else:
+                print("\n\n".join(report_text(r) if "error" not in r else "== %s: %s" % (r["file"], r["error"]) for r in res))
+            return rc
         if args.cmd == "scan":
             with Lock(SPOOL if os.path.isdir(SPOOL) else "/tmp"):
                 r = L.scan()

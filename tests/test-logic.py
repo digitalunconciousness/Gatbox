@@ -2,7 +2,8 @@
 """The LOGIC capture job (tools/gatbox-logic) against tests/fake-sigrok-cli: no analyzer, temp dirs only, invented
 machines. The request -> running -> status files as gatbox-logic.service runs them; captures filed, flagged short,
 refused (no firmware, busy, empty, hung, bad requests); scans; edits and moves that never overwrite; the lock; and
-`gatbox-logic import` of the laptop tool's captures (checked, never twice, the source left as it was).
+`gatbox-logic import` of the laptop tool's captures (checked, never twice, the source left as it was); and
+`gatbox-logic report`, the cross-check that reads captures and writes nothing.
     python3 tests/test-logic.py        (bash tests/test-logic.sh runs it with the logic.py unit tests)
 """
 import fcntl
@@ -68,6 +69,67 @@ def sidecar(rel):
 def sha(path):
     with open(path, "rb") as f:
         return hashlib.sha1(f.read()).hexdigest()
+
+
+def report_section(real):
+    """`gatbox-logic report` on three captures made by tests/logic_t2.py, each clipped as one of the T2 record's Dec 9
+    captures was, with the laptop tool's sidecar (the generic preset's names, which didn't match the clips). It must
+    give the record's answers once the names are the clips' (--names), and write nothing."""
+    sys.path.insert(0, os.path.join(REPO, "tests"))
+    import logic_t2 as t2
+    src = f"{T}/dec9"
+    os.makedirs(src)
+    wrong = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR", "D4": "DB0", "D5": "DB1", "D6": "DB2", "D7": "DB3"}
+    layouts = {"20261209_000100": {"D0": "/WR", "D1": "/CS", "D2": "/RD", "D3": "/INTR", "D4": "DB7"},     # five pins, still
+               "20261209_000200": {"D0": "/WR", "D1": "DB6", "D2": "DB4", "D3": "DB2"},                  # still
+               "20261209_000300": {"D0": "DB0", "D1": "DB5", "D2": "DB3", "D3": "DB1"}}                  # no /WR, no /RD
+    for cid, clip in layouts.items():
+        with open(f"{src}/{cid}.sr", "wb") as f:
+            f.write(t2.sr_bytes(t2.capture(24_000_000, 250, clip, t2.dead)))
+        with open(f"{src}/{cid}.json", "w") as f:
+            json.dump({"id": cid, "samplerate": 24_000_000, "preset": "adc0844", "channels": wrong, "source": "laptop"}, f)
+    sums = {f: sha(f"{src}/{f}") for f in os.listdir(src)}
+    e = env(GATBOX_SIGROK=real)
+
+    def rep(*args):
+        r = subprocess.run(["python3", TOOL, "report", *args], capture_output=True, text=True, env=e, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def names(clip):
+        return ",".join("%s=%s" % kv for kv in clip.items())
+    code, out = rep(f"{src}/20261209_000100.sr", "--names", names(layouts["20261209_000100"]),
+                    "--preset", "adc0844-t2", "--preset", "adc0844-t2-readings", "--json")
+    r = json.loads(out)[0] if code == 0 else {}
+    conv = (r.get("checks") or [{}])[0]
+    res = (r.get("readings") or [{}])[0]
+    db7 = next((b for b in res.get("bits") or [] if b["signal"] == "DB7"), {})
+    check("12:33:59's clips, named as clipped: the handshake checks PASS by name, conversion 29.5 us, DB7 = 0 in all 56 readings",
+          code == 0 and all(c.get("fail") == 0 and c.get("pass", 0) > 0 for c in r["checks"]) and conv["map"] == {"/WR": "D0", "/INTR": "D3", "/CS": "D1"}
+          and 29.3e-6 < conv["lat"]["min"] <= conv["lat"]["max"] < 29.7e-6
+          and res["n"] == 56 and db7.get("n0") == 56 and db7.get("stuck") == 0 and res["partial"] and res["missing_weight"] == 127)
+    code, out = rep(f"{src}/20261209_000100.sr", "--preset", "adc0844-t2")
+    check("... with the sidecar's names instead (/CS and /WR swapped), the report says so by judging other channels",
+          code == 0 and "judged on /WR=D1" in out)
+    code, out = rep(f"{src}/20261209_000200.sr", "--names", names(layouts["20261209_000200"]),
+                    "--preset", "adc0844-t2-readings", "--preset", "adc0844", "--json")
+    r = json.loads(out)[0] if code == 0 else {"readings": []}
+    by = {x["name"]: {b["signal"]: b for b in x["bits"]} for x in r["readings"] if not x["error"]}
+    check("13:28:02's clips: DB6, DB4 and DB2 = 0 at every /WR fall, and MA2 (DB2) = 1 at every /WR rise",
+          code == 0 and all(by["Result"][b]["stuck"] == 0 and by["Result"][b]["n0"] == 56 for b in ("DB6", "DB4", "DB2"))
+          and by["Channel select"]["DB2"]["stuck"] == 1 and by["Channel select"]["DB2"]["n1"] == 56)
+    code, out = rep(f"{src}/20261209_000300.sr", "--names", names(layouts["20261209_000300"]),
+                    "--preset", "adc0844-t2-readings", "--preset", "adc0844")
+    check("13:32:07's clips (no /WR, no /RD): READINGS says there's no reference edge, and reads nothing",
+          code == 0 and "Result: at each /WR fall, before it: no reference edge: /WR isn't clipped" in out
+          and "Channel select: at each /WR rise, before it: no reference edge: /WR isn't clipped" in out
+          and "readings," not in out)
+    code, out = rep(src, "--preset", "adc0844-t2-readings")
+    check("a folder: every .sr in it, in name order", code == 0 and [ln.split()[1] for ln in out.splitlines() if ln.startswith("== ")]
+          == ["20261209_000100.sr", "20261209_000200.sr", "20261209_000300.sr"])
+    check("... and nothing written: the folder holds the same files, byte for byte",
+          {f: sha(f"{src}/{f}") for f in os.listdir(src)} == sums)
+    bad = [rep(f"{src}/20261209_000100.sr", *a)[0] for a in (["--names", "D9=/WR"], ["--names", "D0"], ["--preset", "nope"])]
+    check("--names with a channel that isn't one, or no name, and an unknown preset: refused (2)", bad == [2, 2, 2])
 
 
 def main():
@@ -303,6 +365,13 @@ def main():
     r = subprocess.run(["python3", TOOL, "import", src2, "--machine", "not-on-the-roster"], capture_output=True, text=True,
                        env=env(), timeout=60)
     check("--machine that isn't on the roster: refused", r.returncode == 2 and "isn't in the roster" in r.stderr)
+
+    print("report (Task 7's cross-check, on synthetic captures clipped as the owner's Dec 9 ones were):")
+    real = shutil.which("sigrok-cli")
+    if not real:
+        print("  skip  (no sigrok-cli to read the captures: apt install sigrok-cli)")
+    else:
+        report_section(real)
 
     print(f"\n{passed} passed, {failed} failed")
     shutil.rmtree(T, ignore_errors=True)

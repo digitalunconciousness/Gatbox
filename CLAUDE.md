@@ -76,18 +76,25 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   layers in `profiles.machine_specs()`: specs file < confirmed (`machine-specs-confirmed.json`) < actual window
   (`machine-actuals.json`), both in /var/lib/gatbox-web.
 - LOGIC (the logic analyzer, `docs/plans/2026-12-07-logic.md`): `gatbox-logic` + `gatbox-logic.path/.service` (user
-  gatbox-logic, plugdev only: the analyzer, `/srv/gatbox/logic` and its spool) is the dump job's pattern. gatbox-web writes
-  `/var/spool/gatbox-logic/request.json`; ops `scan`, `capture` (sigrok-cli as argv items, the samples counted from the file,
-  a short capture filed and flagged) and `meta` (label, notes, channel names, FILE UNDER: gatbox-web only reads the
-  archive). Captures: `/srv/gatbox/logic/<slug>/<id>.sr` + `.json` (`_unassigned` for none), ids unique across the archive,
-  never overwritten; the folder is the truth for the machine. `gatbox-logic import DIR` files the laptop's captures
-  (`source: laptop`, `clock: host`). Analysis is `gatboxlib/logic.py` (pure, from the laptop tool), everything else
+  gatbox-logic, plugdev only: the analyzer, `/srv/gatbox/logic` and its spool) is the dump job's pattern. gatbox-web
+  writes `/var/spool/gatbox-logic/request.json`; ops `scan`, `capture` (sigrok-cli as argv items, writing into the job's
+  own /tmp, then the file copied into the archive: written straight to the SD card, long captures came back short; the
+  samples counted from the file, a short capture filed and flagged; each rate's longest length in `logicio.MAX_MS`,
+  measured on the Pi: 10 s up to 16 MHz, 2 s at 24 MHz), `clipcheck` (CLIP CHECK: 100 ms at 4 MHz, not kept: which lines
+  move) and `meta` (label, notes, channel names, SWEEP, FILE UNDER: gatbox-web only reads the archive). Captures:
+  `/srv/gatbox/logic/<slug>/<id>.sr` + `.json` (`_unassigned` for none), ids unique across the archive, never
+  overwritten; the folder is the truth for the machine. `gatbox-logic import DIR` files the laptop's captures (`source:
+  laptop`, `clock: host`). Analysis is `gatboxlib/logic.py` (pure, from the laptop tool), everything else
   `gatboxlib/logicio.py`; presets in `data/gatbox-logic-presets.json`. `gatboxweb/logic.py` serves `/api/logic/*` and
   `/logic/<id>.sr` and reads captures with sigrok-cli itself; it never opens the analyzer. The dashboard's LOGIC tab is
-  `web/dash/logic.js` (on the 7″ the nav runs the full height beside the header, so nine tabs fit at 56 px). A capture is
-  a read, and it may start from a phone (PHONE_WRITES). `tools/gatbox-logic-desk` is the same tab and job on a laptop
-  for a job away from the Pi: it serves the checkout's own `logic.js` and `dash.css`, and `tests/test-logic-desk.py`
-  fails when its routes or host drift from gatbox-web's.
+  `web/dash/logic.js` (on the 7″ the nav runs the full height beside the header, so nine tabs fit at 56 px). LOGIC v2
+  (`docs/plans/2026-12-09-logic-v2.md`): checks and READINGS name signals, not channels (an old sidecar's ids go through
+  a frozen copy of the first map); READINGS reads values at a reference edge, per slot, with sparklines; presets carry
+  pins and expectations; the tab labels the channels 1 to 8 as the analyzer's sticker does, or 0 to 7 (a gatbox-web
+  setting: sidecars, presets and decoder specs keep sigrok's D0 to D7); `gatbox-logic report` prints a capture's CHECKS
+  and READINGS and writes nothing. A capture is a read, and it may start from a phone (PHONE_WRITES).
+  `tools/gatbox-logic-desk` is the same tab and job on a laptop for a job away from the Pi: it serves the checkout's own
+  `logic.js` and `dash.css`, and `tests/test-logic-desk.py` fails when its routes or host drift from gatbox-web's.
 - WRITES and RECORDS (`docs/plans/2026-12-08-write-log-and-records.md`): WRITES (SYSTEM → Hardware writes) is an index over
   the two hardware-write logs, one writer each: `burns.jsonl` (gatbox-dump) and `<store>/writes.jsonl` (gatbox-disk: WRITE,
   RESTORE, FORMAT and HOLES lines; listed only while the store is mounted). `gatboxlib/writelog.py` merges them,
@@ -206,6 +213,13 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
+**LOGIC v2, built 2026-12-09 on `logic-v2`, not merged.** What the T2 gun board's job (2026-12-09) showed the tab lacked:
+checks by signal name, READINGS, the T2 presets, 5 s and 10 s, CLIP CHECK and the channels labelled 1 to 8 (Components,
+above; the owner's answers are in the spec). Its Task 0 on the Pi (BRINGUP) found the SD card, not the MEGA4, cut long
+captures short: written to /tmp, every rate up to 16 MHz returned 10 s whole and 24 MHz 2 s, so a capture goes through the
+job's /tmp and the 48 M cap became a length per rate. Still to do: her cross-check of the Dec 9 captures on the laptop
+(`gatbox-logic report`), sticker 1 = D0 on the GPIO17 test signal, then the merge and install.
+
 **LOGIC (the logic analyzer), built 2026-12-07, merged and installed on the Pi 2026-12-08 (the owner's word; the first capture
 on the 7″ and the import of the 12-06 captures are still to do).** The FX2 analyzer's first job (2026-12-06) ran
 from the owner's laptop with the stand-alone gatbox-logic 0.1.0; this ports it into a job, an archive, an API and a ninth
@@ -213,7 +227,7 @@ tab (Components, above). The owner's answers (2026-12-07): no MEGA4 arming (the 
 tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed, the rule 6 line on firmware, meta edits
 through the job, and a ninth tab rather than LOGIC inside DUMP. Task 0 and 0b on the Pi are in BRINGUP: without
 `sigrok-firmware-fx2lafw` every capture failed; with it, 8 to 24 MHz for 250 ms to 2 s each returned every sample asked for,
-so the cap is 48 M samples. The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
+so the cap was 48 M samples (LOGIC v2 made it a length per rate). The packaged libsigrok udev rules give the analyzer to plugdev, so there is no rule of ours.
 
 **The integrity sweep and REFERENCES, built 2026-12-08 on `sweep-fixtures`, merged that evening (#111), installed on the Pi and the archive the same evening; the first complete pass on the Pi (2026-12-09) found all nine images and the CHD good, and the archive's all 387 of its files and images.** The owner's picks of 2026-12-08 (Components,
 above). Her answers: weekly per image, the deck sends a damaged archive copy again when its own matched, the FOR machine's references

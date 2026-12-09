@@ -1,7 +1,7 @@
 {
   "adc0844": {
     "name": "ADC0844 (any board)",
-    "for": "ADC0844/0848 analog inputs: the handshake, the channel select and the result's low four bits. For the T2 gun board, use the two T2 signals.",
+    "for": "Any ADC0844 or 0848: the handshake, the channel select and the result's low four bits.",
     "channels": {
       "D0": "/CS",
       "D1": "/WR",
@@ -296,7 +296,7 @@
     },
     "rate": 4000000,
     "ms": 100,
-    "clip": "Pi self-test: CH0 → header pin 3 (SDA), CH1 → pin 5 (SCL), GND → pin 6. Run i2cdetect -y 1 during the capture.",
+    "clip": "Pi self-test: the SDA hook (the clip map says which) → header pin 3, the SCL hook → pin 5, GND → pin 6. Run i2cdetect -y 1 during the capture.",
     "checks": [],
     "decoder": "i2c:scl=D1:sda=D0"
   },
@@ -326,7 +326,7 @@
     "decoder": ""
   },
   "blank": {
-    "name": "Blank (CH0–CH7)",
+    "name": "Blank (8 channels)",
     "for": "Anything else: name the channels yourself",
     "channels": {
       "D0": "",

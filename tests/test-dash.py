@@ -2674,6 +2674,19 @@ def main():
             check("... beside CURRENT on the 7\", the whole name shows (two lines), and the button stays 56 px",
                   q("(() => { const b = document.querySelector('#v-logic .lg-for button'), t = b.querySelector('.lg-clamp'); "
                     "return !!t && t.scrollHeight <= t.clientHeight + 1 && b.getBoundingClientRect().height <= 57; })()"))
+            maprows = "[...document.querySelectorAll('#v-logic .lg-map .lg-ch')]"
+            maplabels = f"{maprows}.map(b => b.querySelector('.lg-l1 .mut').textContent).join(' ')"
+            check("LOGIC: the clip map counts CH1 to CH8, as the analyzer's sticker does",
+                  q(maplabels) == "CH1 CH2 CH3 CH4 CH5 CH6 CH7 CH8")
+            check("LOGIC: CLIP CHECK beside CAPTURE, and SWEEP beside LABEL for a signal that reads values",
+                  q("[...document.querySelectorAll('#v-logic .lg-gorow button')].map(b => b.textContent).join('|')") == "CLIP CHECK|CAPTURE"
+                  and q(lbtn(".lg-side", "SWEEP: NO") + " !== undefined"))
+            q(lbtn(".lg-side", "LABELS 1–8 (sticker)") + ".click()")
+            check("LOGIC: LABELS → 0 to 7 (sigrok's count), kept by gatbox-web rather than the browser",
+                  settles(c, f"{maplabels} === 'CH0 CH1 CH2 CH3 CH4 CH5 CH6 CH7'", 10)
+                  and api("GET", "/api/logic/status")["labels"] == "0-7")
+            q(lbtn(".lg-side", "LABELS 0–7 (sigrok)") + ".click()")
+            check("... and back to 1 to 8", settles(c, f"{maplabels} === 'CH1 CH2 CH3 CH4 CH5 CH6 CH7 CH8'", 10))
             shot("40a-logic-ready")
             q(lbtn(".lg-side", "CAPTURE") + ".click()")
             c.wait("!!document.querySelector('#v-logic .lg-bar')", 10)
@@ -2689,6 +2702,19 @@ def main():
                   and "60 / 60 PASS" in lpane() and q("document.querySelector('#v-logic .lg-empty').classList.contains('hide')")
                   and text("#v-logic .lg-readout").startswith("view "))
             shot("40c-logic-captured")
+            q(lbtn(".lg-side", "CLIP CHECK") + ".click()")
+            check("LOGIC: CLIP CHECK queues a short look: CHECKING… on the button and the pill",
+                  settles(c, f"{pill} === 'CHECKING'", 10) and q(lbtn(".lg-side", "CHECKING…") + " !== undefined"))
+            c.wait("document.querySelector('#v-logic .lg-side').textContent.includes('Lit by the CLIP CHECK')", 30)
+            check("... then the clip map lights from it (CH1 to CH4 MOVING, CH5 to CH8 LOW, all as the signal expects), and nothing is filed",
+                  q(f"{maprows}.map(b => (b.querySelector('.lg-state') || {{}}).textContent).join(' ')")
+                  == "MOVING MOVING MOVING MOVING LOW LOW LOW LOW"
+                  and "CLIP CHECK: 4 moving · 0 HIGH · 4 LOW" in text("#v-logic .lg-side")
+                  and not q("document.querySelector('#v-logic .lg-ch.lg-miss')")
+                  and len([x for x in api("GET", "/api/logic/captures?machine=gauntlet-legends") if "EXAMPLE" not in x["id"]]) == 1)
+            q("[...document.querySelectorAll('#v-logic h2')].find(h => h.textContent === 'CLIP MAP').scrollIntoView()")
+            shot("40c2-logic-clipcheck")
+            q("document.querySelector('#v-logic .lg-side').scrollTop = 0")
             q(lbtn(".lg-side", "ALL") + ".click()")
             c.wait(f"!!{caprow('t2 healthy')}", 10)
             q(f"{caprow('t2 healthy')}.click()")
@@ -2704,6 +2730,42 @@ def main():
                   settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('FAIL 1 of 60') && "
                              "document.querySelector('#v-logic .lg-readout').textContent.includes(' A ')", 10))
             shot("40d-logic-dead-adc")
+            q(f"{caprow('t2 cycle dead')}.click()")
+            check("LOGIC: READINGS: a capture with values and no timing checks opens there; the dead T2 cycle reads ALL ZERO, "
+                  "every bit STUCK 0, four guns, and says DB0 isn't clipped",
+                  settles(c, "document.querySelector('#v-logic .lg-tabs button.on').textContent === 'READINGS' && "
+                             "document.querySelector('#v-logic .lg-pane').textContent.includes('ALL ZERO')", 20)
+                  and lpane().count("STUCK 0") == 7 and "DB0 isn't clipped: each value may be up to 1 higher" in lpane()
+                  and all(f"Gun {g} {a}" in lpane() for g in (1, 2) for a in "XY") and "54 · 0–0 · spread 0" in lpane())
+            shot("40f-logic-readings-dead")
+            q(f"{caprow('t2 cycle healthy')}.click()")
+            check("... the healthy one: each gun's readings move as it sweeps, and no flag",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('54 · 22–170 · spread 148')", 20)
+                  and all(w in lpane() for w in ("54 · 60–168 · spread 108", "54 · 84–168 · spread 84", "54 · 46–170 · spread 124"))
+                  and "ALL ZERO" not in lpane() and "NO CHANGE" not in lpane() and "STUCK" not in lpane())
+            q("[...document.querySelectorAll('#v-logic .lg-rdnav button')].find(b => b.getAttribute('aria-label') === 'Gun 1 Y: the next reading').click()")
+            check("... ▶ on Gun 1 Y: its first reading (60), with the waveform there and cursor A on the sample read",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('#1 of 54: 60') && "
+                             "document.querySelector('#v-logic .lg-readout').textContent.includes(' A ')", 10))
+            q("(() => { const k = [...document.querySelectorAll('#v-logic .lg-spark canvas')][0], r = k.getBoundingClientRect(); "
+              "k.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: r.right - 2, clientY: r.top + r.height / 2})); })()")
+            check("... a tap at the right end of Gun 1 X's line picks its last reading",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('#54 of 54:')", 10))
+            check("LOGIC on the 7\": READINGS' ◀ ▶ and lines are 56 px targets, and the pane scrolls nothing sideways",
+                  q("[...document.querySelectorAll('#v-logic .lg-rdnav button, #v-logic .lg-spark')].every(e => e.getBoundingClientRect().height >= 55.5)")
+                  and q("(() => { const e = document.querySelector('#v-logic .lg-pane'); return e.scrollWidth <= e.clientWidth + 1; })()"))
+            q(lbtn(".lg-pane", "◀") + ".scrollIntoView({block: 'nearest'})")
+            shot("40g-logic-readings-healthy")
+            q(lbtn(".lg-tabs", "INFO") + ".click()")
+            check("... INFO says it was a sweep, with SWEEP to change that",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('yes: the inputs moved while it captured')", 10)
+                  and q(lbtn(".lg-pane", "SWEEP: YES") + " !== undefined"))
+            q(f"{caprow('20261206_221855')}.click()")
+            q(lbtn(".lg-tabs", "CHECKS") + ".click()")
+            check("LOGIC: a capture with no edges on any channel: the banner, and no verdicts",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('No edges on any channel: board off, or every hook off?')", 20)
+                  and "No verdicts on a capture where nothing moved" in lpane() and "PASS" not in lpane() and "FAIL" not in lpane())
+            shot("40h-logic-no-edges")
             q(f"{caprow('20261206_222425')}.click()")
             c.wait("document.querySelector('#v-logic .lg-caps .row.on') && "
                    "document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('20261206_222425')", 20)
@@ -3391,6 +3453,16 @@ def main():
                              "document.querySelector('#v-logic .lg-side').getBoundingClientRect().bottom - 1"))
             c.eval("document.querySelector('#v-logic .lg-main').scrollIntoView()")
             c.shot(os.path.join(OUT, "41-phone-logic.png"))
+            for nm, sh in (("t2 cycle dead", "41b-phone-readings-dead"), ("t2 cycle healthy", "41c-phone-readings-healthy")):
+                c.eval(f"[...document.querySelectorAll('#v-logic .lg-caps .row')].find(r => r.textContent.includes('{nm}')).click()")
+                c.wait(f"document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('{nm}') && "
+                       "document.querySelector('#v-logic .lg-pane').textContent.includes('readings at each')", 20)
+                time.sleep(0.5)
+                c.eval("document.querySelector('#v-logic .lg-tabs').scrollIntoView()")
+                c.shot(os.path.join(OUT, sh + ".png"))
+            check("phone: READINGS fits a phone: nothing scrolls sideways, and each gun's line spans the pane",
+                  c.eval("document.documentElement.scrollWidth <= 391")
+                  and c.eval("[...document.querySelectorAll('#v-logic .lg-spark')].every(e => e.getBoundingClientRect().width > 280)"))
 
     wlog = open(f"{T}/web.log").read()
     werr = [ln for ln in wlog.splitlines() if any(k in ln for k in ("Traceback", "error on", "live: ", "Error"))]

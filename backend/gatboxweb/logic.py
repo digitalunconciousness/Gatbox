@@ -76,8 +76,20 @@ def status():
             "busy": queued or running, "queued": queued, "running": running, "request": request,
             "status": _read("status.json"), "spool": os.path.isdir(config.LOGIC_SPOOL), "dir": config.LOGIC,
             "rates": logicio.RATES, "durations_ms": logicio.DURATIONS_MS, "max_samples": logicio.MAX_SAMPLES,
-            "max_edges": MAX_EDGES, "clipcheck": _read("clipcheck.json"), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
+            "max_edges": MAX_EDGES, "clipcheck": _clipcheck(), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
             "labels": settings()["labels"]}
+
+
+def _clipcheck():
+    """The last CLIP CHECK, with its age by the Pi's clock (a phone's clock may differ)."""
+    cc = _read("clipcheck.json")
+    if not isinstance(cc, dict):
+        return None
+    try:
+        cc["age_s"] = max(0, round(time.time() - float(cc["epoch"])))
+    except (KeyError, TypeError, ValueError):
+        cc["age_s"] = None
+    return cc
 
 
 # The tab's channel labels (the owner, 2026-12-09): 1 to 8 as on the analyzer's sticker, or 0 to 7 as sigrok counts.
@@ -253,26 +265,13 @@ def load(cid):
     return cap
 
 
-def _preset_parts(m):
-    """What a sidecar keeps of its preset (readings, pins, expect), from the preset it names when it is older than
-    those (rule 14: an old sidecar is read as it is, never rewritten). A preset that is gone gives nothing."""
-    parts = {k: m[k] for k in ("readings", "pins", "expect") if k in m}
-    if len(parts) < 3:
-        try:
-            pr = logicio.load_presets().get(m.get("preset") or "") or {}
-        except (OSError, ValueError):
-            pr = {}
-        parts = dict(logicio.from_preset(pr), **parts)
-    return parts
-
-
 def summary(cid):
     """GET /api/logic/capture/<id>: the sidecar, the measurements, the checks and the readings (the laptop tool's
     shape, grown). pins and expect: {signal: ...}, the sidecar's or else its preset's."""
     m = meta(cid)
     cap = load(cid)
     names = m.get("channels") or {}
-    parts = _preset_parts(m)
+    parts = logicio.preset_parts(m)
     lines = L.line_states(cap)
     return {"meta": m, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),

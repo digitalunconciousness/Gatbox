@@ -246,7 +246,7 @@ def main():
               code == 202 and req["op"] == "clipcheck" and st["status"]["state"] == "done"
               and cc["lines"]["D0"]["state"] == "moving" and cc["lines"]["D3"]["state"] == "high"
               and "/CS should sit LOW but is stuck HIGH: hook off its leg?" in [i["text"] for i in cc["issues"]]
-              and st["clipcheck_fresh_s"] == 600)
+              and st["clipcheck_fresh_s"] == 600 and isinstance(cc.get("age_s"), int) and 0 <= cc["age_s"] < 60)
         check("... and nothing filed", [r["id"] for r in call("GET", "/api/logic/captures?machine=gizmo-galaxy")[1]] == [cid])
         check("the labels: 1 to 8 unless she says otherwise", call("GET", "/api/logic/status")[1]["labels"] == "1-8")
         code, r, _ = call("POST", "/api/logic/settings", {"labels": "0-7"})

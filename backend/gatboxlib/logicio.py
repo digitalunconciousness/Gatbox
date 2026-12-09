@@ -155,6 +155,19 @@ def from_preset(pr):
     return {k: pr.get(k, [] if k in ("checks", "readings") else {}) for k in PRESET_COPIES}
 
 
+def preset_parts(meta, presets=None):
+    """What a sidecar keeps of its preset (readings, pins, expect), from the preset it names when it is older than
+    those (rule 14: an old sidecar is read as it is, never rewritten). A preset that is gone gives nothing."""
+    parts = {k: meta[k] for k in ("readings", "pins", "expect") if k in meta}
+    if len(parts) < 3:
+        try:
+            pr = (presets if presets is not None else load_presets()).get(meta.get("preset") or "") or {}
+        except (OSError, ValueError):
+            pr = {}
+        parts = dict(from_preset(pr), **parts)
+    return parts
+
+
 def edit(meta, req, presets):
     """A sidecar with an edit applied (POST /api/logic/meta): label, notes, SWEEP, channel names, a preset (which brings its
     checks, readings, pins, expectations, decoder and channel names; channel names sent in the same request win, so

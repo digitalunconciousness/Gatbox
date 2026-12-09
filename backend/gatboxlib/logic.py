@@ -441,7 +441,8 @@ def readings(cap, sset, names=None, sweep=False):
            "at": "after" if sset.get("at") == "after" else "before", "ref_ch": None,
            "bits": [], "missing": [], "missing_weight": 0, "partial": False, "not_clipped": [], "ambiguous": [],
            "n": 0, "capped": False, "slots": [], "slotted": False, "bursts": 0, "dropped": 0, "slot_note": None,
-           "flags": [], "error": None}
+           "flags": [], "error": None, "why": sset.get("why") or "",
+           "full": sum(int(b.get("weight") or 0) for b in sset.get("bits") or [])}
 
     def find(sig):
         if is_channel_id(sig) and sig in cap.channels:

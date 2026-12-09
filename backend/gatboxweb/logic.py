@@ -206,7 +206,7 @@ def summary(cid):
     cap = load(cid)
     return {"meta": m, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
-            "checks": L.run_checks(cap, m.get("checks")), "truncated": cap.truncated, "max_edges": MAX_EDGES}
+            "checks": L.run_checks(cap, m.get("checks"), m.get("channels") or {}, m.get("preset") or None), "truncated": cap.truncated, "max_edges": MAX_EDGES}
 
 
 def view(cid, q):

@@ -207,6 +207,85 @@ class Checks(unittest.TestCase):
         self.assertIn("error", r)
 
 
+class CheckNames(unittest.TestCase):
+    """C1 (2026-12-09-logic-v2.md): checks bind to signal names through the capture's own channel names.
+
+    The capture is T2's measured cycle at 1 MHz (the T2 record's table, rounded to whole microseconds): /WR and /RD
+    rest LOW, /CS is tied LOW, /INTR falls 30 us after /WR rises. Two bursts of four cycles 188 us apart."""
+
+    STARTS = [100 + k * 188 for k in range(4)] + [5100 + k * 188 for k in range(4)]
+    # the checks a v1 sidecar carries (bound by channel id, as the v1 adc0844 preset wrote them)
+    V1 = json.load(open(os.path.join(FIX, "20261206_000000_EXAMPLE-t2-healthy.json"), encoding="utf-8"))["checks"]
+    PRESET = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR"}
+
+    def cap(self, where):
+        """WHERE: {signal: channel id}."""
+        wr, rd, intr = [], [], []
+        for t in self.STARTS:
+            wr += [t, t + 109]
+            rd += [t - 29, t + 77]
+            intr += [t + 30, t + 77]
+        lines = {"/WR": (0, wr), "/RD": (0, rd), "/INTR": (1, intr), "/CS": (0, [])}
+        return build(1e6, 10_000, {where[sig]: lines[sig] for sig in lines})
+
+    def test_clipped_in_another_order_wrong_by_id_right_by_name(self):
+        # 12:33:59: /WR on D0 and /CS on D1, the other way round from the preset
+        real = {"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"}
+        cap = self.cap(real)
+        by_id = logic.run_checks(cap, self.V1)
+        self.assertEqual(by_id[0]["a_count"], 0)                       # judged /CS as /WR: nothing to check
+        names = {ch: sig for sig, ch in real.items()}
+        done, read = logic.run_checks(cap, self.V1, names, "adc0844")
+        self.assertEqual((done["a_count"], done["pass"], done["fail"]), (8, 8, 0))
+        self.assertAlmostEqual(done["lat"]["avg"], 30e-6)
+        self.assertEqual((read["a_count"], read["pass"], read["fail"]), (8, 8, 0))
+        self.assertEqual(done["map"], {"/WR": "D0", "/INTR": "D3", "/CS": "D1"})
+        self.assertEqual((done["a_ch"], done["b_ch"], done["gate_ch"]), ("D0", "D3", "D1"))
+
+    def test_not_clipped(self):
+        cap = self.cap({"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"})
+        done, read = logic.run_checks(cap, self.V1, {"D0": "/WR", "D1": "/CS", "D2": "/RD"}, "adc0844")
+        self.assertEqual(done["not_clipped"], ["/INTR"])
+        self.assertNotIn("pass", done)
+        self.assertEqual(read["not_clipped"], ["/INTR"])
+
+    def test_optional_gate(self):
+        chk = {"name": "conv", "a": "/WR", "a_edge": "rise", "b": "/INTR", "b_edge": "fall",
+               "gate": {"signal": "/CS", "level": 0, "required": False}, "gate_on": "a", "warn_us": 40, "max_us": 60}
+        cap = self.cap({"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"})
+        names = {"D0": "/WR", "D2": "/RD", "D3": "/INTR"}                 # /CS tied LOW, not clipped
+        (r,) = logic.run_checks(cap, [chk], names)
+        self.assertEqual((r["ungated"], r["a_count"], r["pass"]), ("/CS", 8, 8))
+        self.assertIsNone(r["gate_ch"])
+        req = dict(chk, gate=dict(chk["gate"], required=True))
+        (r2,) = logic.run_checks(cap, [req], names)
+        self.assertEqual(r2["not_clipped"], ["/CS"])
+
+    def test_old_sidecar_same_verdict(self):
+        # clipped as the v1 preset says, names as it wrote them: by name gives exactly what v1 gave by id
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        keys = ("a_count", "b_count", "pass", "warn", "fail", "incomplete", "lat", "fails", "warns")
+        old = logic.run_checks(cap, self.V1)
+        new = logic.run_checks(cap, self.V1, dict(self.PRESET), "adc0844")
+        self.assertEqual([{k: r[k] for k in keys} for r in new], [{k: r[k] for k in keys} for r in old])
+        self.assertEqual(old[0]["pass"], 8)
+
+    def test_no_names_keeps_v1_binding(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        self.assertEqual(logic.run_checks(cap, self.V1, {}, "adc0844")[0]["pass"], 8)
+
+    def test_names_match_without_case_and_spaces(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        names = {"D0": " /cs", "D1": "/Wr ", "D2": "/rd", "D3": "/intr"}
+        self.assertEqual(logic.run_checks(cap, self.V1, names, "adc0844")[0]["pass"], 8)
+
+    def test_two_channels_with_one_name(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        names = dict(self.PRESET, D4="/WR")
+        done = logic.run_checks(cap, self.V1, names, "adc0844")[0]
+        self.assertIn("two channels are named /WR", done["error"])
+
+
 class View(unittest.TestCase):
     def test_exact_and_bucketed(self):
         cap = build(1e6, 10_000, {"D0": (0, list(range(100, 10_000, 2)))})
@@ -500,6 +579,15 @@ class Fixtures(unittest.TestCase):
         self.assertEqual((done["a_count"], done["pass"], done["fail"]), (60, 0, 60))
         self.assertEqual(logic.measure(cap, "D3")["edges"], 0)        # /INTR never moves
         self.assertIn("no fall edges on D3", read["note"])
+
+    def test_examples_give_the_same_verdict_by_name(self):
+        # the laptop tool's v1 sidecars (checks bound by id) through the C1 path
+        for cid in ("20261206_000000_EXAMPLE-t2-healthy", "20261206_000001_EXAMPLE-t2-dead-adc"):
+            meta, cap = load(cid)
+            old = logic.run_checks(cap, meta["checks"])
+            new = logic.run_checks(cap, meta["checks"], meta["channels"], meta["preset"])
+            for o, n in zip(old, new):
+                self.assertEqual({k: o[k] for k in o}, {k: n[k] for k in o}, cid)
 
     def test_edge_cap_on_a_real_file(self):
         _, cap = load("20261206_222102", max_edges=50)

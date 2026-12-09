@@ -485,8 +485,9 @@
       (L.cur.checks || []).forEach((c, ci) => {
         const chk = (L.cur.meta.checks || [])[ci];
         if (!chk) return;
-        (c.fails || []).forEach(s => marks.push([chk.a, s, "#ff4d6d"]));
-        (c.warns || []).forEach(s => marks.push([chk.a, s, "#ffb74d"]));
+        const on = c.a_ch || chk.a;
+        (c.fails || []).forEach(s => marks.push([on, s, "#ff4d6d"]));
+        (c.warns || []).forEach(s => marks.push([on, s, "#ffb74d"]));
       });
       rows.forEach((ch, i) => {
         const y0 = AXIS + i * rowH, hi = y0 + 6, lo = y0 + rowH - 6;
@@ -624,6 +625,14 @@
                                            "measured and checked. The .sr file holds all of it (PulseView)."));
       ({checks: paneChecks, measure: paneMeasure, decode: paneDecode, info: paneInfo})[L.pane]();
     }
+    // The channels a check was judged on, from the server's binding of its signal names (C1): "/WR = CH0 (pin 19)".
+    function mapLine(r) {
+      const m = Object.entries(r.map || {});
+      if (!m.length) return null;
+      const pins = (L.cur && L.cur.meta.pins) || {};
+      return el("div", "mut lg-map-used", "Judged on " + m.map(([sig, ch]) =>
+        `${sig} = CH${CH.indexOf(ch)}${pins[ch] != null && pins[ch] !== "" ? " (pin " + pins[ch] + ")" : ""}`).join(" · "));
+    }
     function paneChecks() {
       const c = L.cur, checks = c.checks || [];
       if (!checks.length) {
@@ -633,6 +642,15 @@
       checks.forEach((r, i) => {
         const def = (c.meta.checks || [])[i] || {}, box = el("div", "lg-chk");
         if (r.error) { add(box, el("div", "lg-name", r.name), el("div", "bad", r.error)); pane.appendChild(box); return; }
+        if (r.not_clipped) {
+          const top = el("div", "lg-row");
+          add(top, el("span", "lg-verdict warn", "NOT CLIPPED: " + r.not_clipped.join(", ")), el("span", "lg-name", r.name));
+          add(box, top, el("div", "mut", def.why || ""),
+              el("div", "warn", `No channel is named ${r.not_clipped.join(" or ")}. Clip it and name its channel in the CLIP MAP, ` +
+                                "or rename the channel it is on."), mapLine(r));
+          pane.appendChild(box);
+          return;
+        }
         const judged = r.pass + r.warn + r.fail;
         let v, cls, hint = "";
         if (!r.a_count) { v = "NOTHING TO CHECK"; cls = "warn"; hint = def.none_hint; }
@@ -646,7 +664,8 @@
                         [`${r.a_count} start edges`, lim, r.lat ? `took ${fmtT(r.lat.min)} · ${fmtT(r.lat.avg)} · ${fmtT(r.lat.max)} (min · avg · max)` : "",
                          r.incomplete ? `${r.incomplete} cut off by the end of the capture` : ""].filter(Boolean).join(" · "));
         add(box, top, el("div", "mut", def.why || ""), r.note ? el("div", "warn", r.note) : null, nums,
-            hint ? el("div", cls, hint) : null);
+            r.ungated ? el("div", "mut", `${r.ungated} isn't clipped, so every edge counts: its gate is optional.`) : null,
+            mapLine(r), hint ? el("div", cls, hint) : null);
         const after = def.max_us != null ? def.max_us * 1.6e-6 : 100e-6;
         const nav = el("div", "btnrow");
         if (r.fails.length) {

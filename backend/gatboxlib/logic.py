@@ -14,8 +14,8 @@ from array import array
 from bisect import bisect_left, bisect_right
 
 __all__ = [
-    "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks",
-    "view", "fmt_time", "channel_id",
+    "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
+    "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -308,8 +308,97 @@ def run_check(cap, chk):
     return res
 
 
-def run_checks(cap, checks):
-    return [run_check(cap, c) for c in (checks or [])]
+# A check names signals ("/WR"), and a capture's own channel names ({"D0": "/WR"}) say where each one was clipped, so
+# a capture clipped in another order than its preset is still judged on the right lines (2026-12-09-logic-v2.md, C1).
+# The v1 presets' checks named analyzer channels instead. Only one v1 preset had checks, adc0844, and its map is frozen
+# here: an old sidecar's "D1" means the /WR that preset put on D1, whatever that capture's channels are called now.
+# Converting through the capture's own names would judge a relabelled capture on the wrong line again.
+V1_PRESET_MAPS = {"adc0844": {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR"}}
+
+
+def is_channel_id(s):
+    """D0..D7: an analyzer channel, as sigrok names it."""
+    return isinstance(s, str) and len(s) == 2 and s[0] == "D" and s[1] in "01234567"
+
+
+def _key(name):
+    return name.strip().casefold() if isinstance(name, str) else ""
+
+
+def resolve_check(chk, names, preset=None):
+    """Bind a check to this capture's channels. NAMES: the capture's {id: signal name}; PRESET: the preset its sidecar
+    names, for a v1 check written with channel ids.
+
+    -> (the check with channel ids in a, b and gate.ch, info). info: map {signal: id} for every signal it found,
+    not_clipped [signal] (no channel has that name), ambiguous [signal] (two channels have it), ungated (an optional
+    gate's signal that isn't clipped: the check runs without the gate). A gate is required unless it says
+    "required": false. A v1 check on a capture with no channel names at all stays bound by id, as v1 ran it."""
+    legacy = V1_PRESET_MAPS.get(preset) or {}
+    by_name, dup = {}, set()
+    for cid, nm in (names or {}).items():
+        k = _key(nm)
+        if not k:
+            continue
+        if k in by_name and by_name[k] != cid:
+            dup.add(k)
+        by_name.setdefault(k, cid)
+    info = {"map": {}, "not_clipped": [], "ambiguous": [], "ungated": None}
+
+    def bind(v):
+        if is_channel_id(v):
+            if v not in legacy or not by_name:
+                return v, v                     # bound by id, as v1 ran it
+            v = legacy[v]
+        k = _key(v)
+        if k in dup:
+            if v not in info["ambiguous"]:
+                info["ambiguous"].append(v)
+            return None, v
+        cid = by_name.get(k)
+        if cid is not None:
+            info["map"][v] = cid
+        return cid, v
+
+    out = dict(chk)
+    missing = []
+    for key in ("a", "b"):
+        cid, sig = bind(chk.get(key))
+        if cid is None:
+            missing.append(sig)
+        out[key] = cid
+    gate = chk.get("gate")
+    if gate:
+        cid, sig = bind(gate.get("signal", gate.get("ch")))
+        if cid is not None:
+            out["gate"] = {"ch": cid, "level": gate.get("level", 0)}
+        elif gate.get("required", True):
+            missing.append(sig)
+        else:
+            out["gate"] = None
+            info["ungated"] = sig
+    info["not_clipped"] = [m for m in missing if m not in info["ambiguous"] and m not in info["not_clipped"]]
+    return out, info
+
+
+def run_checks(cap, checks, names=None, preset=None):
+    """Every check on a capture. Without NAMES (and PRESET) each check is bound by channel id, as v1 ran them; with
+    them, by signal name (resolve_check). A check whose signals aren't all clipped gets not_clipped instead of a
+    verdict; a result carries map {signal: id} and a_ch / b_ch, the channels it was judged on."""
+    if names is None and preset is None:
+        return [run_check(cap, c) for c in (checks or [])]
+    out = []
+    for c in checks or []:
+        rc, info = resolve_check(c, names, preset)
+        base = {"name": c.get("name"), "map": info["map"], "ungated": info["ungated"]}
+        if info["ambiguous"]:
+            out.append(dict(base, error="two channels are named %s: rename one" % " and ".join(info["ambiguous"])))
+        elif info["not_clipped"]:
+            out.append(dict(base, not_clipped=info["not_clipped"]))
+        else:
+            r = run_check(cap, rc)
+            r.update(base, a_ch=rc["a"], b_ch=rc["b"], gate_ch=(rc.get("gate") or {}).get("ch"))
+            out.append(r)
+    return out
 
 
 def view(cap, a, b, px):

@@ -1,0 +1,25 @@
+{
+  "id": "20261209_000000_EXAMPLE-t2-cycle-healthy",
+  "example": true,
+  "created": "2026-12-09T00:00:00",
+  "clock": "host",
+  "samplerate": 4000000,
+  "samples": 4000000,
+  "duration_ms": 1000,
+  "driver": "synthetic",
+  "machine": "widget-wars",
+  "label": "EXAMPLE t2 cycle healthy",
+  "notes": "Synthetic, from the T2 record's cycle table: the readings clip (/WR, then DB1 to DB7) on a working board while both guns sweep. Each slot's value moves slowly.",
+  "sweep": true,
+  "channels": {
+    "D0": "/WR",
+    "D1": "DB1",
+    "D2": "DB2",
+    "D3": "DB3",
+    "D4": "DB4",
+    "D5": "DB5",
+    "D6": "DB6",
+    "D7": "DB7"
+  },
+  "checks": []
+}

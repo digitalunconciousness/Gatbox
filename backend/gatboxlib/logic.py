@@ -15,7 +15,7 @@ from bisect import bisect_left, bisect_right
 
 __all__ = [
     "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
-    "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS",
+    "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS", "readings", "run_readings",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -325,6 +325,19 @@ def _key(name):
     return name.strip().casefold() if isinstance(name, str) else ""
 
 
+def _name_index(names):
+    """{id: signal name} -> ({name key: id}, {name keys two channels share})."""
+    by_name, dup = {}, set()
+    for cid, nm in (names or {}).items():
+        k = _key(nm)
+        if not k:
+            continue
+        if k in by_name and by_name[k] != cid:
+            dup.add(k)
+        by_name.setdefault(k, cid)
+    return by_name, dup
+
+
 def resolve_check(chk, names, preset=None):
     """Bind a check to this capture's channels. NAMES: the capture's {id: signal name}; PRESET: the preset its sidecar
     names, for a v1 check written with channel ids.
@@ -334,14 +347,7 @@ def resolve_check(chk, names, preset=None):
     gate's signal that isn't clipped: the check runs without the gate). A gate is required unless it says
     "required": false. A v1 check on a capture with no channel names at all stays bound by id, as v1 ran it."""
     legacy = V1_PRESET_MAPS.get(preset) or {}
-    by_name, dup = {}, set()
-    for cid, nm in (names or {}).items():
-        k = _key(nm)
-        if not k:
-            continue
-        if k in by_name and by_name[k] != cid:
-            dup.add(k)
-        by_name.setdefault(k, cid)
+    by_name, dup = _name_index(names)
     info = {"map": {}, "not_clipped": [], "ambiguous": [], "ungated": None}
 
     def bind(v):
@@ -399,6 +405,139 @@ def run_checks(cap, checks, names=None, preset=None):
             r.update(base, a_ch=rc["a"], b_ch=rc["b"], gate_ch=(rc.get("gate") or {}).get("ch"))
             out.append(r)
     return out
+
+
+READINGS_CAP = 100_000   # reference edges read per sample set
+SERIES_POINTS = 1000     # values per slot sent for a sparkline; a longer series is thinned evenly
+FLAG_MIN = 2             # readings before a bit can be STUCK or the word ALL ZERO / ALL ONES
+
+
+def _series(name, ks, vals, pts):
+    v = [vals[k] for k in ks]
+    step = -(-len(ks) // SERIES_POINTS) or 1
+    lo, hi = min(v), max(v)
+    return {"name": name, "n": len(v), "min": lo, "max": hi, "spread": hi - lo,
+            "still": hi == lo and len(v) >= FLAG_MIN, "step": step,
+            "series": v[::step], "at": [pts[k] for k in ks[::step]]}
+
+
+def readings(cap, sset, names=None, sweep=False):
+    """READINGS (C2): read a set of bit lines at each edge of a reference line, as the chip's reader would.
+
+    SSET = {name, ref, edge: 'rise'|'fall'|'any', at: 'before'|'after', bits: [{signal, weight}],
+            slots: {gap_us, names: [..]} | None}. 'before' is the last sample before the edge, 'after' the first
+    sample after it. Signals are found by NAMES ({id: signal name}, without case or spaces) or given as a channel id.
+    SWEEP: the capture was taken while the inputs moved, so a slot that never changes is flagged.
+
+    A bit that isn't clipped leaves the word partial: the value is the clipped bits' sum, and missing_weight is how
+    much higher it could be. Slots: readings group into bursts (a gap over gap_us ends one). A burst within gap_us of
+    the capture's start or end may be cut and is left out of the slots; the slot names are used only when every
+    remaining burst has one reading per name, otherwise every reading is one series. Nothing is guessed: with no
+    reference edge there are no readings, and error says why."""
+    by_name, dup = _name_index(names)
+    edge = sset.get("edge") if sset.get("edge") in ("rise", "fall", "any") else "rise"
+    out = {"name": sset.get("name"), "ref": sset.get("ref"), "edge": edge,
+           "at": "after" if sset.get("at") == "after" else "before", "ref_ch": None,
+           "bits": [], "missing": [], "missing_weight": 0, "partial": False, "not_clipped": [], "ambiguous": [],
+           "n": 0, "capped": False, "slots": [], "slotted": False, "bursts": 0, "dropped": 0, "slot_note": None,
+           "flags": [], "error": None}
+
+    def find(sig):
+        if is_channel_id(sig) and sig in cap.channels:
+            return sig
+        k = _key(sig)
+        lst = out["ambiguous"] if k in dup else out["not_clipped"]
+        cid = None if k in dup else by_name.get(k)
+        if cid is None or cid not in cap.channels:
+            if sig not in lst:
+                lst.append(sig)
+            return None
+        return cid
+
+    ref_ch = out["ref_ch"] = find(out["ref"])
+    bits = []
+    for b in sset.get("bits") or []:
+        sig, w = b.get("signal"), int(b.get("weight") or 0)
+        cid = find(sig)
+        if cid is None:
+            out["missing"].append({"signal": sig, "weight": w})
+            out["missing_weight"] += w
+        else:
+            bits.append((sig, w, cid))
+            out["bits"].append({"signal": sig, "weight": w, "ch": cid, "n0": 0, "n1": 0, "stuck": None})
+    out["partial"] = bool(out["missing"])
+    word = {"rise": "rise", "fall": "fall", "any": "edge"}[edge]
+    if ref_ch is None:
+        why = "two channels are named %s" if out["ref"] in out["ambiguous"] else "%s isn't clipped"
+        out["error"] = "no reference edge: " + why % out["ref"]
+        return out
+    if not bits:
+        out["error"] = "no data line is clipped"
+        return out
+    edges = cap.edges(ref_ch, edge)
+    if not len(edges):
+        out["error"] = "no %s %s in this capture" % (out["ref"], word)
+        return out
+    if len(edges) > READINGS_CAP:
+        edges, out["capped"] = edges[:READINGS_CAP], True
+    off = -1 if out["at"] == "before" else 0
+    pts = [max(i + off, 0) for i in edges]
+    n = out["n"] = len(pts)
+    vals = [0] * n
+    for j, (sig, w, cid) in enumerate(bits):
+        c = cap.channels[cid]
+        e, init, ne, p, ones = c["edges"], c["init"], len(c["edges"]), 0, 0
+        for k, i in enumerate(pts):               # both ascending: one walk per line, no search per reading
+            while p < ne and e[p] <= i:
+                p += 1
+            if init ^ (p & 1):
+                vals[k] += w
+                ones += 1
+        rb = out["bits"][j]
+        rb["n0"], rb["n1"] = n - ones, ones
+        if n >= FLAG_MIN and ones in (0, n):
+            rb["stuck"] = 1 if ones else 0
+
+    slots = sset.get("slots") or None
+    snames = list((slots or {}).get("names") or [])
+    note = None
+    if snames:
+        gap = float(slots.get("gap_us") or 0) * 1e-6 * cap.samplerate
+        bursts, a = [], 0
+        for k in range(1, n):
+            if edges[k] - edges[k - 1] > gap:
+                bursts.append((a, k))
+                a = k
+        bursts.append((a, n))
+        end = edges[-1] if out["capped"] else cap.nsamples - 1
+        kept = [(a, b) for a, b in bursts if edges[a] > gap and end - edges[b - 1] > gap]
+        out["bursts"], out["dropped"] = len(kept), n - sum(b - a for a, b in kept)
+        if kept and all(b - a == len(snames) for a, b in kept):
+            out["slotted"] = True
+            out["slots"] = [_series(nm, [a + s for a, b in kept], vals, pts) for s, nm in enumerate(snames)]
+        elif kept:
+            sizes = sorted({b - a for a, b in kept})
+            span = str(sizes[0]) if len(sizes) == 1 else "%d to %d" % (sizes[0], sizes[-1])
+            note = "bursts of %s readings, not %d: one series" % (span, len(snames))
+        else:
+            note = "no whole burst: every burst touches the capture's start or end"
+    if not out["slotted"]:
+        out["slot_note"] = note
+        out["slots"] = [_series(out["name"] or "readings", list(range(n)), vals, pts)]
+
+    if n >= FLAG_MIN:
+        if all(b["n1"] == 0 for b in out["bits"]):
+            out["flags"].append("ALL ZERO")
+        elif all(b["n0"] == 0 for b in out["bits"]):
+            out["flags"].append("ALL ONES")
+        elif sweep and any(s["still"] for s in out["slots"]):
+            out["flags"].append("NO CHANGE WHILE SWEEPING")
+    return out
+
+
+def run_readings(cap, sets, names=None, sweep=False):
+    """Every sample set on a capture (readings)."""
+    return [readings(cap, s, names, sweep) for s in (sets or [])]
 
 
 def view(cap, a, b, px):

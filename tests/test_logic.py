@@ -18,7 +18,9 @@ from array import array
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "backend"))
+sys.path.insert(0, os.path.join(REPO, "tests"))
 from gatboxlib import logic, logicio  # noqa: E402
+import logic_t2 as T2  # noqa: E402
 
 FIX = os.path.join(REPO, "tests", "fixtures", "logic")
 SIGROK = shutil.which("sigrok-cli")
@@ -284,6 +286,145 @@ class CheckNames(unittest.TestCase):
         names = dict(self.PRESET, D4="/WR")
         done = logic.run_checks(cap, self.V1, names, "adc0844")[0]
         self.assertIn("two channels are named /WR", done["error"])
+
+
+# READINGS (C2) on the synthetic T2 cycle (tests/logic_t2.py, from the T2 record's cycle table).
+RESULT = {"name": "Result", "ref": "/WR", "edge": "fall", "at": "before",
+          "bits": [{"signal": "DB%d" % i, "weight": 1 << i} for i in range(8)],
+          "slots": {"gap_us": 1000, "names": T2.SLOTS}}
+CHANNEL_SELECT = {"name": "Channel select", "ref": "/WR", "edge": "rise", "at": "before",
+                  "bits": [{"signal": "DB%d" % i, "weight": 1 << i} for i in range(4)], "slots": None}
+
+
+class Readings(unittest.TestCase):
+    def read(self, clip=T2.READINGS, values=T2.sweep, ms=1000, first_us=-250.0, sset=RESULT, names=None, **kw):
+        cap = T2.capture(4e6, ms, clip, values, first_us)
+        return cap, logic.readings(cap, sset, clip if names is None else names, **kw)
+
+    def test_healthy_sweep_by_slot(self):
+        _, r = self.read(sweep=True)
+        exp = T2.expected(4e6, 1000, T2.sweep, -250.0)
+        self.assertEqual((r["error"], r["flags"], r["slotted"]), (None, [], True))
+        self.assertEqual((r["n"], r["bursts"], r["dropped"]), (len(exp), 54, 3))     # the first burst is cut
+        self.assertEqual([s["name"] for s in r["slots"]], T2.SLOTS)
+        whole = [e for e in exp if e[0] >= 1]
+        for k, s in enumerate(r["slots"]):
+            want = [v & 0xFE for b, slot, v, at in whole if slot == k]
+            self.assertEqual((s["series"], s["n"], s["spread"]), (want, 54, max(want) - min(want)))
+            self.assertEqual(s["at"], [at - 1 for b, slot, v, at in whole if slot == k])   # the sample read
+            self.assertFalse(s["still"])
+        # DB0 doesn't fit beside /WR on 8 channels: the word is partial and each value may be 1 higher
+        self.assertEqual((r["partial"], r["missing"], r["missing_weight"]), (True, [{"signal": "DB0", "weight": 1}], 1))
+        self.assertEqual([b["ch"] for b in r["bits"]], ["D%d" % i for i in range(1, 8)])
+        self.assertTrue(all(b["n0"] and b["n1"] and b["stuck"] is None for b in r["bits"]))
+
+    def test_dead_adc_all_zero(self):
+        _, r = self.read(values=T2.dead, sweep=True)
+        self.assertEqual(r["flags"], ["ALL ZERO"])                 # not also NO CHANGE: ALL ZERO already says it
+        self.assertEqual({b["stuck"] for b in r["bits"]}, {0})
+        self.assertEqual(([s["spread"] for s in r["slots"]], r["n"]), ([0, 0, 0, 0], 219))
+
+    def test_all_ones(self):
+        _, r = self.read(values=lambda b, k: 0xFF)
+        self.assertEqual(r["flags"], ["ALL ONES"])
+
+    def test_no_change_while_sweeping(self):
+        still = lambda b, k: 100 if k == 3 else T2.sweep(b, k)    # noqa: E731  Gun 2 Y never moves
+        _, r = self.read(values=still, sweep=True)
+        self.assertEqual(r["flags"], ["NO CHANGE WHILE SWEEPING"])
+        self.assertEqual([s["still"] for s in r["slots"]], [False, False, False, True])
+        _, r = self.read(values=still, sweep=False)              # not labelled a sweep: a still gun is no fault
+        self.assertEqual(r["flags"], [])
+
+    def test_cut_bursts_at_both_ends_are_dropped(self):
+        # starts after the first burst's first reading and stops inside the fourth burst, after its third
+        _, r = self.read(first_us=-200.0, ms=55.2)
+        exp = T2.expected(4e6, 55.2, T2.sweep, -200.0)
+        self.assertEqual([k for b, k, v, at in exp], [1, 2, 3] + [0, 1, 2, 3] * 2 + [0, 1, 2])
+        self.assertEqual((r["slotted"], r["n"], r["bursts"], r["dropped"]), (True, 14, 2, 6))
+        for k, s in enumerate(r["slots"]):
+            self.assertEqual(s["series"], [v & 0xFE for b, slot, v, at in exp if slot == k and b in (1, 2)])
+
+    def test_wrong_count_is_one_series(self):
+        three = dict(RESULT, slots={"gap_us": 1000, "names": ["A", "B", "C"]})
+        _, r = self.read(sset=three)
+        self.assertFalse(r["slotted"])
+        self.assertEqual(r["slot_note"], "bursts of 4 readings, not 3: one series")
+        self.assertEqual(([s["name"] for s in r["slots"]], r["slots"][0]["n"]), (["Result"], r["n"]))
+
+    def test_no_whole_burst(self):
+        _, r = self.read(ms=5, first_us=500.0)                    # one burst, its first read 0.61 ms in: within gap_us
+        self.assertEqual((r["slotted"], r["bursts"], r["n"]), (False, 0, 4))
+        self.assertIn("no whole burst", r["slot_note"])
+
+    def test_partial_word(self):
+        # only the top four data lines on the board
+        clip = {"D0": "/WR", "D4": "DB4", "D5": "DB5", "D6": "DB6", "D7": "DB7"}
+        _, r = self.read(clip=clip)
+        exp = T2.expected(4e6, 1000, T2.sweep, -250.0)
+        self.assertEqual((r["partial"], r["missing_weight"]), (True, 15))
+        self.assertEqual([m["signal"] for m in r["missing"]], ["DB0", "DB1", "DB2", "DB3"])
+        self.assertEqual(r["slots"][1]["series"], [v & 0xF0 for b, k, v, at in exp if k == 1 and b >= 1])
+
+    def test_a_loose_hook_reads_stuck_high(self):
+        clip = dict(T2.READINGS)
+        del clip["D5"]                                            # DB5 named on D5, but its hook is off the leg
+        _, r = self.read(clip=clip, names=T2.READINGS)
+        db5 = [b for b in r["bits"] if b["signal"] == "DB5"][0]
+        self.assertEqual((db5["stuck"], db5["n0"]), (1, 0))
+        self.assertEqual(r["flags"], [])
+
+    def test_no_reference_line_invents_nothing(self):
+        # a clip with data lines and no /WR or /RD: nothing says when to read them
+        clip = {"D1": "DB1", "D2": "DB2", "D3": "DB3"}
+        _, r = self.read(clip=clip)
+        self.assertEqual(r["error"], "no reference edge: /WR isn't clipped")
+        self.assertEqual((r["n"], r["slots"], r["flags"], r["ref_ch"]), (0, [], [], None))
+        self.assertIn("/WR", r["not_clipped"])
+
+    def test_reference_without_edges(self):
+        cap = build(4e6, 1000, {"D0": (0, []), "D1": (1, [])})
+        r = logic.readings(cap, RESULT, {"D0": "/WR", "D1": "DB1"})
+        self.assertEqual((r["error"], r["n"]), ("no /WR fall in this capture", 0))
+
+    def test_no_data_line(self):
+        _, r = self.read(clip={"D0": "/WR"})
+        self.assertEqual(r["error"], "no data line is clipped")
+
+    def test_two_channels_with_one_name(self):
+        _, r = self.read(names=dict(T2.READINGS, D7="/WR"))
+        self.assertEqual(r["error"], "no reference edge: two channels are named /WR")
+
+    def test_channel_select_at_the_wr_rise(self):
+        # the generic layout's second set: MA0-MA3 latched at /WR's rise read 4, 5, 6, 7 (MA2 = 1, MA1/MA0 count)
+        clip = {"D0": "/WR", "D4": "DB0", "D5": "DB1", "D6": "DB2", "D7": "DB3"}
+        _, r = self.read(clip=clip, sset=CHANNEL_SELECT, ms=100, first_us=1000.0)
+        self.assertEqual(r["slots"][0]["series"][:8], [4, 5, 6, 7, 4, 5, 6, 7])
+        self.assertEqual((r["partial"], r["slotted"], r["slot_note"]), (False, False, None))
+        # after the /WR fall, U1 has already put the next slot's setting on the bus
+        after = dict(CHANNEL_SELECT, edge="fall", at="after")
+        _, r = self.read(clip=clip, sset=after, ms=100, first_us=1000.0)
+        self.assertEqual(r["slots"][0]["series"][:4], [5, 6, 7, 4])
+
+    def test_signals_by_channel_id(self):
+        sset = dict(RESULT, ref="D0", bits=[{"signal": "D%d" % i, "weight": 1 << i} for i in range(1, 8)])
+        _, r = self.read(sset=sset, names={})
+        self.assertEqual((r["error"], r["slotted"], r["partial"]), (None, True, False))
+
+    def test_long_series_is_thinned(self):
+        cap = build(1e6, 10_000_000, {"D0": (0, list(range(1, 9_000_000, 2))), "D1": (0, [])})
+        r = logic.readings(cap, {"name": "x", "ref": "D0", "edge": "rise", "bits": [{"signal": "D1", "weight": 1}]})
+        self.assertEqual((r["n"], r["capped"]), (logic.READINGS_CAP, True))
+        s = r["slots"][0]
+        self.assertEqual((s["n"], len(s["series"]), s["step"]), (logic.READINGS_CAP, 1000, 100))
+
+    def test_fixtures_are_the_generator_output(self):
+        for fid in T2.FIXTURES:
+            sr, js = T2.fixture_files(fid)
+            with open(os.path.join(FIX, fid + ".sr"), "rb") as f:
+                self.assertEqual(f.read(), sr, fid + ": run python3 tests/logic_t2.py")
+            with open(os.path.join(FIX, fid + ".json"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), js, fid)
 
 
 class View(unittest.TestCase):
@@ -588,6 +729,17 @@ class Fixtures(unittest.TestCase):
             new = logic.run_checks(cap, meta["checks"], meta["channels"], meta["preset"])
             for o, n in zip(old, new):
                 self.assertEqual({k: o[k] for k in o}, {k: n[k] for k in o}, cid)
+
+    def test_t2_cycle_fixtures_read_as_generated(self):
+        # the .sr files through sigrok-cli give the generator's readings
+        for fid, values in (("20261209_000000_EXAMPLE-t2-cycle-healthy", T2.sweep),
+                            ("20261209_000001_EXAMPLE-t2-cycle-dead", T2.dead)):
+            meta, cap = load(fid)
+            self.assertEqual((meta["machine"], meta["sweep"], cap.nsamples), ("widget-wars", True, 4_000_000))
+            r = logic.readings(cap, RESULT, meta["channels"], meta["sweep"])
+            want = logic.readings(T2.capture(4e6, 1000, T2.READINGS, values, T2.FIRST_US), RESULT, T2.READINGS, True)
+            self.assertEqual(r, want, fid)
+            self.assertEqual(r["flags"], [] if values is T2.sweep else ["ALL ZERO"])
 
     def test_edge_cap_on_a_real_file(self):
         _, cap = load("20261206_222102", max_edges=50)

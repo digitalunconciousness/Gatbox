@@ -2647,8 +2647,8 @@ def main():
                   text("#n-logic-s") == "ready" and not q("document.querySelector('#n-logic').classList.contains('dim')"))
             check("LOGIC: the analyzer's limits on screen: GND first, TTL or 3.3 V only, 5.25 V the most, unclipped reads HIGH",
                   all(w in text("#v-logic") for w in ("GND first", "TTL or 3.3 V", "5.25 V", "reads HIGH")))
-            check("LOGIC: the first signal set up (ADC0844: 24 MHz, 250 ms) with its clip map's names",
-                  all(w in text("#v-logic .lg-side") for w in ("ADC0844 handshake", "24 MHz", "250 ms", "/WR", "/INTR")))
+            check("LOGIC: the first signal set up (ADC0844, any board: 24 MHz, 250 ms) with its clip map's names",
+                  all(w in text("#v-logic .lg-side") for w in ("ADC0844 (any board)", "24 MHz", "250 ms", "/WR", "/INTR")))
             check("LOGIC on the 7\": CAPTURE is on screen without scrolling the column",
                   q("(() => { const s = document.querySelector('#v-logic .lg-side'), "
                     "b = [...s.querySelectorAll('button')].find(b => b.textContent === 'CAPTURE'); "

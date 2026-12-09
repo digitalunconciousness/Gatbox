@@ -198,7 +198,7 @@ def do_capture(job, req, spool, root):
         "driver": L.DRIVER,
         "device": scan.get("text") if scan.get("state") == "ready" else None,
         "channels": L.clean_channels(req.get("channels") or preset.get("channels") or {}),
-        "checks": preset.get("checks", []),
+        **L.from_preset(preset),
         "decoder": preset.get("decoder", ""),
         "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
         "took_s": round(took, 2),

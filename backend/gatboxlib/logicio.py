@@ -147,9 +147,18 @@ def clean_channels(ch):
     return out
 
 
+PRESET_COPIES = ("checks", "readings", "pins", "expect")     # what a capture's sidecar keeps of its preset
+
+
+def from_preset(pr):
+    """The parts of a preset a capture's sidecar keeps, so the capture still reads the same if the preset changes."""
+    return {k: pr.get(k, [] if k in ("checks", "readings") else {}) for k in PRESET_COPIES}
+
+
 def edit(meta, req, presets):
     """A sidecar with an edit applied (POST /api/logic/meta): label, notes, channel names, a preset (which brings its
-    checks, decoder and channel names). Pure; the machine (a move) is the caller's."""
+    checks, readings, pins, expectations, decoder and channel names; channel names sent in the same request win, so
+    a relabel survives choosing the preset). Pure; the machine (a move) is the caller's."""
     m = dict(meta)
     for k in ("label", "notes"):
         if k in req:
@@ -164,8 +173,8 @@ def edit(meta, req, presets):
         pr = presets.get(req["preset"]) if isinstance(req["preset"], str) else None
         if pr is None:
             raise ValueError("no such preset: %r" % (req["preset"],))
-        m.update(preset=req["preset"], checks=pr.get("checks", []), decoder=pr.get("decoder", ""),
-                 channels=clean_channels(pr.get("channels", {})))
+        m.update(from_preset(pr), preset=req["preset"], decoder=pr.get("decoder", ""),
+                 channels=clean_channels(req["channels"] if "channels" in req else pr.get("channels", {})))
     return m
 
 
@@ -223,7 +232,8 @@ def move(cid, machine, root=None):
 
 # ------------------------------------------------------------------------------------------------ presets
 def load_presets(path=None):
-    """data/gatbox-logic-presets.json: {id: {name, for, channels, rate, ms, clip, checks, decoder}}."""
+    """data/gatbox-logic-presets.json: {id: {name, for, channels, pins, expect, rate, ms, clip, checks, readings,
+    decoder}}. channels: {D0: signal}; pins and expect are keyed by signal, so they follow a relabel."""
     if path is None:
         from . import profiles
         path = os.path.join(profiles.data_dir(), "gatbox-logic-presets.json")

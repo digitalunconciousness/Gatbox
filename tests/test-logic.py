@@ -92,6 +92,9 @@ def main():
           and m["samples"] == m["samples_requested"] == 400_000 and "short" not in m)
     check("sidecar: the preset's channel names, checks and decoder", m["channels"]["D3"] == "/INTR" and len(m["checks"]) == 2
           and m["preset"] == "adc0844")
+    pr = json.load(open(os.path.join(REPO, "data/gatbox-logic-presets.json"), encoding="utf-8"))["adc0844"]
+    check("... and its readings, pins and expectations, copied like the checks (C3)",
+          (m["readings"], m["pins"], m["expect"]) == (pr["readings"], {}, pr["expect"]))
     c = calls()
     cap = next(a for a in c if "-o" in a)
     check("sigrok-cli got argv items, the output a hidden part file beside the capture",
@@ -178,7 +181,13 @@ def main():
           and (m["label"], m["notes"], m["channels"], m["id"]) == ("Gun X axis", "after the cap swap", {"D0": "/CS"}, cid))
     code, st = job({"op": "meta", "capture": cid, "preset": "i2c"})
     m = sidecar(f"widget-wars/{cid}.json")
-    check("a preset brings its decoder, checks and names", m["decoder"] == "i2c:scl=D1:sda=D0" and m["checks"] == [])
+    check("a preset brings its decoder, checks and names", m["decoder"] == "i2c:scl=D1:sda=D0" and m["checks"] == []
+          and (m["readings"], m["pins"], m["expect"]) == ([], {}, {}))
+    clip = {"D0": "/WR", "D1": "/CS", "D2": "/INTR", "D3": "/RD"}
+    code, st = job({"op": "meta", "capture": cid, "preset": "adc0844-t2", "channels": clip})
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("a preset with channel names in the same request keeps the names (a relabel survives)",
+          st["state"] == "done" and m["channels"] == clip and m["preset"] == "adc0844-t2" and m["pins"]["/WR"] == 19)
     code, st = job({"op": "meta", "capture": cid, "machine": "gizmo-galaxy"})
     check("FILE UNDER: the pair moves, the id stays, the sidecar follows", st["state"] == "done"
           and os.path.exists(f"{ROOT}/gizmo-galaxy/{cid}.sr") and not os.path.exists(f"{ROOT}/widget-wars/{cid}.sr")

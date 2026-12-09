@@ -541,6 +541,7 @@ button.lg-go{text-align:center;font-size:20px}
 .lg-map{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
 button.lg-ch{display:flex;align-items:center;gap:6px;padding:4px 8px;text-align:left;font:14px var(--mono);min-width:0}
 .lg-ch b{font:600 15px/1.1 var(--disp);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.lg-ch .lg-pin{margin-left:auto;flex:none;white-space:nowrap}
 .lg-sw{width:8px;height:24px;border-radius:3px;flex:none}
 .lg-caps{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .lg-caps .row.on{border-color:var(--mag);box-shadow:0 0 10px rgba(255,46,159,.35) inset}

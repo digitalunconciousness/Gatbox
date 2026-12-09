@@ -317,6 +317,14 @@
     }
 
     // ------------------------------------------------------------------------------------------- clip map
+    // A signal's pin on the chip (C3): the open capture's (its sidecar's, or its preset's) else the chosen preset's.
+    // Keyed by signal, so a relabelled channel keeps the right pin.
+    function pinOf(sig) {
+      if (!sig) return null;
+      const pins = Object.assign({}, (presetOf(L.preset) || {}).pins || {}, (L.cur && L.cur.pins) || {});
+      const v = pins[sig];
+      return v != null && v !== "" ? v : null;
+    }
     function renderMap() {
       clear(cMap);
       const p = presetOf(L.preset);
@@ -333,9 +341,10 @@
           L.names[c] = v.trim();
           renderMap(); draw();
         });
-        const sw = el("span", "lg-sw");
+        const sw = el("span", "lg-sw"), pin = pinOf(L.names[c]);
         sw.style.background = COLORS[i];
-        add(b, sw, el("span", "mut", "CH" + i), el("b", null, L.names[c] || c));
+        add(b, sw, el("span", "mut", "CH" + i), el("b", null, L.names[c] || c),
+            pin != null ? el("span", "mut lg-pin", "pin " + pin) : null);
         g.appendChild(b);
       });
       cMap.appendChild(g);
@@ -629,9 +638,10 @@
     function mapLine(r) {
       const m = Object.entries(r.map || {});
       if (!m.length) return null;
-      const pins = (L.cur && L.cur.meta.pins) || {};
-      return el("div", "mut lg-map-used", "Judged on " + m.map(([sig, ch]) =>
-        `${sig} = CH${CH.indexOf(ch)}${pins[ch] != null && pins[ch] !== "" ? " (pin " + pins[ch] + ")" : ""}`).join(" · "));
+      return el("div", "mut lg-map-used", "Judged on " + m.map(([sig, ch]) => {
+        const pin = pinOf(sig);
+        return `${sig} = CH${CH.indexOf(ch)}${pin != null ? " (pin " + pin + ")" : ""}`;
+      }).join(" · "));
     }
     function paneChecks() {
       const c = L.cur, checks = c.checks || [];

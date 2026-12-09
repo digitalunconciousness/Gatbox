@@ -14,7 +14,8 @@ one burst every 18.3 ms. /CS is tied LOW. /WR and /RD rest LOW between bursts. A
 
     python3 tests/logic_t2.py          rewrites the t2-cycle fixtures in tests/fixtures/logic/ (byte for byte the same)
 
-The machine in the fixtures is invented, as in the other EXAMPLE captures.
+The machine in the fixtures is invented, as in the other EXAMPLE captures. The sidecars copy the T2 readings preset
+(data/gatbox-logic-presets.json), so a change to it means running this again.
 """
 
 import io
@@ -26,7 +27,7 @@ from array import array
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "backend"))
-from gatboxlib import logic  # noqa: E402
+from gatboxlib import logic, logicio  # noqa: E402
 
 CYCLE_US = 187.5
 BURST_US = 18300.0
@@ -185,8 +186,10 @@ RATE, MS, FIRST_US = 4_000_000, 1000, -250.0
 
 
 def fixture_files(fid):
+    """The .sr bytes and the sidecar's text, the sidecar as the job writes one with the T2 readings preset."""
     f = FIXTURES[fid]
     cap = capture(RATE, MS, READINGS, f["values"], FIRST_US)
+    preset = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))["adc0844-t2-readings"]
     meta = {
         "id": fid,
         "example": True,
@@ -200,8 +203,10 @@ def fixture_files(fid):
         "label": "EXAMPLE " + fid.split("EXAMPLE-")[1].replace("-", " "),
         "notes": f["notes"],
         "sweep": True,
+        "preset": "adc0844-t2-readings",
         "channels": dict(READINGS),
-        "checks": [],
+        **logicio.from_preset(preset),
+        "decoder": "",
     }
     return sr_bytes(cap), json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
 

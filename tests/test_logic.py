@@ -461,7 +461,8 @@ class Format(unittest.TestCase):
 
 
 class Presets(unittest.TestCase):
-    """data/gatbox-logic-presets.json: every name a check or decoder uses is one of the preset's channels."""
+    """data/gatbox-logic-presets.json: every signal a check, a reading or an expectation names is one of the preset's
+    channels (a reading's data line may be left off: the word is then partial)."""
 
     def setUp(self):
         self.p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
@@ -471,11 +472,20 @@ class Presets(unittest.TestCase):
         for pid, pr in self.p.items():
             with self.subTest(pid):
                 self.assertTrue(set(pr["channels"]) <= {"D%d" % i for i in range(8)})
+                names = set(pr["channels"].values())
                 self.assertIn(pr["rate"], logicio.RATES)
                 self.assertIn(pr["ms"], logicio.DURATIONS_MS)
                 for chk in pr["checks"]:
-                    used = {chk["a"], chk["b"]} | ({chk["gate"]["ch"]} if chk.get("gate") else set())
-                    self.assertTrue(used <= set(pr["channels"]), chk["name"])
+                    gate = chk.get("gate") or {}
+                    used = {chk["a"], chk["b"]} | ({gate.get("signal", gate.get("ch"))} if gate else set())
+                    self.assertTrue(used <= names, chk["name"])
+                for rs in pr.get("readings", []):
+                    self.assertIn(rs["ref"], names, rs["name"])
+                    self.assertTrue({b["signal"] for b in rs["bits"]} & names, rs["name"])
+                    self.assertIn(rs["edge"], ("rise", "fall", "any"))
+                self.assertTrue(set(pr.get("expect", {})) <= names)
+                self.assertTrue(set(pr.get("expect", {}).values()) <= {"moves", "low", "high"})
+                self.assertTrue(all(isinstance(v, int) for v in pr.get("pins", {}).values()))
                 if pr["decoder"]:
                     logicio.check_spec(pr["decoder"])
 
@@ -484,6 +494,55 @@ class Presets(unittest.TestCase):
         clip = self.p["blank"]["clip"]
         for words in ("5.25 V max", "TTL or 3.3 V", "ground first", "reads HIGH"):
             self.assertIn(words.lower(), clip.lower())
+        for pid in ("adc0844", "adc0844-t2", "adc0844-t2-readings"):
+            for words in ("reads HIGH", "5.25 V", "DMM", "ground"):
+                self.assertIn(words.lower(), self.p[pid]["clip"].lower(), pid)
+        for pid in ("adc0844-t2", "adc0844-t2-readings"):
+            self.assertIn("DGND, pin 10", self.p[pid]["clip"])
+
+    def test_t2_pins_are_the_records(self):
+        # the T2 record's confirmed pinout, nothing else
+        pins = {"/RD": 1, "/CS": 2, "DB7": 9, "DB6": 11, "DB5": 12, "DB4": 13, "DB3": 14, "DB2": 15, "DB1": 16,
+                "DB0": 17, "/INTR": 18, "/WR": 19}
+        for pid in ("adc0844-t2", "adc0844-t2-readings"):
+            self.assertEqual(self.p[pid]["pins"], {k: v for k, v in pins.items() if k in self.p[pid]["pins"]}, pid)
+        self.assertNotIn("pins", self.p["adc0844"])               # the generic one points at the datasheet
+
+    def test_t2_handshake_passes_on_the_t2_cycle(self):
+        pr = self.p["adc0844-t2"]
+        cap = T2.capture(24e6, 250, T2.HANDSHAKE)
+        done, read = logic.run_checks(cap, pr["checks"], pr["channels"], "adc0844-t2")
+        bursts = len({b for b, *_ in T2.expected(24e6, 250, first_us=1000.0)})
+        self.assertEqual((done["a_count"], done["pass"], done["warn"], done["fail"]), (4 * bursts, 4 * bursts, 0, 0))
+        self.assertEqual((read["pass"], read["fail"]), (4 * bursts, 0))
+        self.assertTrue(28e-6 <= done["lat"]["min"] and done["lat"]["max"] <= 31.3e-6)
+        self.assertEqual(done["map"], {"/WR": "D0", "/INTR": "D2", "/CS": "D3"})
+        # /CS is tied LOW on this board: without its hook every edge counts, and nothing changes
+        nocs = {k: v for k, v in pr["channels"].items() if v != "/CS"}
+        done2, _ = logic.run_checks(T2.capture(24e6, 250, nocs), pr["checks"], nocs, "adc0844-t2")
+        self.assertEqual((done2["ungated"], done2["pass"]), ("/CS", 4 * bursts))
+        # the generic preset's checks, by name, say the same about the T2 clip
+        gen = logic.run_checks(cap, self.p["adc0844"]["checks"], pr["channels"], "adc0844")
+        self.assertEqual([r["pass"] for r in gen], [4 * bursts] * 2)
+
+    def test_t2_readings(self):
+        rs = self.p["adc0844-t2-readings"]
+        cap = T2.capture(4e6, 1000, rs["channels"], T2.dead, T2.FIRST_US)
+        r, = logic.run_readings(cap, rs["readings"], rs["channels"], sweep=True)
+        self.assertEqual((r["flags"], r["missing_weight"], [s["name"] for s in r["slots"]]), (["ALL ZERO"], 1, T2.SLOTS))
+        r, = logic.run_readings(T2.capture(4e6, 1000, rs["channels"]), rs["readings"], rs["channels"], sweep=True)
+        self.assertEqual((r["flags"], r["slotted"]), ([], True))
+
+    def test_generic_channel_select_and_low_bits(self):
+        pr = self.p["adc0844"]
+        clip = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR", "D4": "DB0", "D5": "DB1", "D6": "DB2", "D7": "DB3"}
+        self.assertEqual(pr["channels"], clip)
+        result, select = logic.run_readings(T2.capture(4e6, 100, clip), pr["readings"], pr["channels"])
+        self.assertEqual(select["slots"][0]["series"][:4], [4, 5, 6, 7])
+        # On T2, U1 has driven the next input's setting onto DB0-DB3 since the /WR fall, so the generic Result (at the
+        # /RD rise) reads 4 to 7 (MA2 = 1 on DB2), not the conversion: why the T2 readings preset reads at /WR's fall.
+        self.assertEqual((result["partial"], result["missing_weight"]), (True, 240))
+        self.assertEqual(result["slots"][0]["series"][:8], [4, 5, 6, 7] * 2)
 
 
 class LogicIO(unittest.TestCase):
@@ -578,6 +637,13 @@ class LogicIO(unittest.TestCase):
         self.assertEqual((m["label"], m["channels"]), ("Gun X", {"D0": "/CS"}))
         m = logicio.edit(m, {"preset": "i2c"}, p)
         self.assertEqual((m["decoder"], m["channels"]), ("i2c:scl=D1:sda=D0", {"D0": "SDA", "D1": "SCL"}))
+        # a preset brings its readings, pins and expectations, and names sent with it win (a relabel survives)
+        clip = {"D0": "/WR", "D1": "/CS", "D2": "/INTR", "D3": "/RD"}
+        m = logicio.edit(m, {"preset": "adc0844-t2", "channels": clip}, p)
+        self.assertEqual((m["channels"], m["checks"]), (clip, p["adc0844-t2"]["checks"]))
+        self.assertEqual((m["pins"]["/WR"], m["expect"]["/CS"], m["readings"]), (19, "low", []))
+        m = logicio.edit(m, {"preset": "adc0844-t2-readings"}, p)
+        self.assertEqual((m["channels"]["D1"], m["readings"][0]["ref"], m["checks"]), ("DB1", "/WR", []))
         for bad in ({"preset": "nope"}, {"label": 5}, {"channels": ["D0"]}):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 logicio.edit(m, bad, p)

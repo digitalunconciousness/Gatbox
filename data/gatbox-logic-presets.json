@@ -1,50 +1,288 @@
 {
   "adc0844": {
-    "name": "ADC0844 handshake",
-    "for": "T2 gun ADC and other ADC0844/0848 analog inputs",
+    "name": "ADC0844 (any board)",
+    "for": "ADC0844/0848 analog inputs: the handshake, the channel select and the result's low four bits. For the T2 gun board, use the two T2 signals.",
     "channels": {
       "D0": "/CS",
       "D1": "/WR",
       "D2": "/RD",
-      "D3": "/INTR"
+      "D3": "/INTR",
+      "D4": "DB0",
+      "D5": "DB1",
+      "D6": "DB2",
+      "D7": "DB3"
+    },
+    "expect": {
+      "/WR": "moves",
+      "/RD": "moves",
+      "/INTR": "moves"
     },
     "rate": 24000000,
     "ms": 250,
-    "clip": "Take pin numbers from the 20-pin DIP diagram in the ADC0844 datasheet. GND hook to the board's logic ground first.",
+    "clip": "Take pin numbers from the 20-pin DIP diagram in the ADC0844 datasheet. GND hook to the board's logic ground (DGND) first. A loose hook reads HIGH whatever the line does. Strobes can be latch levels that rest LOW for long stretches, not short pulses. With liquid damage near the chip, check each pin with the DMM before clipping: 5.25 V is the most the analyzer takes.",
     "checks": [
       {
         "name": "Conversion done: /WR ↑ → /INTR ↓",
-        "a": "D1",
+        "a": "/WR",
         "a_edge": "rise",
-        "b": "D3",
+        "b": "/INTR",
         "b_edge": "fall",
         "gate": {
-          "ch": "D0",
-          "level": 0
+          "signal": "/CS",
+          "level": 0,
+          "required": false
         },
         "gate_on": "a",
         "warn_us": 40,
         "max_us": 60,
-        "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. Counts only /WR strobes with /CS low, so a shared bus strobe doesn't flood it.",
-        "fail_hint": "/WR strobes arrive but /INTR doesn't fall in time: suspect the ADC itself, its +5 V or VREF, or the /INTR hook. Reseat the /INTR hook and recapture before blaming the chip.",
-        "none_hint": "No /WR strobes with /CS low: the CPU isn't asking for readings (look upstream: decoder, CPU side), or the /CS or /WR hook is off its leg."
+        "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. With /CS clipped, only /WR strobes with /CS low count, so a shared bus strobe doesn't flood it.",
+        "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V or VREF, or the /INTR hook. A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
+        "none_hint": "No /WR rise (with /CS low, when /CS is clipped): the CPU isn't starting conversions (look upstream: decoder, CPU side), or a hook is off its leg. A strobe can rest LOW for long stretches, so a short capture can miss a burst."
       },
       {
         "name": "Result read: /INTR ↓ → /RD ↓",
-        "a": "D3",
+        "a": "/INTR",
         "a_edge": "fall",
-        "b": "D2",
+        "b": "/RD",
         "b_edge": "fall",
         "gate": {
-          "ch": "D0",
-          "level": 0
+          "signal": "/CS",
+          "level": 0,
+          "required": false
         },
         "gate_on": "b",
         "warn_us": null,
         "max_us": null,
-        "why": "Each finished conversion should be read (/RD with /CS low) before the next one finishes.",
+        "why": "Each finished conversion should be read (/RD low, with /CS low when /CS is clipped) before the next one finishes.",
         "fail_hint": "Conversions finish but aren't read: look at the /RD decode and the CPU side.",
         "none_hint": "/INTR never falls, so there is nothing to read. See the check above."
+      }
+    ],
+    "readings": [
+      {
+        "name": "Result",
+        "ref": "/RD",
+        "edge": "rise",
+        "at": "before",
+        "bits": [
+          {
+            "signal": "DB0",
+            "weight": 1
+          },
+          {
+            "signal": "DB1",
+            "weight": 2
+          },
+          {
+            "signal": "DB2",
+            "weight": 4
+          },
+          {
+            "signal": "DB3",
+            "weight": 8
+          },
+          {
+            "signal": "DB4",
+            "weight": 16
+          },
+          {
+            "signal": "DB5",
+            "weight": 32
+          },
+          {
+            "signal": "DB6",
+            "weight": 64
+          },
+          {
+            "signal": "DB7",
+            "weight": 128
+          }
+        ],
+        "slots": null,
+        "why": "The ADC drives DB0 to DB7 while /RD is LOW: each value is the last sample before /RD rises. With only DB0 to DB3 clipped, it is the low four bits."
+      },
+      {
+        "name": "Channel select",
+        "ref": "/WR",
+        "edge": "rise",
+        "at": "before",
+        "bits": [
+          {
+            "signal": "DB0",
+            "weight": 1
+          },
+          {
+            "signal": "DB1",
+            "weight": 2
+          },
+          {
+            "signal": "DB2",
+            "weight": 4
+          },
+          {
+            "signal": "DB3",
+            "weight": 8
+          }
+        ],
+        "slots": null,
+        "why": "MA0 to MA3 share DB0 to DB3 and latch when /WR rises: the input the CPU asked the multiplexer for."
+      }
+    ],
+    "decoder": ""
+  },
+  "adc0844-t2": {
+    "name": "ADC0844 handshake, T2 gun board",
+    "for": "Midway Y-unit gun ADC (T2): is the chip converting, and is each result read?",
+    "channels": {
+      "D0": "/WR",
+      "D1": "/RD",
+      "D2": "/INTR",
+      "D3": "/CS"
+    },
+    "pins": {
+      "/WR": 19,
+      "/RD": 1,
+      "/INTR": 18,
+      "/CS": 2
+    },
+    "expect": {
+      "/WR": "moves",
+      "/RD": "moves",
+      "/INTR": "moves",
+      "/CS": "low"
+    },
+    "rate": 24000000,
+    "ms": 250,
+    "clip": "Ground first: the GND hook on DGND, pin 10, not AGND (pin 7) or a coil or lamp ground. /CS is tied LOW on this board, so its hook only confirms that. /WR and /RD are latch levels here: they rest LOW between bursts. A loose hook reads HIGH whatever the line does. With liquid damage near the chip, check each pin with the DMM before clipping: this board carries lamp and coil voltages, and 5.25 V is the most the analyzer takes.",
+    "checks": [
+      {
+        "name": "Conversion done: /WR ↑ → /INTR ↓",
+        "a": "/WR",
+        "a_edge": "rise",
+        "b": "/INTR",
+        "b_edge": "fall",
+        "gate": {
+          "signal": "/CS",
+          "level": 0,
+          "required": false
+        },
+        "gate_on": "a",
+        "warn_us": 40,
+        "max_us": 60,
+        "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. On a working T2 board /INTR falls 28 to 31.3 µs after /WR rises.",
+        "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V (pin 20) or VREF (pin 8), or the /INTR hook (pin 18). A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
+        "none_hint": "No /WR rise: the CPU isn't starting conversions, or the /WR hook (pin 19) is off its leg. A working board starts a burst of four every 18.3 ms."
+      },
+      {
+        "name": "Result read: /INTR ↓ → /RD ↓",
+        "a": "/INTR",
+        "a_edge": "fall",
+        "b": "/RD",
+        "b_edge": "fall",
+        "gate": {
+          "signal": "/CS",
+          "level": 0,
+          "required": false
+        },
+        "gate_on": "b",
+        "warn_us": null,
+        "max_us": null,
+        "why": "Each finished conversion is read: on a working T2 board /RD falls about 47 µs after /INTR.",
+        "fail_hint": "Conversions finish but /RD doesn't follow: look at the /RD decode and the CPU side, or the /RD hook (pin 1).",
+        "none_hint": "/INTR never falls, so there is nothing to read. See the check above."
+      }
+    ],
+    "readings": [],
+    "decoder": ""
+  },
+  "adc0844-t2-readings": {
+    "name": "ADC0844 readings, T2 gun board",
+    "for": "Midway Y-unit gun ADC (T2) after a repair: does each gun read, and do the readings move as the guns sweep?",
+    "channels": {
+      "D0": "/WR",
+      "D1": "DB1",
+      "D2": "DB2",
+      "D3": "DB3",
+      "D4": "DB4",
+      "D5": "DB5",
+      "D6": "DB6",
+      "D7": "DB7"
+    },
+    "pins": {
+      "/WR": 19,
+      "DB0": 17,
+      "DB1": 16,
+      "DB2": 15,
+      "DB3": 14,
+      "DB4": 13,
+      "DB5": 12,
+      "DB6": 11,
+      "DB7": 9
+    },
+    "expect": {
+      "/WR": "moves",
+      "DB1": "moves",
+      "DB2": "moves",
+      "DB3": "moves",
+      "DB4": "moves",
+      "DB5": "moves",
+      "DB6": "moves",
+      "DB7": "moves"
+    },
+    "rate": 4000000,
+    "ms": 2000,
+    "clip": "Ground first: the GND hook on DGND, pin 10, not AGND (pin 7) or a coil or lamp ground. DB0 doesn't fit beside /WR on 8 channels, so each value is the top seven bits and may be 1 low. Sweep both guns across the screen while it captures. A loose hook reads HIGH whatever the line does. With liquid damage near the chip, check each pin with the DMM before clipping: this board carries lamp and coil voltages, and 5.25 V is the most the analyzer takes.",
+    "checks": [],
+    "readings": [
+      {
+        "name": "Result",
+        "ref": "/WR",
+        "edge": "fall",
+        "at": "before",
+        "bits": [
+          {
+            "signal": "DB0",
+            "weight": 1
+          },
+          {
+            "signal": "DB1",
+            "weight": 2
+          },
+          {
+            "signal": "DB2",
+            "weight": 4
+          },
+          {
+            "signal": "DB3",
+            "weight": 8
+          },
+          {
+            "signal": "DB4",
+            "weight": 16
+          },
+          {
+            "signal": "DB5",
+            "weight": 32
+          },
+          {
+            "signal": "DB6",
+            "weight": 64
+          },
+          {
+            "signal": "DB7",
+            "weight": 128
+          }
+        ],
+        "slots": {
+          "gap_us": 1000,
+          "names": [
+            "Gun 1 X",
+            "Gun 1 Y",
+            "Gun 2 X",
+            "Gun 2 Y"
+          ]
+        },
+        "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms."
       }
     ],
     "decoder": ""

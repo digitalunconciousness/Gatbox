@@ -26,6 +26,7 @@ PORT = 8094
 B = f"http://127.0.0.1:{PORT}"
 HEALTHY, DEAD, I2C, PWM, SCAN = ("20261206_000000_EXAMPLE-t2-healthy", "20261206_000001_EXAMPLE-t2-dead-adc",
                                  "20261206_000002_EXAMPLE-i2c", "20261206_222102", "20261206_222425")
+CYC_OK, CYC_DEAD = "20261209_000000_EXAMPLE-t2-cycle-healthy", "20261209_000001_EXAMPLE-t2-cycle-dead"
 passed = failed = 0
 
 
@@ -80,7 +81,7 @@ def setup():
                                            {"slug": "gizmo-galaxy", "name": "Gizmo Galaxy", "platform": "x"}],
                "pinball": []}, open(f"{DATA}/gatbox-barcade-roster.json", "w"))
     for cid, folder in ((HEALTHY, "widget-wars"), (DEAD, "widget-wars"), (I2C, "_unassigned"), (PWM, "_unassigned"),
-                        (SCAN, "_unassigned")):
+                        (SCAN, "_unassigned"), (CYC_OK, "widget-wars"), (CYC_DEAD, "widget-wars")):
         for ext in (".sr", ".json"):
             shutil.copy(os.path.join(FIX, cid + ext), os.path.join(ROOT, folder))
     os.symlink("/etc/hostname", f"{ROOT}/_unassigned/20260101_000000_out.sr")     # a link out of the archive
@@ -144,10 +145,10 @@ def main():
         check("presets from data/", code == 200 and {"adc0844", "i2c", "uart", "blank"} <= set(p))
         code, rows, _ = call("GET", "/api/logic/captures")
         check("every capture, newest first; the link out of the archive is not one",
-              code == 200 and [r["id"] for r in rows] == [SCAN, PWM, I2C, DEAD, HEALTHY])
+              code == 200 and [r["id"] for r in rows] == [CYC_DEAD, CYC_OK, SCAN, PWM, I2C, DEAD, HEALTHY])
         code, rows, _ = call("GET", "/api/logic/captures?machine=widget-wars")
         check("?machine=: that machine's only, the machine from its folder",
-              [(r["id"], r["machine"]) for r in rows] == [(DEAD, "widget-wars"), (HEALTHY, "widget-wars")])
+              [(r["id"], r["machine"]) for r in rows] == [(x, "widget-wars") for x in (CYC_DEAD, CYC_OK, DEAD, HEALTHY)])
         code, rows, _ = call("GET", "/api/logic/captures?machine=unassigned")
         check("?machine=unassigned: the ones filed under none", [r["id"] for r in rows] == [SCAN, PWM, I2C])
         check("?machine=../x -> 400", call("GET", "/api/logic/captures?machine=../x")[0] == 400)
@@ -158,10 +159,25 @@ def main():
         check("T2 healthy: 60 conversions, 60 PASS", code == 200 and (done["a_count"], done["pass"], done["fail"]) == (60, 60, 0))
         code, s, _ = call("GET", f"/api/logic/capture/{DEAD}")
         check("T2 dead ADC: 60 FAIL", code == 200 and (s["checks"][0]["pass"], s["checks"][0]["fail"]) == (0, 60))
+        check("... and its READINGS, from its preset (a v1 sidecar has none): no data line on that clip, said so",
+              [(r["name"], r["error"], r["n"]) for r in s["readings"]]
+              == [("Result", "no data line is clipped", 0), ("Channel select", "no data line is clipped", 0)]
+              and s["expect"]["/WR"] == "moves" and s["pins"] == {})
+        code, s, _ = call("GET", f"/api/logic/capture/{CYC_OK}")
+        r = s["readings"][0] if code == 200 and s["readings"] else {}
+        check("T2 cycle, a sweep on a working board: four named slots that move, DB0 left off (each value may be 1 more)",
+              [x["name"] for x in r.get("slots", [])] == ["Gun 1 X", "Gun 1 Y", "Gun 2 X", "Gun 2 Y"]
+              and all(x["spread"] > 50 for x in r["slots"]) and r["flags"] == [] and r["missing_weight"] == 1
+              and s["pins"]["/WR"] == 19 and s["checks"] == [])
+        code, s, _ = call("GET", f"/api/logic/capture/{CYC_DEAD}")
+        check("T2 cycle, a dead ADC: ALL ZERO, every line STUCK 0",
+              code == 200 and s["readings"][0]["flags"] == ["ALL ZERO"]
+              and {b["stuck"] for b in s["readings"][0]["bits"]} == {0})
         code, s, _ = call("GET", f"/api/logic/capture/{PWM}")
         check("the Pi's PWM: 1000.3 Hz on D0, 400 000 samples, the laptop tool's shape",
               code == 200 and abs(s["measure"]["D0"]["freq"] - 1000.3) < 0.1 and s["nsamples"] == 400_000
-              and {"meta", "samplerate", "nsamples", "duration_s", "order", "measure", "checks"} <= set(s)
+              and {"meta", "samplerate", "nsamples", "duration_s", "order", "measure", "checks", "readings", "pins",
+                   "expect"} <= set(s)
               and s["truncated"] is False)
         code, v, _ = call("GET", f"/api/logic/view/{PWM}?a=0&b=4000&px=500")
         check("view: a window of the waveform", code == 200 and isinstance(v, dict) and v)

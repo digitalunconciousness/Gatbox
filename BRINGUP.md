@@ -166,7 +166,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       edits through the job (Q5), a ninth tab (Q6).
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
-      merged #110, **not installed**). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
+      merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
       WRITE, RESTORE, FORMAT and HOLES pass (`<store>/writes.jsonl`, gatbox-disk) merged newest first, a filter by kind,
       each row its record. Reads stay out of the log. RECORD on SESSIONS, the DUMP tab and the MACHINE fold opens a session's,
       dump's or burn's record; one card draws them all, DISK's job record included (unchanged: `/api/disk/record`). A phone
@@ -175,7 +175,9 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       a burn line adds `written` and, from the CLI, `armed: {"by": "terminal", "typed": …}`. No system config: three new
       files in the MANIFEST (`gatboxlib/records.py`, `gatboxlib/writelog.py`, `gatboxweb/writelog.py`).
       Also fixed: the MACHINE fold's dump CHECK opened `undefined/<file>`.
-      [x] code and tests [x] merged (#110, 2026-12-08) [ ] ⏸ install (the bootstrap from main) and a look at SYSTEM → WRITES on the 7".
+      [x] code and tests [x] merged (#110, 2026-12-08) [x] installed (the bootstrap from main, with the sweep;
+      on 2026-12-09 the Pi's check found the installed files matching a checkout that has #110 to #112) [ ] a look at
+      SYSTEM → WRITES on the 7" (the owner's FORMAT and RESTORE of 2026-12-08 should be its first disk lines).
       Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
@@ -196,7 +198,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
       [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [x] installed on the Pi (the bootstrap from main) and the archive
-      (`archive/install.sh`), 2026-12-08 [ ] a look at DISK and SYSTEM on the 7", and a sweep that reaches the CHD.
+      (`archive/install.sh`), 2026-12-08 [x] a sweep that reaches the CHD (2026-12-09, below) [ ] a look at DISK and SYSTEM on the 7".
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
@@ -215,9 +217,10 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       all data read at 91 to 108 MB/s: CARDGL 16.0 GB in 168 s, `simpsons/TEST2` 80.0 GB (76.8 GB on the drive) in
       842 s, the CarnEvil Quantum image 3.2 GB in 30 s, the two 65 MB CF cards under a second each. RUSH2049's 160 GB image
       (1.8 GB on the drive) took 196 s, its holes hashed as zeros; 6 min 28 s of CPU for the whole run. At 21:27:55 a disk job
-      was queued (the owner: most likely the FORMAT and RESTORE of a hardware test) and the sweep stopped, as it should, ten minutes into `unassigned/wd800jd-test` (80 GB): it said it stopped
-      there and carries on from there. The next run (4 h after that) reads that image again from its start, then verifies
-      `_chd/carnevil.chd`, which comes after the images. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
+      was queued (a FORMAT CHECK, the start of the owner's FORMAT and RESTORE hardware test) and the sweep stopped, as it should, ten minutes into `unassigned/wd800jd-test` (80 GB): it said it stopped
+      there and carries on from there. The next run, 01:28 to 01:42 on 2026-12-09 (the RESTORE was done by
+      then), read that image again from its start and matched it, then verified `_chd/carnevil.chd`: the first complete
+      pass, all nine images and the CHD good. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
       images and stored files), 11 min 11 s of CPU, 59 MB at most; nothing moved to `damaged/`.
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)

@@ -1,18 +1,17 @@
 # GATBOX: features for the next phase
 
 The owner's picks on 2026-11-17, from a list written at the end of phase 2. Each one gets its own plan note and the owner's OK
-before any code, as every milestone has. As of 2026-12-08 four are built and merged, and three are still to start. The sweep
-and REFERENCES are installed on the Pi and the archive.
+before any code, as every milestone has. As of 2026-12-09 four are built, merged and installed, and three are still to start.
 
 ## Built
 
-**An audit log of every hardware write: WRITES** (built 2026-12-08, merged #110, not installed). SYSTEM → "Hardware writes"
+**An audit log of every hardware write: WRITES** (built 2026-12-08, merged #110, installed 2026-12-08). SYSTEM → "Hardware writes"
 lists every burn (`burns.jsonl`, written by gatbox-dump) and every disk WRITE, RESTORE, FORMAT and HOLES pass
 (`<store>/writes.jsonl`, written by gatbox-disk), newest first, with a filter by kind; each row opens its record. It is one
 index over the two logs, not a third log. The owner's answers: WRITES lives under SYSTEM, reads stay out of it, and a phone can
 read it. Plan: `docs/plans/2026-12-08-write-log-and-records.md`.
 
-**A printable record for every procedure: RECORDS** (built 2026-12-08, merged #110, not installed). RECORD on SESSIONS, the
+**A printable record for every procedure: RECORDS** (built 2026-12-08, merged #110, installed 2026-12-08). RECORD on SESSIONS, the
 DUMP tab and the MACHINE fold opens a session's, a dump's or a burn's record, and the same card draws DISK's job record. A
 blank on the sheet is a rule to write on; a session's blanks are what was found, what was done, and the tech. A phone prints it
 black on white; the 7" has no PRINT. Same plan note as WRITES.
@@ -22,8 +21,8 @@ every 4 hours and re-hashes each stored image against its sidecar's SHA-256 once
 It reads only, and stops for any disk job. The DISK tab's store line shows the result, each image carries its last check (a
 MISMATCH says not to write it), and SYSTEM has an Image integrity tile with SWEEP NOW on the Pi's own screen. The archive sweeps
 its copies too: a damaged copy there is kept aside, and the deck sends it again when its own copy matched at the last check.
-The first runs, the evening it was installed: eight images matched on the Pi at 91 to 108 MB/s before a disk job stopped it
-at the ninth, and the archive checked 387 files and images, all good.
+The first complete pass (2026-12-08 and 09): all nine images on the Pi matched, at 91 to 108 MB/s, and the CHD verified; the
+archive checked 387 files and images, all good.
 Plan: `docs/plans/2026-12-08-sweep-and-fixtures.md`.
 
 **A test-fixture library: REFERENCES** (built 2026-12-08, merged #111, installed 2026-12-08). A segment on the DISK tab: MARK a stored
@@ -32,8 +31,7 @@ once and answers MATCHES, DIFFERS (where, and whether it reads as the game's own
 It checks against the FOR machine's references, or every one for NOT ARCADE. One change from the idea above: the owner decided
 a reference needs no MAME CHECK result. Same plan note as the sweep.
 
-Left on these four: a look at SYSTEM and DISK on the 7", and confirming WRITES and RECORDS are on the Pi (the bootstrap from
-main carries them; `--check` shows whether anything is still to install).
+Left on these four: a look at SYSTEM and DISK on the 7".
 
 ## Still to do
 

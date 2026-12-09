@@ -57,11 +57,11 @@ assuming a device is on the bench.**
   test, with the MEGA4 bus-powered, tripped over-current on every port and dropped
   the store. A retry needs the MEGA4's own supply (fitted 2026-12-07), the store
   unplugged, and the owner present.
-- **Next-phase picks** (`docs/FEATURE-IDEAS.md`): four built and merged 2026-12-08:
-  WRITES (one log of every hardware write) and RECORDS (a printable
+- **Next-phase picks** (`docs/FEATURE-IDEAS.md`): four built, merged and installed
+  2026-12-08: WRITES (one log of every hardware write) and RECORDS (a printable
   record for every procedure), #110; the image integrity sweep and REFERENCES (the
-  test-fixture library), #111, installed on the Pi and the archive that evening (both first
-  sweeps matched everything they read). Still to start: a power-loss indicator (needs hardware
+  test-fixture library), #111, on the Pi and the archive (the first complete pass,
+  2026-12-09: every image and the CHD good). Still to start: a power-loss indicator (needs hardware
   first), session templates, help on each tab. **Phase 3:** M2K, INA226 and the rest,
   as the hardware arrives.
 - Code: GitHub `digitalunconciousness/Gatbox` (public: no personal info, no roster,

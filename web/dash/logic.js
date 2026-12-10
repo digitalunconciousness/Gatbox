@@ -61,7 +61,7 @@
       names: {}, spec: "",
       view: {a: 0, b: 1}, data: null, fetching: false, pending: false,
       cursors: [], next: 0, namedOnly: true, bits: false, failNav: {}, pane: "checks",
-      job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1,
+      job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1, ended: [],
       sweep: false, lights: "check", stAt: 0, mapKey: "", rdAt: {}, sparks: [],
     };
     // A channel's label: the sticker's 1 to 8 (D0 = 1, an assumption until the owner's GPIO17 test reads it off the
@@ -328,11 +328,14 @@
     async function pollStatus() {
       L.poll = null;
       try { onStatus(await api("GET", "/status")); } catch (e) { /* the next poll or event */ }
-      if (L.job) L.poll = setTimeout(pollStatus, 1000);
+      if (!L.poll && (L.job || (L.st && L.st.busy))) L.poll = setTimeout(pollStatus, 1000);
     }
     function onStatus(st) {
-      L.st = st; L.stAt = Date.now();
       const s = st.status, j = L.job;
+      // A poll's answer can land after the event that said this job ended, and still show it running. It is older than
+      // what the page holds: taken, it would follow the finished job again and hold CLIP CHECK and CAPTURE off.
+      if (s && s.job && s.state === "running" && L.ended.includes(s.job)) return;
+      L.st = st; L.stAt = Date.now();
       if (!j && st.busy && s && s.state === "running" && s.job) {
         follow(s.job, s.op, s.id);                        // a job this page didn't start (the phone, or before a reload)
       }
@@ -343,6 +346,9 @@
       clearInterval(L.tick);
       if (L.job && L.job.op === "capture")
         L.tick = setInterval(() => { if (L.fill) L.fill.style.width = Math.round(progress() * 100) + "%"; }, 250);
+      // Busy with no job followed (a request not claimed yet, or a finished job's claim not yet let go): ask again in
+      // 1 s rather than wait for the next event or the 5 s refresh.
+      if (!L.job && st.busy && !L.poll) L.poll = setTimeout(pollStatus, 1000);
       renderStatus(); renderCapture();
       const lt = lights(), key = [st.labels, lt ? lt.src + (lt.age != null ? Math.floor(lt.age / 30) : "") : "", (st.clipcheck || {}).epoch].join("|");
       if (key !== L.mapKey) renderMap();
@@ -350,6 +356,7 @@
     function finished(s) {
       const j = L.job;
       L.job = null; L.stepAt = 0;
+      L.ended = [j.id].concat(L.ended).slice(0, 8);
       clearTimeout(L.poll); clearInterval(L.tick);
       if (j.op === "capture") {
         L.last = s;

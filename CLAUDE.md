@@ -217,11 +217,11 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
-**LOGIC v3, built 2026-12-10 on `logic-v3` (stacked on the docs branch, #116), not merged.** The owner's ask that day: keep
+**LOGIC v3, built 2026-12-10 on `logic-v3`, not merged.** The owner's ask that day: keep
 working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the
 choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network
 only) were made overnight and are marked in the spec. No system config. Still to do: Task 0 A to C on the Pi (BRINGUP;
-nothing waits on them), the merge after #116 and the install (the bootstrap, and `archive/install.sh` on the archive),
+nothing waits on them), the merge and the install (the bootstrap, and `archive/install.sh` on the archive),
 then Task 0 D, which needs v3 installed.
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's

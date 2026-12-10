@@ -29,5 +29,5 @@
   store or not, and the archive's weekly sweep checks them. No unit change was needed: the sender could already read the
   captures.
 - Found while building: COMPARE reported a stuck data line twice, as a line and as a READINGS bit; it now says it once.
-- Next: Task 0 A to C on the Pi (BRINGUP), the merge (after #116) and the install, then Task 0 D, which needs v3 on the
+- Next: Task 0 A to C on the Pi (BRINGUP), the merge and the install, then Task 0 D, which needs v3 on the
   Pi.

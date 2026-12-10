@@ -230,14 +230,17 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [ ] ⏸ Task 0 A: the analyzer replugged at its own end, LOGIC → SCAN → READY, then 24 MHz for 2 s comes back whole.
       [ ] ⏸ Task 0 B: sticker 1 = D0 (the GPIO17 test signal on input 1, then on input 8; carries over from v2).
       [ ] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
-      [ ] merged (after #116) [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
+      [ ] merged [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
       [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal lands its T where the spec says (25 % in), and one on an
       idle input says NOTHING TRIGGERED after its wait.
       No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
       captures, and gatbox-disk-send says so and goes on with the images.
-      Tests: `test-logic.sh` (logic.py 92, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
-      `test-disk-send.sh` 42, `test-dash.sh` DASHCOUNT then the desk tool in a browser 10.
+      Tests: `test-logic.sh` (logic.py 93, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
+      `test-disk-send.sh` 42, `test-dash.sh` 480 then the desk tool in a browser 10, `test-writelog.sh` 45,
+      `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
+      87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,
+      `test-bootstrap.sh` 241, `test-antislop.sh` 11.
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
       merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk

@@ -164,6 +164,58 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       header: at 56 px a tab, nine did not fit under it (516 px). The owner's answers: no MEGA4 arming (Q1), keep the
       laptop tool sharing the code (Q2), phone captures (Q3), sigrok's firmware load is not a hardware write (Q4, rule 6),
       edits through the job (Q5), a ninth tab (Q6).
+- [ ] **LOGIC v2** (what the T2 gun board's job of 2026-12-09 showed the tab lacked; spec `docs/plans/2026-12-09-logic-v2.md`,
+      the owner's answers in it; built 2026-12-09 on `logic-v2`).
+      [x] Task 0 on the Pi (2026-12-09, 20:24 UTC; the analyzer on its MEGA4 port, hooks off; gatbox-raillog active before and
+      after). `lsusb -t`: the analyzer (`0925:3881`) on the MEGA4's USB 2 hub at 480M beside the T48; the meter's adapter, the
+      scanner and the dock on the hub HAT (a USB 2 port); the store on the MEGA4's USB 3 side; the touch on its own port.
+      4047 MB of RAM with 2.9 GB available; /tmp a 2.0 GB tmpfs; / (the archive too) ext4 on the SD card, 43 GB free;
+      throttled 0x0; sigrok-cli 0.7.2. sigrok-cli used 12 to 18 MB, and no file passed 0.3 MB (lines at rest compress to almost
+      nothing; a busy board's won't). The samples that came back, of those asked, written to /tmp (RAM) and to /var/tmp (the
+      SD card); 1 and 2 MHz ran at 5 s and 10 s only:
+
+  | rate | written to | 250 ms | 1 s | 2 s | 5 s | 10 s |
+  |---|---|---|---|---|---|---|
+  | 1 MHz | RAM | | | | 100 % | 100 % |
+  | 1 MHz | SD card | | | | 100 % | 73.5 % |
+  | 2 MHz | RAM | | | | 100 % | 100 % |
+  | 2 MHz | SD card | | | | 100 % | 22.4 % |
+  | 4 MHz | RAM | 100 % | 100 % | 100 % | 100 % | 100 % |
+  | 4 MHz | SD card | 100 % | 100 % | 100 % | 39.0 % | 64.5 % |
+  | 8 MHz | RAM | 100 % | 100 % | 100 % | 100 % | 100 % |
+  | 8 MHz | SD card | 100 % | 100 % | 100 % | 100 % | 36.1 % |
+  | 12 MHz | RAM | 100 % | 100 % | 100 % | 100 % | 100 % |
+  | 12 MHz | SD card | 100 % | 100 % | 100 % | 60.0 % | 46.3 % |
+  | 16 MHz | RAM | 100 % | 100 % | 100 % | 100 % | 100 % |
+  | 16 MHz | SD card | 100 % | 100 % | 100 % | 67.7 % | 46.4 % |
+  | 24 MHz | RAM | 100 % | no file | 100 % | 512 samples | no file |
+  | 24 MHz | SD card | 100 % | 100 % | 100 % | 79.8 % | 22.4 % |
+
+  A short capture printed sigrok's `Device only sent N samples.` and still exited 0. The three 24 MHz failures on /tmp
+      all stopped 1.22 s in, exit 0, with no file or 512 samples: they never got going, where the same lengths to the SD
+      card did (the cause is not measured). So on the Pi it is the SD card that cuts long captures short: the job now
+      captures into its own /tmp and copies the file into the archive after (no unit change: `PrivateTmp=yes` was there).
+      The length each rate may ask for is the longest that came back whole on /tmp (`logicio.MAX_MS`): 10 s from 1 to 16
+      MHz, and 2 s at 24 MHz, where Task 0b measured it clean too; 5 s and 10 s at 24 MHz never started, so they aren't
+      offered. The tab offers only the lengths that fit the rate, and gatbox-web (400) and the job refuse the rest. The Dec
+      9 captures that came back short at 24 MHz for 2 s (the spec's point 5) carry the laptop tool's wording, "the host fell
+      behind the analyzer", so they were made on the laptop; on the Pi, 24 MHz for 2 s came back whole written to either.
+      [x] C1 checks by signal name (old sidecars through a frozen copy of the first map), C2 READINGS, C3 the presets from the
+      T2 record (pins, expectations, the clip notes), C4 + C5 5 s and 10 s and the per-rate length, C6 CLIP CHECK and the
+      no-edges banner, the tab (READINGS with a sparkline per slot, CLIP CHECK beside CAPTURE lighting the clip map), the
+      channel labels 1 to 8 as on the analyzer's sticker (0 to 7 a tap away; her ask), and `gatbox-logic report` (Task 7's
+      cross-check, which writes nothing).
+      [x] ⏸ Task 7 on the laptop (2026-12-10): `gatbox-logic report` on the four Dec 9 T2 captures, under the names the T2
+      record worked out, agreed with the record on every point. 12:33:59: both handshake checks PASS by name (56 of 56),
+      conversion 28.0 to 31.3 µs (29.6 on average), DB7 = 0 in all 56 readings. 13:28:02 and 13:29:15: DB6, DB4 and DB2 = 0
+      in every reading, MA2 = 1 at every /WR rise. 13:32:07: no /WR or /RD clipped, so no reference edge, and nothing read.
+      (13:29:15 has 178 /WR rises and 177 results: it ends after its last /WR rise, before that conversion was read.)
+      [ ] ⏸ Sticker 1 = D0: a capture with the sticker's input 1 on the GPIO17 test signal (the MARK button's pin) shows it on
+      D0. Until then the labels assume it.
+      [ ] merged and installed. No system config: the job's unit already has PrivateTmp, and the labels setting is a file in
+      gatbox-web's state directory.
+      Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 469 then
+      the desk tool in a browser 10.
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
       merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk

@@ -18,7 +18,9 @@ from array import array
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "backend"))
+sys.path.insert(0, os.path.join(REPO, "tests"))
 from gatboxlib import logic, logicio  # noqa: E402
+import logic_t2 as T2  # noqa: E402
 
 FIX = os.path.join(REPO, "tests", "fixtures", "logic")
 SIGROK = shutil.which("sigrok-cli")
@@ -207,6 +209,253 @@ class Checks(unittest.TestCase):
         self.assertIn("error", r)
 
 
+class CheckNames(unittest.TestCase):
+    """C1 (2026-12-09-logic-v2.md): checks bind to signal names through the capture's own channel names.
+
+    The capture is T2's measured cycle at 1 MHz (the T2 record's table, rounded to whole microseconds): /WR and /RD
+    rest LOW, /CS is tied LOW, /INTR falls 30 us after /WR rises. Two bursts of four cycles 188 us apart."""
+
+    STARTS = [100 + k * 188 for k in range(4)] + [5100 + k * 188 for k in range(4)]
+    # the checks a v1 sidecar carries (bound by channel id, as the v1 adc0844 preset wrote them)
+    V1 = json.load(open(os.path.join(FIX, "20261206_000000_EXAMPLE-t2-healthy.json"), encoding="utf-8"))["checks"]
+    PRESET = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR"}
+
+    def cap(self, where):
+        """WHERE: {signal: channel id}."""
+        wr, rd, intr = [], [], []
+        for t in self.STARTS:
+            wr += [t, t + 109]
+            rd += [t - 29, t + 77]
+            intr += [t + 30, t + 77]
+        lines = {"/WR": (0, wr), "/RD": (0, rd), "/INTR": (1, intr), "/CS": (0, [])}
+        return build(1e6, 10_000, {where[sig]: lines[sig] for sig in lines})
+
+    def test_clipped_in_another_order_wrong_by_id_right_by_name(self):
+        # 12:33:59: /WR on D0 and /CS on D1, the other way round from the preset
+        real = {"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"}
+        cap = self.cap(real)
+        by_id = logic.run_checks(cap, self.V1)
+        self.assertEqual(by_id[0]["a_count"], 0)                       # judged /CS as /WR: nothing to check
+        names = {ch: sig for sig, ch in real.items()}
+        done, read = logic.run_checks(cap, self.V1, names, "adc0844")
+        self.assertEqual((done["a_count"], done["pass"], done["fail"]), (8, 8, 0))
+        self.assertAlmostEqual(done["lat"]["avg"], 30e-6)
+        self.assertEqual((read["a_count"], read["pass"], read["fail"]), (8, 8, 0))
+        self.assertEqual(done["map"], {"/WR": "D0", "/INTR": "D3", "/CS": "D1"})
+        self.assertEqual((done["a_ch"], done["b_ch"], done["gate_ch"]), ("D0", "D3", "D1"))
+
+    def test_not_clipped(self):
+        cap = self.cap({"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"})
+        done, read = logic.run_checks(cap, self.V1, {"D0": "/WR", "D1": "/CS", "D2": "/RD"}, "adc0844")
+        self.assertEqual(done["not_clipped"], ["/INTR"])
+        self.assertNotIn("pass", done)
+        self.assertEqual(read["not_clipped"], ["/INTR"])
+
+    def test_optional_gate(self):
+        chk = {"name": "conv", "a": "/WR", "a_edge": "rise", "b": "/INTR", "b_edge": "fall",
+               "gate": {"signal": "/CS", "level": 0, "required": False}, "gate_on": "a", "warn_us": 40, "max_us": 60}
+        cap = self.cap({"/WR": "D0", "/CS": "D1", "/RD": "D2", "/INTR": "D3"})
+        names = {"D0": "/WR", "D2": "/RD", "D3": "/INTR"}                 # /CS tied LOW, not clipped
+        (r,) = logic.run_checks(cap, [chk], names)
+        self.assertEqual((r["ungated"], r["a_count"], r["pass"]), ("/CS", 8, 8))
+        self.assertIsNone(r["gate_ch"])
+        req = dict(chk, gate=dict(chk["gate"], required=True))
+        (r2,) = logic.run_checks(cap, [req], names)
+        self.assertEqual(r2["not_clipped"], ["/CS"])
+
+    def test_old_sidecar_same_verdict(self):
+        # clipped as the v1 preset says, names as it wrote them: by name gives exactly what v1 gave by id
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        keys = ("a_count", "b_count", "pass", "warn", "fail", "incomplete", "lat", "fails", "warns")
+        old = logic.run_checks(cap, self.V1)
+        new = logic.run_checks(cap, self.V1, dict(self.PRESET), "adc0844")
+        self.assertEqual([{k: r[k] for k in keys} for r in new], [{k: r[k] for k in keys} for r in old])
+        self.assertEqual(old[0]["pass"], 8)
+
+    def test_no_names_keeps_v1_binding(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        self.assertEqual(logic.run_checks(cap, self.V1, {}, "adc0844")[0]["pass"], 8)
+
+    def test_names_match_without_case_and_spaces(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        names = {"D0": " /cs", "D1": "/Wr ", "D2": "/rd", "D3": "/intr"}
+        self.assertEqual(logic.run_checks(cap, self.V1, names, "adc0844")[0]["pass"], 8)
+
+    def test_two_channels_with_one_name(self):
+        cap = self.cap({sig: ch for ch, sig in self.PRESET.items()})
+        names = dict(self.PRESET, D4="/WR")
+        done = logic.run_checks(cap, self.V1, names, "adc0844")[0]
+        self.assertIn("two channels are named /WR", done["error"])
+
+
+# READINGS (C2) on the synthetic T2 cycle (tests/logic_t2.py, from the T2 record's cycle table).
+RESULT = {"name": "Result", "ref": "/WR", "edge": "fall", "at": "before",
+          "bits": [{"signal": "DB%d" % i, "weight": 1 << i} for i in range(8)],
+          "slots": {"gap_us": 1000, "names": T2.SLOTS}}
+CHANNEL_SELECT = {"name": "Channel select", "ref": "/WR", "edge": "rise", "at": "before",
+                  "bits": [{"signal": "DB%d" % i, "weight": 1 << i} for i in range(4)], "slots": None}
+
+
+class Readings(unittest.TestCase):
+    def read(self, clip=T2.READINGS, values=T2.sweep, ms=1000, first_us=-250.0, sset=RESULT, names=None, **kw):
+        cap = T2.capture(4e6, ms, clip, values, first_us)
+        return cap, logic.readings(cap, sset, clip if names is None else names, **kw)
+
+    def test_healthy_sweep_by_slot(self):
+        _, r = self.read(sweep=True)
+        exp = T2.expected(4e6, 1000, T2.sweep, -250.0)
+        self.assertEqual((r["error"], r["flags"], r["slotted"]), (None, [], True))
+        self.assertEqual((r["n"], r["bursts"], r["dropped"]), (len(exp), 54, 3))     # the first burst is cut
+        self.assertEqual([s["name"] for s in r["slots"]], T2.SLOTS)
+        whole = [e for e in exp if e[0] >= 1]
+        for k, s in enumerate(r["slots"]):
+            want = [v & 0xFE for b, slot, v, at in whole if slot == k]
+            self.assertEqual((s["series"], s["n"], s["spread"]), (want, 54, max(want) - min(want)))
+            self.assertEqual(s["at"], [at - 1 for b, slot, v, at in whole if slot == k])   # the sample read
+            self.assertFalse(s["still"])
+        # DB0 doesn't fit beside /WR on 8 channels: the word is partial and each value may be 1 higher
+        self.assertEqual((r["partial"], r["missing"], r["missing_weight"]), (True, [{"signal": "DB0", "weight": 1}], 1))
+        self.assertEqual([b["ch"] for b in r["bits"]], ["D%d" % i for i in range(1, 8)])
+        self.assertTrue(all(b["n0"] and b["n1"] and b["stuck"] is None for b in r["bits"]))
+
+    def test_dead_adc_all_zero(self):
+        _, r = self.read(values=T2.dead, sweep=True)
+        self.assertEqual(r["flags"], ["ALL ZERO"])                 # not also NO CHANGE: ALL ZERO already says it
+        self.assertEqual({b["stuck"] for b in r["bits"]}, {0})
+        self.assertEqual(([s["spread"] for s in r["slots"]], r["n"]), ([0, 0, 0, 0], 219))
+
+    def test_all_ones(self):
+        _, r = self.read(values=lambda b, k: 0xFF)
+        self.assertEqual(r["flags"], ["ALL ONES"])
+
+    def test_no_change_while_sweeping(self):
+        still = lambda b, k: 100 if k == 3 else T2.sweep(b, k)    # noqa: E731  Gun 2 Y never moves
+        _, r = self.read(values=still, sweep=True)
+        self.assertEqual(r["flags"], ["NO CHANGE WHILE SWEEPING"])
+        self.assertEqual([s["still"] for s in r["slots"]], [False, False, False, True])
+        _, r = self.read(values=still, sweep=False)              # not labelled a sweep: a still gun is no fault
+        self.assertEqual(r["flags"], [])
+
+    def test_cut_bursts_at_both_ends_are_dropped(self):
+        # starts after the first burst's first reading and stops inside the fourth burst, after its third
+        _, r = self.read(first_us=-200.0, ms=55.2)
+        exp = T2.expected(4e6, 55.2, T2.sweep, -200.0)
+        self.assertEqual([k for b, k, v, at in exp], [1, 2, 3] + [0, 1, 2, 3] * 2 + [0, 1, 2])
+        self.assertEqual((r["slotted"], r["n"], r["bursts"], r["dropped"]), (True, 14, 2, 6))
+        for k, s in enumerate(r["slots"]):
+            self.assertEqual(s["series"], [v & 0xFE for b, slot, v, at in exp if slot == k and b in (1, 2)])
+
+    def test_wrong_count_is_one_series(self):
+        three = dict(RESULT, slots={"gap_us": 1000, "names": ["A", "B", "C"]})
+        _, r = self.read(sset=three)
+        self.assertFalse(r["slotted"])
+        self.assertEqual(r["slot_note"], "bursts of 4 readings, not 3: one series")
+        self.assertEqual(([s["name"] for s in r["slots"]], r["slots"][0]["n"]), (["Result"], r["n"]))
+
+    def test_no_whole_burst(self):
+        _, r = self.read(ms=5, first_us=500.0)                    # one burst, its first read 0.61 ms in: within gap_us
+        self.assertEqual((r["slotted"], r["bursts"], r["n"]), (False, 0, 4))
+        self.assertIn("no whole burst", r["slot_note"])
+
+    def test_partial_word(self):
+        # only the top four data lines on the board
+        clip = {"D0": "/WR", "D4": "DB4", "D5": "DB5", "D6": "DB6", "D7": "DB7"}
+        _, r = self.read(clip=clip)
+        exp = T2.expected(4e6, 1000, T2.sweep, -250.0)
+        self.assertEqual((r["partial"], r["missing_weight"]), (True, 15))
+        self.assertEqual([m["signal"] for m in r["missing"]], ["DB0", "DB1", "DB2", "DB3"])
+        self.assertEqual(r["slots"][1]["series"], [v & 0xF0 for b, k, v, at in exp if k == 1 and b >= 1])
+
+    def test_a_loose_hook_reads_stuck_high(self):
+        clip = dict(T2.READINGS)
+        del clip["D5"]                                            # DB5 named on D5, but its hook is off the leg
+        _, r = self.read(clip=clip, names=T2.READINGS)
+        db5 = [b for b in r["bits"] if b["signal"] == "DB5"][0]
+        self.assertEqual((db5["stuck"], db5["n0"]), (1, 0))
+        self.assertEqual(r["flags"], [])
+
+    def test_no_reference_line_invents_nothing(self):
+        # a clip with data lines and no /WR or /RD: nothing says when to read them
+        clip = {"D1": "DB1", "D2": "DB2", "D3": "DB3"}
+        _, r = self.read(clip=clip)
+        self.assertEqual(r["error"], "no reference edge: /WR isn't clipped")
+        self.assertEqual((r["n"], r["slots"], r["flags"], r["ref_ch"]), (0, [], [], None))
+        self.assertIn("/WR", r["not_clipped"])
+
+    def test_reference_without_edges(self):
+        cap = build(4e6, 1000, {"D0": (0, []), "D1": (1, [])})
+        r = logic.readings(cap, RESULT, {"D0": "/WR", "D1": "DB1"})
+        self.assertEqual((r["error"], r["n"]), ("no /WR fall in this capture", 0))
+
+    def test_no_data_line(self):
+        _, r = self.read(clip={"D0": "/WR"})
+        self.assertEqual(r["error"], "no data line is clipped")
+
+    def test_two_channels_with_one_name(self):
+        _, r = self.read(names=dict(T2.READINGS, D7="/WR"))
+        self.assertEqual(r["error"], "no reference edge: two channels are named /WR")
+
+    def test_channel_select_at_the_wr_rise(self):
+        # the generic layout's second set: MA0-MA3 latched at /WR's rise read 4, 5, 6, 7 (MA2 = 1, MA1/MA0 count)
+        clip = {"D0": "/WR", "D4": "DB0", "D5": "DB1", "D6": "DB2", "D7": "DB3"}
+        _, r = self.read(clip=clip, sset=CHANNEL_SELECT, ms=100, first_us=1000.0)
+        self.assertEqual(r["slots"][0]["series"][:8], [4, 5, 6, 7, 4, 5, 6, 7])
+        self.assertEqual((r["partial"], r["slotted"], r["slot_note"]), (False, False, None))
+        # after the /WR fall, U1 has already put the next slot's setting on the bus
+        after = dict(CHANNEL_SELECT, edge="fall", at="after")
+        _, r = self.read(clip=clip, sset=after, ms=100, first_us=1000.0)
+        self.assertEqual(r["slots"][0]["series"][:4], [5, 6, 7, 4])
+
+    def test_signals_by_channel_id(self):
+        sset = dict(RESULT, ref="D0", bits=[{"signal": "D%d" % i, "weight": 1 << i} for i in range(1, 8)])
+        _, r = self.read(sset=sset, names={})
+        self.assertEqual((r["error"], r["slotted"], r["partial"]), (None, True, False))
+
+    def test_long_series_is_thinned(self):
+        cap = build(1e6, 10_000_000, {"D0": (0, list(range(1, 9_000_000, 2))), "D1": (0, [])})
+        r = logic.readings(cap, {"name": "x", "ref": "D0", "edge": "rise", "bits": [{"signal": "D1", "weight": 1}]})
+        self.assertEqual((r["n"], r["capped"]), (logic.READINGS_CAP, True))
+        s = r["slots"][0]
+        self.assertEqual((s["n"], len(s["series"]), s["step"]), (logic.READINGS_CAP, 1000, 100))
+
+    def test_fixtures_are_the_generator_output(self):
+        for fid in T2.FIXTURES:
+            sr, js = T2.fixture_files(fid)
+            with open(os.path.join(FIX, fid + ".sr"), "rb") as f:
+                self.assertEqual(f.read(), sr, fid + ": run python3 tests/logic_t2.py")
+            with open(os.path.join(FIX, fid + ".json"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), js, fid)
+
+
+class Lines(unittest.TestCase):
+    """line_states and expectations (C6): what CLIP CHECK and a capture's own lines say about the hooks."""
+
+    def test_states(self):
+        cap = build(4e6, 1000, {"D0": (0, [10, 20]), "D1": (1, []), "D2": (0, [])})
+        self.assertEqual(logic.line_states(cap), {"D0": {"state": "moving", "edges": 2},
+                                                  "D1": {"state": "high", "edges": 0}, "D2": {"state": "low", "edges": 0}})
+
+    def test_expectations(self):
+        lines = {"D0": {"state": "high"}, "D1": {"state": "low"}, "D2": {"state": "moving"}, "D3": {"state": "high"},
+                 "D4": {"state": "moving"}}
+        names = {"D0": "/WR", "D1": "/RD", "D2": "/CS", "D3": "/INTR", "D4": "DB1"}
+        expect = {"/WR": "moves", "/RD": "moves", "/CS": "low", "/INTR": "low", "DB1": "moves", "DB7": "moves",
+                  "/OE": "high"}
+        got = {i["signal"]: i["text"] for i in logic.expectations(lines, names, expect)}
+        self.assertEqual(got, {
+            "/WR": "/WR should move but is stuck HIGH: hook off its leg?",
+            "/RD": "/RD should move but is stuck LOW: hook on the wrong pin, or the board not running?",
+            "/CS": "/CS should sit LOW but moves: hook on the wrong pin?",
+            "/INTR": "/INTR should sit LOW but is stuck HIGH: hook off its leg?"})   # DB7, /OE: not clipped, not judged
+        self.assertEqual(logic.expectations(lines, dict(names, D4="/WR"), {"/WR": "moves"}), [])   # two named /WR
+
+    def test_sweep_edit(self):
+        m = logicio.edit({"id": "x"}, {"sweep": True}, {})
+        self.assertIs(m["sweep"], True)
+        with self.assertRaises(ValueError):
+            logicio.edit(m, {"sweep": 1}, {})
+
+
 class View(unittest.TestCase):
     def test_exact_and_bucketed(self):
         cap = build(1e6, 10_000, {"D0": (0, list(range(100, 10_000, 2)))})
@@ -241,7 +490,8 @@ class Format(unittest.TestCase):
 
 
 class Presets(unittest.TestCase):
-    """data/gatbox-logic-presets.json: every name a check or decoder uses is one of the preset's channels."""
+    """data/gatbox-logic-presets.json: every signal a check, a reading or an expectation names is one of the preset's
+    channels (a reading's data line may be left off: the word is then partial)."""
 
     def setUp(self):
         self.p = logicio.load_presets(os.path.join(REPO, "data", "gatbox-logic-presets.json"))
@@ -251,11 +501,21 @@ class Presets(unittest.TestCase):
         for pid, pr in self.p.items():
             with self.subTest(pid):
                 self.assertTrue(set(pr["channels"]) <= {"D%d" % i for i in range(8)})
+                names = set(pr["channels"].values())
                 self.assertIn(pr["rate"], logicio.RATES)
                 self.assertIn(pr["ms"], logicio.DURATIONS_MS)
+                logicio.check_capture(pr["rate"], pr["ms"])     # within its rate's length (C4)
                 for chk in pr["checks"]:
-                    used = {chk["a"], chk["b"]} | ({chk["gate"]["ch"]} if chk.get("gate") else set())
-                    self.assertTrue(used <= set(pr["channels"]), chk["name"])
+                    gate = chk.get("gate") or {}
+                    used = {chk["a"], chk["b"]} | ({gate.get("signal", gate.get("ch"))} if gate else set())
+                    self.assertTrue(used <= names, chk["name"])
+                for rs in pr.get("readings", []):
+                    self.assertIn(rs["ref"], names, rs["name"])
+                    self.assertTrue({b["signal"] for b in rs["bits"]} & names, rs["name"])
+                    self.assertIn(rs["edge"], ("rise", "fall", "any"))
+                self.assertTrue(set(pr.get("expect", {})) <= names)
+                self.assertTrue(set(pr.get("expect", {}).values()) <= {"moves", "low", "high"})
+                self.assertTrue(all(isinstance(v, int) for v in pr.get("pins", {}).values()))
                 if pr["decoder"]:
                     logicio.check_spec(pr["decoder"])
 
@@ -264,6 +524,56 @@ class Presets(unittest.TestCase):
         clip = self.p["blank"]["clip"]
         for words in ("5.25 V max", "TTL or 3.3 V", "ground first", "reads HIGH"):
             self.assertIn(words.lower(), clip.lower())
+        for pid in ("adc0844", "adc0844-t2", "adc0844-t2-readings"):
+            for words in ("reads HIGH", "5.25 V", "DMM", "ground"):
+                self.assertIn(words.lower(), self.p[pid]["clip"].lower(), pid)
+        for pid in ("adc0844-t2", "adc0844-t2-readings"):
+            self.assertIn("DGND, pin 10", self.p[pid]["clip"])
+
+    def test_t2_pins_are_the_records(self):
+        # the T2 record's confirmed pinout, nothing else
+        pins = {"/RD": 1, "/CS": 2, "DB7": 9, "DB6": 11, "DB5": 12, "DB4": 13, "DB3": 14, "DB2": 15, "DB1": 16,
+                "DB0": 17, "/INTR": 18, "/WR": 19}
+        for pid in ("adc0844-t2", "adc0844-t2-readings"):
+            self.assertEqual(self.p[pid]["pins"], {k: v for k, v in pins.items() if k in self.p[pid]["pins"]}, pid)
+        self.assertNotIn("pins", self.p["adc0844"])               # the generic one points at the datasheet
+
+    def test_t2_handshake_passes_on_the_t2_cycle(self):
+        pr = self.p["adc0844-t2"]
+        cap = T2.capture(24e6, 250, T2.HANDSHAKE)
+        done, read = logic.run_checks(cap, pr["checks"], pr["channels"], "adc0844-t2")
+        bursts = len({b for b, *_ in T2.expected(24e6, 250, first_us=1000.0)})
+        self.assertEqual((done["a_count"], done["pass"], done["warn"], done["fail"]), (4 * bursts, 4 * bursts, 0, 0))
+        self.assertEqual((read["pass"], read["fail"]), (4 * bursts, 0))
+        self.assertTrue(28e-6 <= done["lat"]["min"] and done["lat"]["max"] <= 31.3e-6)
+        self.assertEqual(done["map"], {"/WR": "D0", "/INTR": "D2", "/CS": "D3"})
+        # /CS is tied LOW on this board: without its hook every edge counts, and nothing changes
+        nocs = {k: v for k, v in pr["channels"].items() if v != "/CS"}
+        done2, _ = logic.run_checks(T2.capture(24e6, 250, nocs), pr["checks"], nocs, "adc0844-t2")
+        self.assertEqual((done2["ungated"], done2["pass"]), ("/CS", 4 * bursts))
+        # the generic preset's checks, by name, say the same about the T2 clip
+        gen = logic.run_checks(cap, self.p["adc0844"]["checks"], pr["channels"], "adc0844")
+        self.assertEqual([r["pass"] for r in gen], [4 * bursts] * 2)
+
+    def test_t2_readings(self):
+        rs = self.p["adc0844-t2-readings"]
+        self.assertEqual((rs["rate"], rs["ms"]), (4_000_000, 5000))     # the owner's Q4: a gun sweep wants 5 s at 4 MHz
+        cap = T2.capture(4e6, 1000, rs["channels"], T2.dead, T2.FIRST_US)
+        r, = logic.run_readings(cap, rs["readings"], rs["channels"], sweep=True)
+        self.assertEqual((r["flags"], r["missing_weight"], [s["name"] for s in r["slots"]]), (["ALL ZERO"], 1, T2.SLOTS))
+        r, = logic.run_readings(T2.capture(4e6, 1000, rs["channels"]), rs["readings"], rs["channels"], sweep=True)
+        self.assertEqual((r["flags"], r["slotted"]), ([], True))
+
+    def test_generic_channel_select_and_low_bits(self):
+        pr = self.p["adc0844"]
+        clip = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR", "D4": "DB0", "D5": "DB1", "D6": "DB2", "D7": "DB3"}
+        self.assertEqual(pr["channels"], clip)
+        result, select = logic.run_readings(T2.capture(4e6, 100, clip), pr["readings"], pr["channels"])
+        self.assertEqual(select["slots"][0]["series"][:4], [4, 5, 6, 7])
+        # On T2, U1 has driven the next input's setting onto DB0-DB3 since the /WR fall, so the generic Result (at the
+        # /RD rise) reads 4 to 7 (MA2 = 1 on DB2), not the conversion: why the T2 readings preset reads at /WR's fall.
+        self.assertEqual((result["partial"], result["missing_weight"]), (True, 240))
+        self.assertEqual(result["slots"][0]["series"][:8], [4, 5, 6, 7] * 2)
 
 
 class LogicIO(unittest.TestCase):
@@ -358,6 +668,13 @@ class LogicIO(unittest.TestCase):
         self.assertEqual((m["label"], m["channels"]), ("Gun X", {"D0": "/CS"}))
         m = logicio.edit(m, {"preset": "i2c"}, p)
         self.assertEqual((m["decoder"], m["channels"]), ("i2c:scl=D1:sda=D0", {"D0": "SDA", "D1": "SCL"}))
+        # a preset brings its readings, pins and expectations, and names sent with it win (a relabel survives)
+        clip = {"D0": "/WR", "D1": "/CS", "D2": "/INTR", "D3": "/RD"}
+        m = logicio.edit(m, {"preset": "adc0844-t2", "channels": clip}, p)
+        self.assertEqual((m["channels"], m["checks"]), (clip, p["adc0844-t2"]["checks"]))
+        self.assertEqual((m["pins"]["/WR"], m["expect"]["/CS"], m["readings"]), (19, "low", []))
+        m = logicio.edit(m, {"preset": "adc0844-t2-readings"}, p)
+        self.assertEqual((m["channels"]["D1"], m["readings"][0]["ref"], m["checks"]), ("DB1", "/WR", []))
         for bad in ({"preset": "nope"}, {"label": 5}, {"channels": ["D0"]}):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 logicio.edit(m, bad, p)
@@ -384,14 +701,27 @@ class LogicIO(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 logicio.check_spec(bad)
 
-    def test_caps_reach_the_pis_measured_ceiling_and_no_further(self):
-        # Task 0b on the Pi (2026-12-07): every rate from 8 to 24 MHz at 250 ms, 1 s and 2 s came back with exactly the
-        # samples asked for, twice each. The largest was 24 MHz x 2 s = 48 M samples, so that is the cap.
-        self.assertEqual(logicio.MAX_SAMPLES, 48_000_000)
-        self.assertEqual(max(logicio.RATES), 24_000_000)
-        self.assertEqual(max(logicio.DURATIONS_MS), 2000)
+    def test_each_rate_stops_at_the_length_the_pi_returned_whole(self):
+        # LOGIC v2's Task 0 on the Pi (2026-12-09), written to /tmp: 1 to 16 MHz came back whole at every length up to
+        # 10 s; 24 MHz at 250 ms and 2 s, while 1 s, 5 s and 10 s stopped about 1.2 s in. So 10 s up to 16 MHz, and
+        # 24 MHz keeps Task 0b's 2 s.
+        self.assertEqual(sorted(logicio.MAX_MS), logicio.RATES)
+        self.assertEqual({r: ms for r, ms in logicio.MAX_MS.items() if r <= 16_000_000},
+                         {r: 10000 for r in logicio.RATES if r <= 16_000_000})
+        self.assertEqual(logicio.MAX_MS[24_000_000], 2000)
+        self.assertEqual(max(logicio.DURATIONS_MS), 10000)
+        self.assertTrue(set(logicio.MAX_MS.values()) <= set(logicio.DURATIONS_MS))
+        self.assertEqual(logicio.MAX_SAMPLES, 160_000_000)
+        # C4's example: a gun sweep at 4 MHz for 10 s
+        self.assertEqual(logicio.check_capture(4_000_000, 10000), (4_000_000, 10000, 40_000_000))
+        self.assertEqual(logicio.check_capture(16_000_000, 10000), (16_000_000, 10000, 160_000_000))
         self.assertEqual(logicio.check_capture(24_000_000, 2000), (24_000_000, 2000, 48_000_000))
-        self.assertEqual(max(r * ms // 1000 for r in logicio.RATES for ms in logicio.DURATIONS_MS), logicio.MAX_SAMPLES)
+        for rate, ms in ((24_000_000, 5000), (24_000_000, 10000)):
+            with self.assertRaises(ValueError) as e:
+                logicio.check_capture(rate, ms)
+            self.assertIn("24 MHz holds 2 s at most", str(e.exception))
+        with self.assertRaises(ValueError):
+            logicio.check_capture(4_000_000, 20000)            # not a length on offer
 
     def test_scan_counts_only_the_analyzer(self):
         # A plain `sigrok-cli --scan` on the Pi also lists libsigrok's demo device; it must never read as the analyzer.
@@ -500,6 +830,26 @@ class Fixtures(unittest.TestCase):
         self.assertEqual((done["a_count"], done["pass"], done["fail"]), (60, 0, 60))
         self.assertEqual(logic.measure(cap, "D3")["edges"], 0)        # /INTR never moves
         self.assertIn("no fall edges on D3", read["note"])
+
+    def test_examples_give_the_same_verdict_by_name(self):
+        # the laptop tool's v1 sidecars (checks bound by id) through the C1 path
+        for cid in ("20261206_000000_EXAMPLE-t2-healthy", "20261206_000001_EXAMPLE-t2-dead-adc"):
+            meta, cap = load(cid)
+            old = logic.run_checks(cap, meta["checks"])
+            new = logic.run_checks(cap, meta["checks"], meta["channels"], meta["preset"])
+            for o, n in zip(old, new):
+                self.assertEqual({k: o[k] for k in o}, {k: n[k] for k in o}, cid)
+
+    def test_t2_cycle_fixtures_read_as_generated(self):
+        # the .sr files through sigrok-cli give the generator's readings
+        for fid, values in (("20261209_000000_EXAMPLE-t2-cycle-healthy", T2.sweep),
+                            ("20261209_000001_EXAMPLE-t2-cycle-dead", T2.dead)):
+            meta, cap = load(fid)
+            self.assertEqual((meta["machine"], meta["sweep"], cap.nsamples), ("widget-wars", True, 4_000_000))
+            r = logic.readings(cap, RESULT, meta["channels"], meta["sweep"])
+            want = logic.readings(T2.capture(4e6, 1000, T2.READINGS, values, T2.FIRST_US), RESULT, T2.READINGS, True)
+            self.assertEqual(r, want, fid)
+            self.assertEqual(r["flags"], [] if values is T2.sweep else ["ALL ZERO"])
 
     def test_edge_cap_on_a_real_file(self):
         _, cap = load("20261206_222102", max_edges=50)

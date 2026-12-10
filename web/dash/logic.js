@@ -1,7 +1,9 @@
 /* GATBOX LOGIC tab: the logic analyzer (fx2lafw, USB 0925:3881), read through gatbox-web's /api/logic/*.
  * Ported from the laptop tool's page (handoff/gatbox-logic/logic.html), keeping its parts: the CAPTURE card, the
  * CLIP MAP, the captures, the waveform (drag pans, the wheel and + / − zoom, a tap drops cursor A then B), and the
- * CHECKS / MEASURE / DECODE / INFO panes with FAIL ◀ ▶ and decode lines that jump to the waveform.
+ * CHECKS / READINGS / MEASURE / DECODE / INFO panes with FAIL ◀ ▶, readings and decode lines that jump to the waveform.
+ * LOGIC v2 added CLIP CHECK (a short look at the lines, not kept) and its row lights, READINGS, SWEEP, and the channel
+ * labels: 1 to 8 as on the analyzer's sticker, or 0 to 7 as sigrok counts (a gatbox-web setting).
  *
  * gatbox-web never opens the analyzer. A capture, a scan and an edit are requests to gatbox-logic.service; this page
  * follows each one by its job id through the "logic" events (and a 1 s status poll while one is out, so it also works
@@ -60,7 +62,12 @@
       view: {a: 0, b: 1}, data: null, fetching: false, pending: false,
       cursors: [], next: 0, namedOnly: true, bits: false, failNav: {}, pane: "checks",
       job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1,
+      sweep: false, lights: "check", stAt: 0, mapKey: "", rdAt: {}, sparks: [],
     };
+    // A channel's label: the sticker's 1 to 8 (D0 = 1, an assumption until the owner's GPIO17 test reads it off the
+    // hardware) or sigrok's 0 to 7. Only what's shown: ids stay D0-D7 in requests, sidecars and decoder specs.
+    const zeroBased = () => !!(L.st && L.st.labels === "0-7");
+    const lab = ch => { const i = CH.indexOf(ch); return i < 0 ? ch : "CH" + (zeroBased() ? i : i + 1); };
 
     // ------------------------------------------------------------------------------------------- the frame
     root.classList.add("lg");
@@ -89,7 +96,8 @@
     const ctx = cv.getContext("2d");
     const tabs = el("div", "seg lg-tabs"), pane = el("div", "lg-pane scroll");
     const tabBtn = {};
-    for (const [k, t] of [["checks", "CHECKS"], ["measure", "MEASURE"], ["decode", "DECODE"], ["info", "INFO"]]) {
+    for (const [k, t] of [["checks", "CHECKS"], ["readings", "READINGS"], ["measure", "MEASURE"], ["decode", "DECODE"],
+                          ["info", "INFO"]]) {
       tabBtn[k] = btn(t, null, () => { L.pane = k; renderPane(); });
       tabs.appendChild(tabBtn[k]);
     }
@@ -106,7 +114,7 @@
       if (!st.spool) return ["NOT INSTALLED", "mut", "The LOGIC job isn't installed yet (no spool): the bootstrap puts it in."];
       if (L.job || st.busy) {
         const op = (L.job && L.job.op) || (st.request && st.request.op) || (st.status && st.status.op);
-        return [{scan: "SCANNING", meta: "SAVING"}[op] || "CAPTURING", "cy glow", ""];
+        return [{scan: "SCANNING", meta: "SAVING", clipcheck: "CHECKING"}[op] || "CAPTURING", "cy glow", ""];
       }
       if (!u.present) return ["UNPLUGGED", "mut", "Plug the analyzer into the Pi."];
       if (u.firmware) return ["READY", "ok glow", st.device || ""];
@@ -156,6 +164,7 @@
     function applyPreset(k) {
       const p = presetOf(k);
       L.preset = k;
+      L.sweep = false;
       if (!p) return;
       if (L.st && L.st.rates.includes(p.rate)) L.rate = p.rate;
       if (L.st && L.st.durations_ms.includes(p.ms)) L.ms = p.ms;
@@ -171,15 +180,22 @@
       if (k == null) return;
       applyPreset(k); renderCapture(); renderMap();
     }
+    // the longest capture a rate may ask for (measured on the Pi: logicio.MAX_MS); an older server sends one cap
+    const maxMs = r => {
+      const m = L.st && L.st.max_ms && L.st.max_ms[String(r)];
+      return m != null ? m : L.st ? Math.floor(L.st.max_samples * 1000 / (r || 1)) : 0;
+    };
     async function pickRate() {
-      const k = await host.choose("Sample rate", "Faster shows shorter pulses; 24 MHz is the most the Pi keeps up with.",
-                                  L.st.rates.map(r => [String(r), fmtRate(r), r === L.rate]));
+      const k = await host.choose("Sample rate", "Faster shows shorter pulses but holds a shorter capture.",
+                                  L.st.rates.map(r => [String(r), `${fmtRate(r)} · up to ${fmtMs(maxMs(r))}`, r === L.rate]));
       if (k == null) return;
       L.rate = +k; renderCapture();
     }
     async function pickMs() {
-      const k = await host.choose("How long", "The capture is all held in the analyzer's link at once: longer means a bigger file.",
-                                  L.st.durations_ms.map(v => [String(v), fmtMs(v), v === L.ms]));
+      const top = maxMs(L.rate);
+      const k = await host.choose("How long", L.rate ? `${fmtRate(L.rate)} holds ${fmtMs(top)} at most. Longer means a bigger file.`
+                                                     : "Longer means a bigger file.",
+                                  L.st.durations_ms.filter(v => !L.rate || v <= top).map(v => [String(v), fmtMs(v), v === L.ms]));
       if (k == null) return;
       L.ms = +k; renderCapture();
     }
@@ -188,22 +204,44 @@
       if (v == null) return;
       L.label = v.trim(); renderCapture();
     }
+    function sweepBtn(on, f) {
+      const b = btn(on ? "SWEEP: YES" : "SWEEP: NO", on ? "on" : null, f);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.title = "The inputs moved while it captured (a gun swept across the screen, a knob turned)";
+      return b;
+    }
     function renderCapture() {
       clear(cCap);
       if (!L.st || !L.presets) { cCap.appendChild(el("div", "mut", "…")); return; }
       const p = presetOf(L.preset);
       const pb = btn(p ? p.name : "PICK A SIGNAL", "lg-wide", pickPreset);
-      add(cCap, pb, p && p.for ? el("div", "mut lg-sub", p.for) : null);
+      const what = p && p.for ? el("div", "mut lg-sub lg-what", p.for) : null;
+      if (what) what.title = p.for;
+      add(cCap, pb, what);
       const rr = el("div", "btnrow lg-two");
       add(rr, btn(L.rate ? fmtRate(L.rate) : "RATE", null, pickRate), btn(L.ms ? fmtMs(L.ms) : "LENGTH", null, pickMs));
       cCap.appendChild(rr);
-      const n = (L.rate || 0) * (L.ms || 0) / 1000, over = n > L.st.max_samples;
-      cCap.appendChild(el("div", over ? "bad" : "mut", n ? `${fmtM(n)} samples · one every ${fmtT(1 / L.rate)}${over ? " · over the limit" : ""}` : ""));
+      const n = (L.rate || 0) * (L.ms || 0) / 1000, over = !!n && L.ms > maxMs(L.rate);
+      cCap.appendChild(el("div", over ? "bad" : "mut", !n ? "" : over ? `${fmtRate(L.rate)} holds ${fmtMs(maxMs(L.rate))} at most: shorten it or lower the rate`
+                                                                    : `${fmtM(n)} samples, one per ${fmtT(1 / L.rate)}`));
       cCap.appendChild(forRow());
-      cCap.appendChild(btn(L.label ? "LABEL: " + L.label : "LABEL (optional)", "lg-wide", pickLabel));
-      const go = btn(busy() && L.job && L.job.op === "capture" ? "CAPTURING…" : "CAPTURE", "primary lg-wide lg-go", doCapture);
+      // SWEEP only where a preset reads values: it says the inputs moved during the capture, so a reading that never
+      // changes is flagged (READINGS)
+      const lr = el("div", "btnrow lg-for lg-lab");
+      const lb = btn("", "lg-wide", pickLabel);
+      lb.appendChild(el("span", "lg-clamp", L.label ? "LABEL: " + L.label : "LABEL (optional)"));
+      lr.appendChild(lb);
+      if (p && (p.readings || []).length) lr.appendChild(sweepBtn(L.sweep, () => { L.sweep = !L.sweep; renderCapture(); }));
+      cCap.appendChild(lr);
+      const op = busy() && L.job && L.job.op;
+      const gr = el("div", "btnrow lg-gorow");
+      const cc = btn(op === "clipcheck" ? "CHECKING…" : "CLIP CHECK", "lg-cc", doClipCheck);
+      cc.disabled = busy() || !L.st.spool || !usb().present;
+      cc.title = "100 ms at 4 MHz, not kept: which lines move";
+      const go = btn(op === "capture" ? "CAPTURING…" : "CAPTURE", "primary lg-go", doCapture);
       go.disabled = busy() || over || !n || !L.st.spool || !usb().present;
-      cCap.appendChild(go);
+      add(gr, cc, go);
+      cCap.appendChild(gr);
       if (!usb().present && L.st.spool && !busy()) cCap.appendChild(el("div", "mut", "Plug the analyzer in to capture."));
       jobCard();
     }
@@ -219,7 +257,7 @@
     function jobCard() {
       L.fill = null;
       const s = L.st && L.st.status, j = L.job;
-      if (j && j.op === "capture") {
+      if (j && (j.op === "capture" || j.op === "clipcheck")) {
         const mine = s && s.job === j.id && s.state === "running";
         const prog = progress();
         const bar = el("div", "lg-bar"), fill = el("div");
@@ -230,6 +268,17 @@
         return;
       }
       const r = L.last;
+      if (r && r.op === "clipcheck") {
+        if (r.state === "stopped")
+          add(cCap, el("div", "bad", "CLIP CHECK STOPPED: " + (r.error || "")), r.hint ? el("div", "mut", "→ " + r.hint) : null);
+        else if (r.state === "done" && r.result) {
+          const x = r.result;
+          add(cCap, el("div", x.quiet || (x.issues || []).length ? "warn" : "ok", "CLIP CHECK: " + lineCounts(x.lines) +
+                       ((x.issues || []).length ? ` · ${x.issues.length} not as the signal expects` : "") +
+                       (x.quiet ? " · nothing moves" : "") + ". The clip map shows each line."));
+        }
+        return;
+      }
       if (!r || r.op !== "capture") return;
       if (r.state === "done" && r.result) {
         const x = r.result;
@@ -240,13 +289,24 @@
       }
     }
     async function doCapture() {
-      const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(), channels: Object.assign({}, L.names)};
+      const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(),
+                    channels: Object.assign({}, L.names), sweep: L.sweep};
       L.last = null;
       try {
         const r = await api("POST", "/capture", body);
         follow(r.id, "capture");
       } catch (e) {
         L.last = {op: "capture", state: "stopped", error: msg(e)};
+      }
+      renderCapture(); renderStatus();
+    }
+    async function doClipCheck() {
+      L.last = null;
+      try {
+        const r = await api("POST", "/clipcheck", {preset: L.preset || "", channels: Object.assign({}, L.names)});
+        follow(r.id, "clipcheck");
+      } catch (e) {
+        L.last = {op: "clipcheck", state: "stopped", error: msg(e)};
       }
       renderCapture(); renderStatus();
     }
@@ -271,7 +331,7 @@
       if (L.job) L.poll = setTimeout(pollStatus, 1000);
     }
     function onStatus(st) {
-      L.st = st;
+      L.st = st; L.stAt = Date.now();
       const s = st.status, j = L.job;
       if (!j && st.busy && s && s.state === "running" && s.job) {
         follow(s.job, s.op, s.id);                        // a job this page didn't start (the phone, or before a reload)
@@ -284,6 +344,8 @@
       if (L.job && L.job.op === "capture")
         L.tick = setInterval(() => { if (L.fill) L.fill.style.width = Math.round(progress() * 100) + "%"; }, 250);
       renderStatus(); renderCapture();
+      const lt = lights(), key = [st.labels, lt ? lt.src + (lt.age != null ? Math.floor(lt.age / 30) : "") : "", (st.clipcheck || {}).epoch].join("|");
+      if (key !== L.mapKey) renderMap();
     }
     function finished(s) {
       const j = L.job;
@@ -297,6 +359,10 @@
           loadCaps();
           openCap(s.result.id);
         }
+      } else if (j.op === "clipcheck") {
+        L.last = s;
+        if (s.state === "stopped") host.toast("CLIP CHECK STOPPED: " + (s.error || ""), "bad", 8000);
+        if (s.state === "done") { L.lights = "check"; renderMap(); }
       } else if (j.op === "scan") {
         if (s.state === "done") host.toast("ANALYZER READY");
       } else if (j.op === "meta") {
@@ -317,28 +383,90 @@
     }
 
     // ------------------------------------------------------------------------------------------- clip map
+    // A signal's pin on the chip (C3): the open capture's (its sidecar's, or its preset's) else the chosen preset's.
+    // Keyed by signal, so a relabelled channel keeps the right pin.
+    function pinOf(sig) {
+      if (!sig) return null;
+      const pins = Object.assign({}, (presetOf(L.preset) || {}).pins || {}, (L.cur && L.cur.pins) || {});
+      const v = pins[sig];
+      return v != null && v !== "" ? v : null;
+    }
+    const STATE = {moving: ["MOVING", "ok"], high: ["HIGH", "warn"], low: ["LOW", "cy"]};
+    function lineCounts(lines) {
+      const n = {moving: 0, high: 0, low: 0};
+      Object.values(lines || {}).forEach(v => { if (v && n[v.state] != null) n[v.state]++; });
+      return `${n.moving} moving · ${n.high} HIGH · ${n.low} LOW`;
+    }
+    // What lights the clip map's rows: the last CLIP CHECK while it's fresh (by the Pi's clock), unless a capture was
+    // opened since; else the open capture's own lines.
+    function lights() {
+      const st = L.st || {}, cc = st.clipcheck;
+      const age = cc && cc.age_s != null ? cc.age_s + (Date.now() - L.stAt) / 1000 : null;
+      const fresh = age != null && age <= (st.clipcheck_fresh_s || 600);
+      const fromCheck = () => ({src: "check", age, lines: cc.lines || {}, issues: cc.issues || [], quiet: !!cc.quiet,
+                                names: cc.channels || {}});
+      if (fresh && (L.lights === "check" || !L.cur)) return fromCheck();
+      if (L.cur && L.cur.lines)
+        return {src: "cap", lines: L.cur.lines, issues: L.cur.issues || [], quiet: !!L.cur.quiet, names: L.cur.meta.channels || {}};
+      return null;
+    }
+    const ago = s => s < 60 ? Math.round(s) + " s" : Math.round(s / 60) + " min";
+    async function toggleLabels() {
+      const want = zeroBased() ? "1-8" : "0-7";
+      try {
+        const r = await api("POST", "/settings", {labels: want});
+        if (L.st) L.st.labels = r.labels;
+      } catch (e) { host.toast(msg(e), "bad", 6000); return; }
+      renderMap(); renderPane(); draw();
+    }
     function renderMap() {
       clear(cMap);
-      const p = presetOf(L.preset);
+      const p = presetOf(L.preset), lt = lights();
+      L.mapKey = [L.st && L.st.labels, lt ? lt.src + (lt.age != null ? Math.floor(lt.age / 30) : "") : "",
+                  ((L.st && L.st.clipcheck) || {}).epoch].join("|");
       cMap.appendChild(el("h2", null, "CLIP MAP"));
       // the analyzer's limits, always on screen (the laptop page's warning, word for word in substance)
       cMap.appendChild(el("div", "warn lg-truth", "Clip GND first. TTL or 3.3 V logic only: 5.25 V is the most any input takes. " +
                                                  "A channel left unclipped reads HIGH."));
       if (p && p.clip) cMap.appendChild(el("div", "mut lg-sub", p.clip));
       const g = el("div", "lg-map");
+      // an issue marks its row only while the row still carries that signal's name: renamed since, it may not apply
+      const key = v => String(v || "").replace(/\s+/g, "").toLowerCase();
+      const miss = {};
+      if (lt) lt.issues.forEach(x => { if (x.ch && key(L.names[x.ch]) === key(x.signal)) miss[x.ch] = true; });
+      const renamed = lt && CH.some(c => key(L.names[c]) !== key(lt.names[c]));
       CH.forEach((c, i) => {
         const b = btn(null, "lg-ch", async () => {
-          const v = await host.keypad({title: `Name CH${i} (${c}), e.g. /WR`, max: 24, value: L.names[c] || ""});
+          const v = await host.keypad({title: `Name ${lab(c)} (sigrok ${c}), e.g. /WR`, max: 24, value: L.names[c] || ""});
           if (v == null) return;
           L.names[c] = v.trim();
           renderMap(); draw();
         });
-        const sw = el("span", "lg-sw");
+        const sw = el("span", "lg-sw"), pin = pinOf(L.names[c]);
         sw.style.background = COLORS[i];
-        add(b, sw, el("span", "mut", "CH" + i), el("b", null, L.names[c] || c));
+        const st = lt && lt.lines[c] && STATE[lt.lines[c].state];
+        if (miss[c]) b.classList.add("lg-miss");
+        const t1 = el("span", "lg-l1"), t2 = el("span", "lg-l2");
+        add(t1, el("span", "mut", lab(c)), el("b", null, L.names[c] || c));
+        add(t2, pin != null ? el("span", "mut", "pin " + pin) : null,
+            st ? el("span", "lg-state " + (miss[c] ? "bad" : st[1]), st[0]) : null);
+        const tx = el("span", "lg-chtx");
+        add(tx, t1, t2.childNodes.length ? t2 : null);
+        add(b, sw, tx);
         g.appendChild(b);
       });
       cMap.appendChild(g);
+      if (lt) {
+        cMap.appendChild(el("div", "mut lg-sub", lt.src === "check" ? `Lit by the CLIP CHECK ${ago(lt.age)} ago.`
+                                                                   : "Lit by what each line did in this capture."));
+        if (renamed) cMap.appendChild(el("div", "warn lg-sub", lt.src === "check" ? "The names changed since: CLIP CHECK again to judge them."
+                                                                                  : "The names here aren't the capture's saved ones."));
+        if (lt.quiet) cMap.appendChild(el("div", "bad", "No edges on any channel: board off, or every hook off?"));
+        lt.issues.forEach(x => cMap.appendChild(el("div", "bad lg-issue", x.text)));
+      }
+      const lb = btn(zeroBased() ? "LABELS 0–7 (sigrok)" : "LABELS 1–8 (sticker)", "lg-wide", toggleLabels);
+      lb.title = "How the channels are numbered on this page: as on the analyzer's sticker, or as sigrok counts them";
+      cMap.appendChild(lb);
       if (L.cur) {
         const was = L.cur.meta.channels || {};
         const dirty = CH.some(c => (L.names[c] || "") !== (was[c] || ""));
@@ -397,7 +525,13 @@
       CH.forEach(c => (L.names[c] = (m.channels || {})[c] || ""));
       if (m.preset && presetOf(m.preset)) L.preset = m.preset;
       L.spec = m.decoder || (presetOf(m.preset) || {}).decoder || L.spec;
-      if (!(same && keepView)) { L.cursors = []; L.next = 0; L.failNav = {}; L.dec = null; L.decAt = -1; L.data = null; }
+      if (!(same && keepView)) {
+        L.cursors = []; L.next = 0; L.failNav = {}; L.dec = null; L.decAt = -1; L.data = null; L.rdAt = {};
+        L.lights = "cap";
+        // a capture with readings and no timing checks opens on READINGS, and one without readings leaves it
+        if (!(d.checks || []).length && (d.readings || []).length && L.pane === "checks") L.pane = "readings";
+        else if (L.pane === "readings" && !(d.readings || []).length) L.pane = "checks";
+      }
       empty.classList.add("hide");
       renderMap(); renderCaps(); renderCapture(); renderPane(); paintTools();
       if (same && keepView) { draw(); fetchView(); } else fit();
@@ -485,8 +619,9 @@
       (L.cur.checks || []).forEach((c, ci) => {
         const chk = (L.cur.meta.checks || [])[ci];
         if (!chk) return;
-        (c.fails || []).forEach(s => marks.push([chk.a, s, "#ff4d6d"]));
-        (c.warns || []).forEach(s => marks.push([chk.a, s, "#ffb74d"]));
+        const on = c.a_ch || chk.a;
+        (c.fails || []).forEach(s => marks.push([on, s, "#ff4d6d"]));
+        (c.warns || []).forEach(s => marks.push([on, s, "#ffb74d"]));
       });
       rows.forEach((ch, i) => {
         const y0 = AXIS + i * rowH, hi = y0 + 6, lo = y0 + rowH - 6;
@@ -495,12 +630,12 @@
         ctx.fillStyle = col;
         if (rowH < 36) {
           ctx.font = `600 ${small}px 'Chakra Petch', sans-serif`;
-          ctx.fillText(nm ? nm + " " + ch : ch, 8, y0 + rowH / 2 + 5, G - 12);
+          ctx.fillText(nm ? nm + " " + lab(ch) : lab(ch), 8, y0 + rowH / 2 + 5, G - 12);
         } else {
           ctx.font = `600 ${small + 2}px 'Chakra Petch', sans-serif`;
-          ctx.fillText(nm || ch, 8, y0 + rowH / 2 + 1, G - 12);
+          ctx.fillText(nm || lab(ch), 8, y0 + rowH / 2 + 1, G - 12);
           ctx.fillStyle = "#9080b0"; ctx.font = `${small - 1}px 'Share Tech Mono', monospace`;
-          ctx.fillText(ch, 8, y0 + rowH / 2 + small + 2);
+          ctx.fillText(lab(ch), 8, y0 + rowH / 2 + small + 2);
         }
         ctx.strokeStyle = "rgba(61,30,107,.5)";
         ctx.beginPath(); ctx.moveTo(G, y0 + rowH - .5); ctx.lineTo(w, y0 + rowH - .5); ctx.stroke();
@@ -603,7 +738,7 @@
       zoom(e.deltaY > 0 ? 1.25 : 0.8, sOf(e.clientX - cv.getBoundingClientRect().left));
       readout();
     }, {passive: false});
-    window.addEventListener("resize", () => { draw(); fetchView(); });
+    window.addEventListener("resize", () => { draw(); fetchView(); L.sparks.forEach(f => f()); });
     document.addEventListener("keydown", e => {
       if (!root.offsetParent || !L.cur || (host.sheetOpen && host.sheetOpen())) return;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
@@ -617,22 +752,62 @@
     // ------------------------------------------------------------------------------------------- panes
     function renderPane() {
       for (const k in tabBtn) tabBtn[k].classList.toggle("on", k === L.pane);
+      main.classList.toggle("lg-tall", L.pane === "readings" && !!L.cur);
       clear(pane);
       if (!L.cur) { pane.appendChild(el("div", "mut", "Open a capture to see its checks, measurements and decodes.")); return; }
       if (L.cur.truncated)
         pane.appendChild(el("div", "warn", `A busy capture: the first ${L.cur.max_edges.toLocaleString("en-US")} edges are shown, ` +
                                            "measured and checked. The .sr file holds all of it (PulseView)."));
-      ({checks: paneChecks, measure: paneMeasure, decode: paneDecode, info: paneInfo})[L.pane]();
+      L.sparks = [];
+      // no edges anywhere: nothing on the board moved, so CHECKS and READINGS give no verdicts (C6)
+      if (L.cur.quiet) {
+        pane.appendChild(el("div", "bad lg-quiet", "No edges on any channel: board off, or every hook off?"));
+        if (L.pane === "checks" || L.pane === "readings") {
+          pane.appendChild(el("div", "mut", "No verdicts on a capture where nothing moved. Check the board's power and the " +
+                                            "GND hook, then CLIP CHECK."));
+          return;
+        }
+      }
+      ({checks: paneChecks, readings: paneReadings, measure: paneMeasure, decode: paneDecode, info: paneInfo})[L.pane]();
+    }
+    // The capture's lines against what its signal expects (C6): "/WR should move but is stuck HIGH: hook off its leg?"
+    function issuesBox() {
+      const xs = L.cur.issues || [];
+      if (!xs.length) return null;
+      const box = el("div", "lg-issues");
+      xs.forEach(x => box.appendChild(el("div", "bad", x.text + (x.ch ? ` (${lab(x.ch)})` : ""))));
+      return box;
+    }
+    // The channels a check was judged on, from the server's binding of its signal names (C1): "/WR = CH1 (pin 19)".
+    function mapLine(r) {
+      const m = Object.entries(r.map || {});
+      if (!m.length) return null;
+      return el("div", "mut lg-map-used", "Judged on " + m.map(([sig, ch]) => {
+        const pin = pinOf(sig);
+        return `${sig} = ${lab(ch)}${pin != null ? " (pin " + pin + ")" : ""}`;
+      }).join(" · "));
     }
     function paneChecks() {
       const c = L.cur, checks = c.checks || [];
+      const ib = issuesBox();
+      if (ib) pane.appendChild(ib);
       if (!checks.length) {
-        pane.appendChild(el("div", "mut", "No timing checks for this signal. Use the cursors, MEASURE and DECODE."));
+        pane.appendChild(el("div", "mut", (c.readings || []).length ? "No timing checks for this signal: its values are under READINGS."
+                                                                       : "No timing checks for this signal. Use the cursors, MEASURE and DECODE."));
         return;
       }
       checks.forEach((r, i) => {
         const def = (c.meta.checks || [])[i] || {}, box = el("div", "lg-chk");
         if (r.error) { add(box, el("div", "lg-name", r.name), el("div", "bad", r.error)); pane.appendChild(box); return; }
+        if (r.not_clipped) {
+          const top = el("div", "lg-row");
+          add(top, el("span", "lg-verdict warn", "NOT CLIPPED: " + r.not_clipped.join(", ")), el("span", "lg-name", r.name));
+          add(box, top, el("div", "mut", def.why || ""),
+              el("div", "warn", `No channel is named ${r.not_clipped.join(" or ")}. Clip it and name its channel in the CLIP MAP, ` +
+                                "or rename the channel it is on."), mapLine(r));
+          pane.appendChild(box);
+          return;
+        }
         const judged = r.pass + r.warn + r.fail;
         let v, cls, hint = "";
         if (!r.a_count) { v = "NOTHING TO CHECK"; cls = "warn"; hint = def.none_hint; }
@@ -646,7 +821,8 @@
                         [`${r.a_count} start edges`, lim, r.lat ? `took ${fmtT(r.lat.min)} · ${fmtT(r.lat.avg)} · ${fmtT(r.lat.max)} (min · avg · max)` : "",
                          r.incomplete ? `${r.incomplete} cut off by the end of the capture` : ""].filter(Boolean).join(" · "));
         add(box, top, el("div", "mut", def.why || ""), r.note ? el("div", "warn", r.note) : null, nums,
-            hint ? el("div", cls, hint) : null);
+            r.ungated ? el("div", "mut", `${r.ungated} isn't clipped, so every edge counts: its gate is optional.`) : null,
+            mapLine(r), hint ? el("div", cls, hint) : null);
         const after = def.max_us != null ? def.max_us * 1.6e-6 : 100e-6;
         const nav = el("div", "btnrow");
         if (r.fails.length) {
@@ -665,6 +841,138 @@
         pane.appendChild(box);
       });
     }
+    // READINGS (C2): each sample set's values, read at its reference edge. Per slot a sparkline on the set's full
+    // scale (0 at the bottom), with ◀ ▶ through its readings; a tap on the line or a step jumps the waveform there with
+    // cursor A on the sample read. Per bit, how often it was 0 and 1.
+    function paneReadings() {
+      const c = L.cur, sets = c.readings || [];
+      const ib = issuesBox();
+      if (ib) pane.appendChild(ib);
+      if (!sets.length) {
+        pane.appendChild(el("div", "mut", "This signal reads no values. A preset with a readings section (the ADC0844 ones) does."));
+        return;
+      }
+      sets.forEach((r, si) => {
+        const box = el("div", "lg-chk lg-rd");
+        const top = el("div", "lg-row");
+        add(top, el("span", "lg-name", r.name || "readings"), ...(r.flags || []).map(f => el("span", "badge bad lg-flag", f)));
+        box.appendChild(top);
+        const why = r.why ? el("div", "mut lg-why", r.why) : null;
+        const edge = {rise: "rise", fall: "fall", any: "edge"}[r.edge] || r.edge;
+        const refTxt = r.ref_ch ? `${r.ref} (${lab(r.ref_ch)})` : r.ref;
+        if (r.error) {
+          add(box, el("div", "mut lg-nums", `read at each ${refTxt} ${edge}, ${r.at} it`), el("div", "bad", r.error));
+          if ((r.not_clipped || []).length)
+            box.appendChild(el("div", "warn", `Clip ${r.not_clipped.join(", ")} and name its channel in the CLIP MAP. ` +
+                                              "Nothing is read without a reference edge."));
+          if ((r.ambiguous || []).length)
+            box.appendChild(el("div", "warn", `Two channels carry the name ${r.ambiguous.join(", ")}: rename one.`));
+          add(box, why);
+          pane.appendChild(box);
+          return;
+        }
+        const nums = [`${r.n.toLocaleString("en-US")} readings at each ${refTxt} ${edge}, ${r.at} it`];
+        if (r.slotted) nums.push(`${r.bursts} bursts of ${r.slots.length}`);
+        if (r.slotted && r.dropped) nums.push(`${r.dropped} at the capture's ends left out`);   // one series keeps them all
+        box.appendChild(el("div", "mut lg-nums", nums.join(" · ")));
+        if (r.partial) {
+          const ms = r.missing.map(b => b.signal);
+          box.appendChild(el("div", "warn", `${ms.join(", ")} ${ms.length > 1 ? "aren't" : "isn't"} clipped: each value may be ` +
+                                            `up to ${r.missing_weight} higher.`));
+        }
+        if (r.capped) box.appendChild(el("div", "warn", `The first ${r.n.toLocaleString("en-US")} readings only.`));
+        if (r.slot_note) box.appendChild(el("div", "mut", r.slot_note));
+        r.slots.forEach((sl, k) => box.appendChild(slotRow(r, sl, si + ":" + k)));
+        add(box, bitsTable(r), why);
+        pane.appendChild(box);
+      });
+      requestAnimationFrame(() => L.sparks.forEach(f => f()));
+    }
+    function slotRow(r, sl, key) {
+      const row = el("div", "lg-slot");
+      const head = el("div", "lg-slothead");
+      const full = r.full || Math.max(1, sl.max);
+      add(head, el("b", null, sl.name),
+          el("div", "mut", sl.n ? `${sl.n} · ${sl.min}–${sl.max} · spread ${sl.spread}` : "no readings"),
+          sl.step > 1 ? el("div", "mut", `every ${sl.step}th drawn`) : null);
+      const cvw = el("div", "lg-spark"), sc = el("canvas");
+      cvw.appendChild(sc);
+      const pos = el("div", "mut lg-rdpos");
+      const nav = el("div", "btnrow lg-rdnav");
+      const prev = btn("◀", null, () => pick((L.rdAt[key] ?? 0) - 1)), next = btn("▶", null, () => pick((L.rdAt[key] ?? -1) + 1));
+      prev.setAttribute("aria-label", sl.name + ": the reading before"); next.setAttribute("aria-label", sl.name + ": the next reading");
+      prev.disabled = next.disabled = !sl.series.length;
+      add(nav, prev, next);
+      head.appendChild(pos);
+      add(row, head, cvw, nav);
+      // the data a reading takes lies before its edge when read "before": show more of that side
+      const wb = (r.at === "before" ? 120 : 40) * 1e-6, wa = (r.at === "before" ? 40 : 120) * 1e-6;
+      function pick(i) {
+        if (!sl.series.length) return;
+        i = Math.max(0, Math.min(sl.series.length - 1, i));
+        L.rdAt[key] = i;
+        jumpTo(sl.at[i], wb, wa);
+        paint();
+      }
+      function paint() {
+        const i = L.rdAt[key];
+        pos.textContent = i != null ? `#${i * sl.step + 1} of ${sl.n}: ${sl.series[i]}` : "tap the line";
+        drawSpark();
+      }
+      function drawSpark() {
+        if (!sc.isConnected) return;
+        const b = sc.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+        if (!b.width) return;
+        sc.width = Math.round(b.width * dpr); sc.height = Math.round(b.height * dpr);
+        const g = sc.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, b.width, b.height);
+        const pad = 6, w = b.width - 2 * pad, h = b.height - 2 * pad, v = sl.series, n = v.length;
+        const x = i => pad + (n > 1 ? i / (n - 1) : .5) * w, y = val => pad + h - (val / full) * h;
+        g.strokeStyle = "rgba(61,30,107,.9)"; g.lineWidth = 1;          // full scale: the top and bottom
+        g.beginPath(); g.moveTo(pad, pad + .5); g.lineTo(pad + w, pad + .5); g.moveTo(pad, pad + h - .5); g.lineTo(pad + w, pad + h - .5); g.stroke();
+        if (!n) return;
+        g.strokeStyle = "#7dfaff"; g.lineWidth = 1.6;
+        g.beginPath();
+        v.forEach((val, i) => (i ? g.lineTo(x(i), y(val)) : g.moveTo(x(i), y(val))));
+        if (n === 1) g.lineTo(x(0) + 1, y(v[0]));
+        g.stroke();
+        const i = L.rdAt[key];
+        if (i != null) {
+          g.fillStyle = "#ff2e9f";
+          g.beginPath(); g.arc(x(i), y(v[i]), 4, 0, 2 * Math.PI); g.fill();
+        }
+      }
+      sc.addEventListener("click", e => {
+        const b = sc.getBoundingClientRect(), n = sl.series.length;
+        if (!n) return;
+        pick(Math.round((e.clientX - b.left - 6) / Math.max(1, b.width - 12) * (n - 1)));
+      });
+      L.sparks.push(drawSpark);
+      paint();
+      return row;
+    }
+    function bitsTable(r) {
+      const t = el("table", "t lg-meas lg-bits"), hr = el("tr");
+      for (const h of ["BIT", "CH", "WEIGHT", "0s", "1s", ""]) hr.appendChild(el("th", null, h));
+      t.appendChild(hr);
+      r.bits.forEach(b => {
+        const tr = el("tr"), ch = el("td", null, lab(b.ch));
+        ch.style.color = COLORS[Math.max(0, CH.indexOf(b.ch))];
+        add(tr, el("td", null, b.signal), ch, el("td", null, String(b.weight)), el("td", null, String(b.n0)),
+            el("td", null, String(b.n1)), b.stuck != null ? el("td", "bad", "STUCK " + b.stuck) : el("td", null, ""));
+        t.appendChild(tr);
+      });
+      r.missing.forEach(b => {
+        const tr = el("tr");
+        add(tr, el("td", null, b.signal), el("td", "mut", "—"), el("td", null, String(b.weight)), el("td", "mut", "—"),
+            el("td", "mut", "—"), el("td", "warn", "NOT CLIPPED"));
+        t.appendChild(tr);
+      });
+      const wrap = el("div", "lg-tablewrap");
+      wrap.appendChild(t);
+      return wrap;
+    }
     function paneMeasure() {
       const c = L.cur, t = el("table", "t lg-meas");
       pane.appendChild(el("div", "mut", `${fmtRate(c.samplerate)} · ${(c.nsamples / 1e6).toFixed(2)} M samples · ${fmtT(c.duration_s)}. ` +
@@ -674,14 +982,14 @@
       t.appendChild(hr);
       const w3 = s => s ? `${fmtT(s.min)} · ${fmtT(s.avg)} · ${fmtT(s.max)}` : "—";
       c.order.forEach(ch => {
-        const m = c.measure[ch], tr = el("tr"), name = el("td", null, ch);
+        const m = c.measure[ch], tr = el("tr"), name = el("td", null, zeroBased() ? lab(ch) : `${lab(ch)} · ${ch}`);
         name.style.color = COLORS[Math.max(0, CH.indexOf(ch))];
         add(tr, name, el("td", null, (L.names[ch] || "").trim()),
             m.edges === 0 ? el("td", "warn", `stuck ${m.init ? "HIGH" : "LOW"}`) : el("td", null, String(m.edges)),
             el("td", null, m.rate_per_s ? trim(m.rate_per_s) + " /s" : "—"), el("td", null, fmtHz(m.freq)),
             el("td", null, w3(m.high)), el("td", null, w3(m.low)));
         t.appendChild(tr);
-        if (m.partial) { const pr = el("tr"), td = el("td", "warn", `${ch}: widths from its first 2 M edges`); td.colSpan = 7; pr.appendChild(td); t.appendChild(pr); }
+        if (m.partial) { const pr = el("tr"), td = el("td", "warn", `${lab(ch)}: widths from its first 2 M edges`); td.colSpan = 7; pr.appendChild(td); t.appendChild(pr); }
       });
       const wrap = el("div", "lg-tablewrap");
       wrap.appendChild(t);
@@ -695,12 +1003,14 @@
           btn("BITS", L.bits ? "on" : null, () => { L.bits = !L.bits; renderPane(); }),
           btn("DECODE", "primary", runDecode));
       pane.appendChild(row);
+      if (!zeroBased()) pane.appendChild(el("div", "mut lg-sub", "A decoder spec names sigrok's ids: D0 is CH1, D1 is CH2, up to D7 = CH8."));
       const d = L.dec;
       if (!d) return;
       if (d.error) { pane.appendChild(el("div", "bad", d.error)); return; }
       if (d.busy) { pane.appendChild(el("div", "mut", "decoding…")); return; }
       if (!d.lines.length) {
-        pane.appendChild(el("div", "mut", "Nothing decoded: check the channels in the spec (D0, D1…) against the clip map."));
+        pane.appendChild(el("div", "mut", "Nothing decoded: check the channels in the spec (D0, D1…) against the clip map" +
+                                          (zeroBased() ? "." : " (D0 is CH1).")));
         return;
       }
       const nav = el("div", "btnrow lg-row"), pos = el("span", "mut");
@@ -761,7 +1071,11 @@
         ["machine", m.machine || "unassigned"], ["signal", (presetOf(m.preset) || {}).name || m.preset], ["rate", fmtRate(m.samplerate)],
         ["samples", L.cur.nsamples.toLocaleString("en-US") + (m.samples_requested ? " of " + m.samples_requested.toLocaleString("en-US") + " asked for" : "")],
         ["length", fmtT(L.cur.duration_s)], ["from", m.source], ["device", m.device], ["command", m.command],
-        ["took", m.took_s != null ? m.took_s + " s" : ""], ["notes", m.notes], ["sigrok", m.sigrok_cli],
+        ["took", m.took_s != null ? m.took_s + " s" : ""], ["notes", m.notes],
+        ["sweep", m.sweep ? "yes: the inputs moved while it captured" : ""],
+        ["clip check", m.clipcheck ? `${ago(m.clipcheck.age_s || 0)} before it: ` +
+          ((m.clipcheck.issues || []).length ? m.clipcheck.issues.join(" · ") : "every line as the signal expects") : ""],
+        ["sigrok", m.sigrok_cli],
         ["sigrok said", m.sigrok_stderr]].filter(([, v]) => v !== undefined && v !== null && v !== "");
       if (m.short) pane.appendChild(el("div", "warn", "SHORT: " + m.short));
       const g = el("div", "lg-kv");
@@ -781,7 +1095,8 @@
           lock(btn("FILE UNDER", null, async () => {
             const p = await host.pickMachine("File this capture under which machine?", true);
             if (p) edit({machine: p.slug || "unassigned"});
-          })));
+          })),
+          lock(sweepBtn(!!m.sweep, () => edit({sweep: !m.sweep}))));
       pane.appendChild(acts);
       if (!BOX) {                                  // the kiosk has no way back from a download
         const a = el("a", "btnlink", "DOWNLOAD THE .sr (opens in PulseView)");

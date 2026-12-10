@@ -1,0 +1,100 @@
+{
+  "id": "20261209_000001_EXAMPLE-t2-cycle-dead",
+  "example": true,
+  "created": "2026-12-09T00:00:00",
+  "clock": "host",
+  "samplerate": 4000000,
+  "samples": 4000000,
+  "duration_ms": 1000,
+  "driver": "synthetic",
+  "machine": "widget-wars",
+  "label": "EXAMPLE t2 cycle dead",
+  "notes": "Synthetic, from the T2 record's cycle table: the readings clip on a board whose ADC reads 0 on every channel while both guns sweep. The handshake still runs; only the data is gone.",
+  "sweep": true,
+  "preset": "adc0844-t2-readings",
+  "channels": {
+    "D0": "/WR",
+    "D1": "DB1",
+    "D2": "DB2",
+    "D3": "DB3",
+    "D4": "DB4",
+    "D5": "DB5",
+    "D6": "DB6",
+    "D7": "DB7"
+  },
+  "checks": [],
+  "readings": [
+    {
+      "name": "Result",
+      "ref": "/WR",
+      "edge": "fall",
+      "at": "before",
+      "bits": [
+        {
+          "signal": "DB0",
+          "weight": 1
+        },
+        {
+          "signal": "DB1",
+          "weight": 2
+        },
+        {
+          "signal": "DB2",
+          "weight": 4
+        },
+        {
+          "signal": "DB3",
+          "weight": 8
+        },
+        {
+          "signal": "DB4",
+          "weight": 16
+        },
+        {
+          "signal": "DB5",
+          "weight": 32
+        },
+        {
+          "signal": "DB6",
+          "weight": 64
+        },
+        {
+          "signal": "DB7",
+          "weight": 128
+        }
+      ],
+      "slots": {
+        "gap_us": 1000,
+        "names": [
+          "Gun 1 X",
+          "Gun 1 Y",
+          "Gun 2 X",
+          "Gun 2 Y"
+        ]
+      },
+      "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms."
+    }
+  ],
+  "pins": {
+    "/WR": 19,
+    "DB0": 17,
+    "DB1": 16,
+    "DB2": 15,
+    "DB3": 14,
+    "DB4": 13,
+    "DB5": 12,
+    "DB6": 11,
+    "DB7": 9
+  },
+  "expect": {
+    "/WR": "moves",
+    "DB1": "moves",
+    "DB2": "moves",
+    "DB3": "moves",
+    "DB4": "moves",
+    "DB5": "moves",
+    "DB6": "moves",
+    "DB7": "moves"
+  },
+  "decoder": ""
+}

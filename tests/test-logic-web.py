@@ -26,6 +26,8 @@ PORT = 8094
 B = f"http://127.0.0.1:{PORT}"
 HEALTHY, DEAD, I2C, PWM, SCAN = ("20261206_000000_EXAMPLE-t2-healthy", "20261206_000001_EXAMPLE-t2-dead-adc",
                                  "20261206_000002_EXAMPLE-i2c", "20261206_222102", "20261206_222425")
+CYC_OK, CYC_DEAD = "20261209_000000_EXAMPLE-t2-cycle-healthy", "20261209_000001_EXAMPLE-t2-cycle-dead"
+FLAT = "20261206_221855"          # the 12-06 bring-up before the PWM started: not one edge on any channel
 passed = failed = 0
 
 
@@ -80,7 +82,7 @@ def setup():
                                            {"slug": "gizmo-galaxy", "name": "Gizmo Galaxy", "platform": "x"}],
                "pinball": []}, open(f"{DATA}/gatbox-barcade-roster.json", "w"))
     for cid, folder in ((HEALTHY, "widget-wars"), (DEAD, "widget-wars"), (I2C, "_unassigned"), (PWM, "_unassigned"),
-                        (SCAN, "_unassigned")):
+                        (SCAN, "_unassigned"), (CYC_OK, "widget-wars"), (CYC_DEAD, "widget-wars"), (FLAT, "_unassigned")):
         for ext in (".sr", ".json"):
             shutil.copy(os.path.join(FIX, cid + ext), os.path.join(ROOT, folder))
     os.symlink("/etc/hostname", f"{ROOT}/_unassigned/20260101_000000_out.sr")     # a link out of the archive
@@ -133,10 +135,12 @@ def main():
 
         print("status, presets, the list:")
         code, st, _ = call("GET", "/api/logic/status")
-        check("status: the caps measured on the Pi (24 MHz top, 2 s, 48 M samples), the analyzer seen in sysfs",
-              code == 200 and max(st["rates"]) == 24_000_000 and max(st["durations_ms"]) == 2000
-              and st["max_samples"] == 48_000_000 and st["usb"] == {"present": True, "usb_id": "0925:3881",
-                                                                     "product": "fx2lafw", "firmware": True})
+        check("status: the lengths measured on the Pi per rate (10 s up to 16 MHz, 2 s at 24 MHz), the analyzer seen in sysfs",
+              code == 200 and max(st["rates"]) == 24_000_000 and max(st["durations_ms"]) == 10000
+              and st["max_ms"] == {"1000000": 10000, "2000000": 10000, "4000000": 10000, "8000000": 10000,
+                                   "12000000": 10000, "16000000": 10000, "24000000": 2000}
+              and st["max_samples"] == 160_000_000 and st["usb"] == {"present": True, "usb_id": "0925:3881",
+                                                                      "product": "fx2lafw", "firmware": True})
         check("... no scan yet, nothing queued, sigrok-cli's version, the spool there",
               st["scan"] is None and st["device"] is None and not st["busy"] and st["sigrok"] == "sigrok-cli 0.7.2"
               and st["spool"])
@@ -144,12 +148,12 @@ def main():
         check("presets from data/", code == 200 and {"adc0844", "i2c", "uart", "blank"} <= set(p))
         code, rows, _ = call("GET", "/api/logic/captures")
         check("every capture, newest first; the link out of the archive is not one",
-              code == 200 and [r["id"] for r in rows] == [SCAN, PWM, I2C, DEAD, HEALTHY])
+              code == 200 and [r["id"] for r in rows] == [CYC_DEAD, CYC_OK, SCAN, PWM, FLAT, I2C, DEAD, HEALTHY])
         code, rows, _ = call("GET", "/api/logic/captures?machine=widget-wars")
         check("?machine=: that machine's only, the machine from its folder",
-              [(r["id"], r["machine"]) for r in rows] == [(DEAD, "widget-wars"), (HEALTHY, "widget-wars")])
+              [(r["id"], r["machine"]) for r in rows] == [(x, "widget-wars") for x in (CYC_DEAD, CYC_OK, DEAD, HEALTHY)])
         code, rows, _ = call("GET", "/api/logic/captures?machine=unassigned")
-        check("?machine=unassigned: the ones filed under none", [r["id"] for r in rows] == [SCAN, PWM, I2C])
+        check("?machine=unassigned: the ones filed under none", [r["id"] for r in rows] == [SCAN, PWM, FLAT, I2C])
         check("?machine=../x -> 400", call("GET", "/api/logic/captures?machine=../x")[0] == 400)
 
         print("reading a capture (gatbox-web runs sigrok-cli -i itself):")
@@ -158,10 +162,30 @@ def main():
         check("T2 healthy: 60 conversions, 60 PASS", code == 200 and (done["a_count"], done["pass"], done["fail"]) == (60, 60, 0))
         code, s, _ = call("GET", f"/api/logic/capture/{DEAD}")
         check("T2 dead ADC: 60 FAIL", code == 200 and (s["checks"][0]["pass"], s["checks"][0]["fail"]) == (0, 60))
+        check("... and the preset's expectation says which line didn't move", s["quiet"] is False
+              and [i["signal"] for i in s["issues"]] == ["/INTR"] and "/INTR should move but is stuck" in s["issues"][0]["text"])
+        check("... and its READINGS, from its preset (a v1 sidecar has none): no data line on that clip, said so",
+              [(r["name"], r["error"], r["n"]) for r in s["readings"]]
+              == [("Result", "no data line is clipped", 0), ("Channel select", "no data line is clipped", 0)]
+              and s["expect"]["/WR"] == "moves" and s["pins"] == {})
+        code, s, _ = call("GET", f"/api/logic/capture/{FLAT}")
+        check("not one edge anywhere: quiet (the tab's banner: board off, or every hook off?)",
+              code == 200 and s["quiet"] is True and {v["state"] for v in s["lines"].values()} == {"low", "high"})
+        code, s, _ = call("GET", f"/api/logic/capture/{CYC_OK}")
+        r = s["readings"][0] if code == 200 and s["readings"] else {}
+        check("T2 cycle, a sweep on a working board: four named slots that move, DB0 left off (each value may be 1 more)",
+              [x["name"] for x in r.get("slots", [])] == ["Gun 1 X", "Gun 1 Y", "Gun 2 X", "Gun 2 Y"]
+              and all(x["spread"] > 50 for x in r["slots"]) and r["flags"] == [] and r["missing_weight"] == 1
+              and s["pins"]["/WR"] == 19 and s["checks"] == [])
+        code, s, _ = call("GET", f"/api/logic/capture/{CYC_DEAD}")
+        check("T2 cycle, a dead ADC: ALL ZERO, every line STUCK 0",
+              code == 200 and s["readings"][0]["flags"] == ["ALL ZERO"]
+              and {b["stuck"] for b in s["readings"][0]["bits"]} == {0})
         code, s, _ = call("GET", f"/api/logic/capture/{PWM}")
         check("the Pi's PWM: 1000.3 Hz on D0, 400 000 samples, the laptop tool's shape",
               code == 200 and abs(s["measure"]["D0"]["freq"] - 1000.3) < 0.1 and s["nsamples"] == 400_000
-              and {"meta", "samplerate", "nsamples", "duration_s", "order", "measure", "checks"} <= set(s)
+              and {"meta", "samplerate", "nsamples", "duration_s", "order", "measure", "checks", "readings", "pins",
+                   "expect"} <= set(s)
               and s["truncated"] is False)
         code, v, _ = call("GET", f"/api/logic/view/{PWM}?a=0&b=4000&px=500")
         check("view: a window of the waveform", code == 200 and isinstance(v, dict) and v)
@@ -199,6 +223,9 @@ def main():
             {"rate": 4_000_000, "ms": 100, "channels": ["D0"]})]
         check("a rate or length off the list, an unknown preset, machine, a long label, bad channels -> 400s and a 404",
               bad == [400, 400, 400, 404, 400, 400])
+        code, r, _ = call("POST", "/api/logic/capture", {"rate": 24_000_000, "ms": 5000})
+        check("24 MHz for 5 s, past what the Pi returned whole at that rate -> 400, saying so (C5), nothing queued",
+              code == 400 and "24 MHz holds 2 s at most" in r["error"] and not call("GET", "/api/logic/status")[1]["busy"])
         code, req, _ = call("POST", "/api/logic/capture", {"preset": "i2c", "rate": 4_000_000, "ms": 100, "label": "Gun X",
                                                            "machine": "gizmo-galaxy"})
         check("a good one -> 202, queued for the job", code == 202 and req["op"] == "capture" and req["machine"] == "gizmo-galaxy")
@@ -213,6 +240,27 @@ def main():
               and s["meta"]["channels"].get("D0") == "SDA" and s["meta"]["machine"] == "gizmo-galaxy")
         code, rows, _ = call("GET", "/api/logic/captures?machine=gizmo-galaxy")
         check("... listed under its machine", [r["id"] for r in rows] == [cid])
+
+        print("CLIP CHECK and the channel labels:")
+        bad = [call("POST", "/api/logic/clipcheck", b)[0] for b in ({"preset": "nope"}, {"channels": ["D0"]}, [])]
+        check("an unknown preset, bad channels, not an object -> 400", bad == [400, 400, 400])
+        code, req, _ = call("POST", "/api/logic/clipcheck", {"preset": "adc0844-t2"})
+        st = settle()
+        cc = st.get("clipcheck") or {}
+        check("CLIP CHECK -> 202; its result in the status: D0 moves, and /CS should sit LOW but reads HIGH",
+              code == 202 and req["op"] == "clipcheck" and st["status"]["state"] == "done"
+              and cc["lines"]["D0"]["state"] == "moving" and cc["lines"]["D3"]["state"] == "high"
+              and "/CS should sit LOW but is stuck HIGH: hook off its leg?" in [i["text"] for i in cc["issues"]]
+              and st["clipcheck_fresh_s"] == 600 and isinstance(cc.get("age_s"), int) and 0 <= cc["age_s"] < 60)
+        check("... and nothing filed", [r["id"] for r in call("GET", "/api/logic/captures?machine=gizmo-galaxy")[1]] == [cid])
+        check("the labels: 1 to 8 unless she says otherwise", call("GET", "/api/logic/status")[1]["labels"] == "1-8")
+        code, r, _ = call("POST", "/api/logic/settings", {"labels": "0-7"})
+        check("... 0 to 7, kept by gatbox-web (its state dir, not the browser)", code == 200 and r == {"labels": "0-7"}
+              and call("GET", "/api/logic/status")[1]["labels"] == "0-7"
+              and json.load(open(f"{T}/ctrl/logic-settings.json")) == {"labels": "0-7"})
+        check("... anything else -> 400",
+              [call("POST", "/api/logic/settings", b)[0] for b in ({"labels": "2-9"}, {}, [])] == [400, 400, 400])
+        call("POST", "/api/logic/settings", {"labels": "1-8"})
 
         hold.set()
         c1 = call("POST", "/api/logic/capture", {"rate": 4_000_000, "ms": 100, "machine": "unassigned"})[0]

@@ -14,3 +14,23 @@
 - Next: LOGIC on the 7″ (RESCAN, then a first capture of a known signal), the meter's current fuse, the FORMAT's line
   from WRITES, and a look at WRITES, DISK and SYSTEM on the 7″; the duplicate pair (`TEST2` and `wd800jd-test`), hers to
   decide.
+
+## 2026-12-09: LOGIC v2, what the T2 gun board asked of the tab
+- The T2 gun-ADC job ran on the laptop tool, and its record said what LOGIC lacked: checks that judge a line by its name
+  whatever channel it's clipped to, a screen for the value each reading returns (that question was answered by hand, bit
+  by bit, across four captures), presets for the board, captures longer than 2 s for a gun sweep, and a warning before a
+  capture when a hook is off. The owner wrote it up as LOGIC v2 (`docs/plans/2026-12-09-logic-v2.md`), took every
+  recommendation, and added one of her own: label the channels 1 to 8, as the analyzer's sticker does.
+- Task 0 on the Pi (20:24 UTC), the analyzer on its MEGA4 port: written to /tmp (RAM), every rate up to 16 MHz returned
+  10 s whole; written to the SD card, 11 captures came back short, from 22 % to 80 %. So on the Pi it is the SD card, not
+  the MEGA4, that cuts long captures short. A capture now goes into the job's own /tmp and is copied into the archive
+  after, and each rate has its own longest length: 10 s up to 16 MHz, 2 s at 24 MHz, where three captures to /tmp never
+  got going past 1.2 s. The logger ran throughout. The Dec 9 captures that came back short at 24 MHz for 2 s carry the
+  laptop tool's wording ("the host fell behind"), so they were the laptop's; on the Pi, 24 MHz for 2 s came back whole
+  both ways.
+- Built on `logic-v2`: checks and readings by signal name (old sidecars still read the same), READINGS with a sparkline
+  for each gun axis, the T2 presets with pins and the clip notes (DGND first, the 5.25 V limit), 5 s and 10 s, CLIP CHECK
+  beside CAPTURE lighting the clip map, a banner on a capture where nothing moved, and `gatbox-logic report`, which reads
+  captures under the names you give it and writes nothing.
+- Next: the owner runs the report on the four Dec 9 captures on the laptop, then the GPIO17 test that shows the sticker's
+  1 is sigrok's D0, then review and merge.

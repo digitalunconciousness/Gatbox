@@ -3,23 +3,28 @@
 
     gatbox-logic import DIR [--machine SLUG] [--dry-run]   copy the laptop tool's .sr + .json pairs into the archive
     gatbox-logic scan                                      look for the analyzer, as the dashboard's SCAN does
+    gatbox-logic report SR|DIR... [--preset ID]... [--names D0=/WR,...] [--json]
+                                                           a capture's CHECKS and READINGS as text; writes nothing
     gatbox-logic --job REQUEST --status STATUS             gatbox-logic.service (gatbox-logic.path starts it)
 
 gatbox-web never opens the analyzer. It writes <spool>/request.json; gatbox-logic.path starts gatbox-logic.service as
 the user gatbox-logic (group plugdev for the analyzer's USB node; the capture archive and the spool, nothing else).
 The job claims the request (rename to running.json, so the path unit doesn't fire again), does it, writes status.json
-and removes running.json. Ops: scan, capture, meta. One at a time: gatbox-web refuses a request while one is queued
-or running, and the job holds <spool>/.lock while it uses the analyzer, as `gatbox-logic scan` does.
+and removes running.json. Ops: scan, capture, clipcheck (CLIP CHECK: a short capture that isn't kept) and meta. One
+at a time: gatbox-web refuses a request while one is queued or running, and the job holds <spool>/.lock while it uses
+the analyzer, as `gatbox-logic scan` does.
 
 A capture is a read: sigrok-cli samples the inputs, and nothing is sent to the board. fx2lafw loads its firmware into
 the analyzer's own RAM when it is opened (lost at unplug, CLAUDE.md rule 6). The archive is
 /srv/gatbox/logic/<slug>/<id>.sr + <id>.json (gatboxlib/logicio.py); a file is never overwritten, and a capture that
-came back short is filed and flagged, never passed off as whole.
+came back short is filed and flagged, never passed off as whole. sigrok-cli writes into the job's own /tmp (RAM, the
+unit's PrivateTmp) and the file is copied into the archive after: written straight to the SD card, long captures came
+back short (LOGIC v2's Task 0, 2026-12-09).
 
 Environment: GATBOX_LOGIC (the archive), GATBOX_LOGIC_SPOOL, GATBOX_API (gatbox-web, for the clock source; default
 http://127.0.0.1), GATBOX_SIGROK (tests: tests/fake-sigrok-cli), GATBOX_DATA (the presets), GATBOX_LIB,
-GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop).
-docs/plans/2026-12-07-logic.md
+GATBOX_LOGIC_SOURCE=laptop (tools/gatbox-logic-desk runs this job on the laptop), TMPDIR (tests).
+docs/plans/2026-12-07-logic.md, docs/plans/2026-12-09-logic-v2.md
 """
 import argparse
 import datetime
@@ -30,6 +35,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -43,6 +49,7 @@ def lib_path():
 
 
 sys.path.insert(0, lib_path())
+from gatboxlib import logic  # noqa: E402
 from gatboxlib import logicio as L  # noqa: E402
 
 VERSION = "gatbox-logic (GATBOX)"
@@ -139,7 +146,18 @@ def do_scan(job, spool):
 
 # ---------------------------------------------------------------------------------------------------------- capture
 def do_capture(job, req, spool, root):
-    """sigrok-cli -d fx2lafw → <slug>/.<id>.sr.part; the sidecar; then the .sr linked into place (never over one)."""
+    """sigrok-cli -d fx2lafw → <id>.sr in this job's own /tmp; copied to <slug>/.<id>.sr.part; the sidecar; then the .sr
+    linked into place (never over one). /tmp first because the SD card can't keep up: written straight to it, 11 of the
+    37 captures in LOGIC v2's Task 0 came back short; written to /tmp (RAM, PrivateTmp on the Pi), none at 16 MHz or
+    under did (logicio's MAX_MS)."""
+    tmp = tempfile.mkdtemp(prefix="gatbox-capture-")
+    try:
+        _capture(job, req, spool, root, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _capture(job, req, spool, root, tmp):
     try:
         rate, ms, samples = L.check_capture(req.get("rate"), req.get("ms"))
         folder = L.folder_for(req.get("machine"))
@@ -151,9 +169,10 @@ def do_capture(job, req, spool, root):
     cid = L.new_id(label, root)
     d = os.path.join(root, folder)
     os.makedirs(d, exist_ok=True)
+    raw = os.path.join(tmp, cid + ".sr")
     part = os.path.join(d, "." + cid + ".sr.part")
     final = os.path.join(d, cid + ".sr")
-    args = L.capture_args(rate, samples, part)
+    args = L.capture_args(rate, samples, raw)
     timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30)    # the env: tests only
     scan = {}
     try:
@@ -167,19 +186,32 @@ def do_capture(job, req, spool, root):
     try:
         rc, out, err = L.run(args, timeout)
     except subprocess.TimeoutExpired:
-        _rm(part)
         raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
     took = time.monotonic() - t0
-    if rc != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
-        _rm(part)
+    if rc != 0 or not os.path.isfile(raw) or os.path.getsize(raw) == 0:
         msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
-        raise Stop(msg.splitlines()[-1], L.hint(msg))
-    job.step("checking", "counting the samples", 0.9)
+        # at 24 MHz, 2 of Task 0's 5 captures to /tmp ended like this, exit 0, 1.2 s in; no lower rate did
+        early = ("at 24 MHz a capture now and then stops in its first second: capture again, or use 16 MHz"
+                 if rc == 0 and rate == 24_000_000 else None)
+        raise Stop(msg.splitlines()[-1], L.hint(msg) or early)
+    job.step("checking", "counting the samples", 0.85)
     try:
-        got_rate, got = L.sr_info(part)
+        got_rate, got = L.sr_info(raw)
     except ValueError as e:
-        _rm(part)
         raise Stop("sigrok-cli wrote something that isn't a capture: %s" % e)
+    job.step("filing", "copying it into the archive", 0.9)
+    try:
+        shutil.copyfile(raw, part)
+        fd = os.open(part, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if os.path.getsize(part) != os.path.getsize(raw):
+            raise OSError("the copy is %d bytes, the capture %d" % (os.path.getsize(part), os.path.getsize(raw)))
+    except OSError as e:
+        _rm(part)
+        raise Stop("couldn't copy the capture into the archive: %s" % e, "is %s full?" % root)
     meta = {
         "id": cid,
         "tool": VERSION,
@@ -198,8 +230,9 @@ def do_capture(job, req, spool, root):
         "driver": L.DRIVER,
         "device": scan.get("text") if scan.get("state") == "ready" else None,
         "channels": L.clean_channels(req.get("channels") or preset.get("channels") or {}),
-        "checks": preset.get("checks", []),
+        **L.from_preset(preset),
         "decoder": preset.get("decoder", ""),
+        "sweep": req.get("sweep") is True,
         "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
         "took_s": round(took, 2),
         "sigrok_stderr": err.strip()[-2000:],
@@ -208,9 +241,12 @@ def do_capture(job, req, spool, root):
     }
     if got_rate and got_rate != rate:
         meta["samplerate_file"] = got_rate
+    cc = recent_clipcheck(spool)
+    if cc:
+        meta["clipcheck"] = cc
     if got < samples:
-        meta["short"] = ("got %d of %d samples: the Pi fell behind the analyzer. Lower the rate or shorten the "
-                         "capture." % (got, samples))
+        meta["short"] = ("got %d of %d samples: sigrok-cli stopped early. Capture again; if it keeps happening, lower "
+                         "the rate or shorten the capture." % (got, samples))
     if os.path.exists(final):                     # new_id found it free; something filed one since
         _rm(part)
         raise Stop("%s appeared while capturing" % cid, "capture again")
@@ -223,6 +259,58 @@ def do_capture(job, req, spool, root):
     _rm(part)
     job.info.update(result={"id": cid, "machine": meta["machine"], "samples": got, "samples_requested": samples,
                             "short": meta.get("short")})
+
+
+def recent_clipcheck(spool, now=None):
+    """The last CLIP CHECK, in a few words, when it ran in the CLIPCHECK_FRESH_S before this capture: what each line
+    did and what didn't meet the preset. None otherwise."""
+    try:
+        with open(os.path.join(spool, "clipcheck.json"), encoding="utf-8") as f:
+            cc = json.load(f)
+        age = (now or time.time()) - float(cc["epoch"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not 0 <= age <= L.CLIPCHECK_FRESH_S:
+        return None
+    return {"at": cc.get("at"), "age_s": round(age), "lines": {ch: v.get("state") for ch, v in (cc.get("lines") or {}).items()},
+            "issues": [i.get("text") for i in cc.get("issues") or []]}
+
+
+def do_clipcheck(job, req, spool):
+    """CLIP CHECK: 100 ms at 4 MHz into this job's own /tmp (PrivateTmp on the Pi), read, and thrown away. The result
+    (<spool>/clipcheck.json) says per channel MOVING / HIGH / LOW, and which of the preset's expectations a line misses.
+    A read, like a capture: nothing is written to the board or the archive."""
+    rate, ms = L.CLIPCHECK_RATE, L.CLIPCHECK_MS
+    samples = rate * ms // 1000
+    presets = L.load_presets()
+    preset = presets.get(req.get("preset") or "") or {}
+    names = L.clean_channels(req.get("channels") if isinstance(req.get("channels"), dict) else preset.get("channels"))
+    tmp = tempfile.mkdtemp(prefix="gatbox-clipcheck-")
+    try:
+        part = os.path.join(tmp, "clipcheck.sr")
+        job.step("checking the clips", "%g MHz for %d ms, not kept" % (rate / 1e6, ms), 0.1, expect_s=2)
+        timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or 30)
+        try:
+            rc, out, err = L.run(L.capture_args(rate, samples, part), timeout)
+        except subprocess.TimeoutExpired:
+            raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
+        if rc != 0 or not os.path.isfile(part) or os.path.getsize(part) == 0:
+            msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
+            raise Stop(msg.splitlines()[-1], L.hint(msg))
+        job.step("reading", "which lines move", 0.7)
+        try:
+            cap = L.load(part, samplerate=rate, max_edges=100_000)
+        except RuntimeError as e:
+            raise Stop("sigrok-cli couldn't read the clip check back: %s" % e)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    lines = logic.line_states(cap)
+    res = {"at": now_iso(), "epoch": round(time.time(), 3), "rate": rate, "ms": ms, "samples": cap.nsamples,
+           "preset": req.get("preset") or "", "channels": names, "lines": lines,
+           "issues": logic.expectations(lines, names, preset.get("expect")),
+           "quiet": not any(v["state"] == "moving" for v in lines.values())}
+    L.write_json(os.path.join(spool, "clipcheck.json"), res)
+    job.info.update(result=res)
 
 
 def _rm(path):
@@ -245,7 +333,7 @@ def do_meta(job, req, root):
     except FileNotFoundError:
         raise Stop("no capture %s in the archive" % cid)
     job.step("saving", cid, 0.5, id=cid)
-    edits = {k: req[k] for k in ("label", "notes", "channels", "preset") if k in req}
+    edits = {k: req[k] for k in ("label", "notes", "channels", "preset", "sweep") if k in req}
     try:
         new = L.edit(meta, edits, L.load_presets()) if edits else meta
         dest = L.folder_for(req["machine"]) if "machine" in req else meta["folder"]
@@ -289,6 +377,9 @@ def run_job(request, status, root):
             elif op == "capture":
                 with Lock(spool):
                     do_capture(job, req, spool, root)
+            elif op == "clipcheck":
+                with Lock(spool):
+                    do_clipcheck(job, req, spool)
             elif op == "meta":
                 do_meta(job, req, root)
             else:
@@ -396,6 +487,119 @@ def import_dir(src, root, machine=None, dry=False, say=print):
     return counts
 
 
+# ---------------------------------------------------------------------------------------------------------- report
+def parse_names(text):
+    """--names D0=/WR,D1=/CS: {id: signal}. Every channel the option leaves out has no name."""
+    out = {}
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        cid, eq, sig = part.partition("=")
+        cid = cid.strip().upper()
+        if not eq or not logic.is_channel_id(cid) or not sig.strip():
+            raise ValueError("--names: D0=/WR,D1=/CS ... (got %r)" % part)
+        out[cid] = sig.strip()
+    return out
+
+
+def report_files(paths):
+    """The .sr files named, a folder's in name order (its subfolders too)."""
+    out = []
+    for p in paths:
+        if os.path.isdir(p):
+            for d, subs, files in os.walk(p):
+                subs.sort()
+                out += [os.path.join(d, f) for f in sorted(files) if f.endswith(".sr")]
+        else:
+            out.append(p)
+    return out
+
+
+def report_one(sr, presets, preset_ids, names):
+    """CHECKS and READINGS for one capture file, as the LOGIC tab reads them. PRESET_IDS: take the checks, readings
+    and expectations from these presets instead of the sidecar's; NAMES: these channel names instead of the
+    sidecar's. Reads the .sr and the .json beside it; writes nothing."""
+    js = sr[:-3] + ".json" if sr.endswith(".sr") else sr + ".json"
+    try:
+        with open(js, encoding="utf-8") as f:
+            meta = json.load(f)
+        if not isinstance(meta, dict):
+            meta = {}
+    except (OSError, ValueError):
+        meta = {}
+    nm = names if names is not None else L.clean_channels(meta.get("channels") or {})
+    if preset_ids:
+        checks = [c for pid in preset_ids for c in presets[pid].get("checks") or []]
+        sets = [r for pid in preset_ids for r in presets[pid].get("readings") or []]
+        expect = {}
+        for pid in preset_ids:
+            expect.update(presets[pid].get("expect") or {})
+        legacy = None
+    else:
+        parts = L.preset_parts(meta, presets)
+        checks, sets, expect, legacy = meta.get("checks") or [], parts["readings"], parts["expect"], meta.get("preset") or None
+    cap = L.load(sr)
+    lines = logic.line_states(cap)
+    return {"file": sr, "samplerate": cap.samplerate, "nsamples": cap.nsamples, "names": nm,
+            "names_from": "--names" if names is not None else "the sidecar" if meta else "none (no sidecar)",
+            "from": ("--preset " + " ".join(preset_ids)) if preset_ids else "the sidecar (preset %s)" % (meta.get("preset") or "none"),
+            "lines": lines, "quiet": not any(v["state"] == "moving" for v in lines.values()),
+            "issues": logic.expectations(lines, nm, expect),
+            "checks": logic.run_checks(cap, checks, nm, legacy),
+            "readings": logic.run_readings(cap, sets, nm, bool(meta.get("sweep")))}
+
+
+def _us(s):
+    return "%.1f us" % (s * 1e6)
+
+
+def report_text(r):
+    """One capture's report, for a person to read against a record."""
+    sr = r["samplerate"]
+    out = ["== %s  (%g MHz, %d samples, %.1f ms)" % (os.path.basename(r["file"]), sr / 1e6, r["nsamples"], r["nsamples"] / sr * 1e3),
+           "names (%s): %s" % (r["names_from"], " · ".join("%s %s" % (k, v) for k, v in sorted(r["names"].items())) or "none"),
+           "checks and readings from %s" % r["from"],
+           "lines: " + " · ".join("%s %s" % (k, v["state"].upper()) for k, v in sorted(r["lines"].items()))]
+    if r["quiet"]:
+        out.append("!! No edges on any channel: board off, or every hook off? (no verdicts)")
+        return "\n".join(out)
+    out += ["!! " + i["text"] for i in r["issues"]]
+    out.append("CHECKS" + ("" if r["checks"] else ": none"))
+    for c in r["checks"]:
+        used = " · judged on " + ", ".join("%s=%s" % kv for kv in c.get("map", {}).items()) if c.get("map") else ""
+        if c.get("error"):
+            out.append("  %s: %s" % (c["name"], c["error"]))
+        elif c.get("not_clipped"):
+            out.append("  %s: NOT CLIPPED: %s%s" % (c["name"], ", ".join(c["not_clipped"]), used))
+        else:
+            judged = c["pass"] + c["warn"] + c["fail"]
+            v = ("NOTHING TO CHECK" if not c["a_count"] else "%d / %d FAIL" % (c["fail"], judged) if c["fail"]
+                 else "%d / %d SLOW" % (c["warn"], judged) if c["warn"] else "%d / %d PASS" % (c["pass"], judged))
+            lat = c.get("lat")
+            took = " · took %s · %s · %s (min · avg · max)" % (_us(lat["min"]), _us(lat["avg"]), _us(lat["max"])) if lat else ""
+            out.append("  %s: %s%s%s%s" % (c["name"], v, took, " · ungated (%s not clipped)" % c["ungated"] if c.get("ungated") else "", used))
+    out.append("READINGS" + ("" if r["readings"] else ": none"))
+    for x in r["readings"]:
+        word = {"rise": "rise", "fall": "fall", "any": "edge"}[x["edge"]]
+        head = "  %s: at each %s %s, %s it" % (x["name"], x["ref"], word, x["at"])
+        if x["error"]:
+            out.append(head + ": " + x["error"])
+            continue
+        out.append(head + ": %d readings%s%s" % (x["n"], " (the first %d only)" % x["n"] if x["capped"] else "",
+                                                  " · " + ", ".join(x["flags"]) if x["flags"] else ""))
+        if x["partial"]:
+            out.append("    not clipped: %s (each value may be up to %d higher)"
+                       % (", ".join(m["signal"] for m in x["missing"]), x["missing_weight"]))
+        if x["slot_note"]:
+            out.append("    " + x["slot_note"])
+        for sl in x["slots"]:
+            out.append("    %s: %d readings, %d to %d, spread %d" % (sl["name"], sl["n"], sl["min"], sl["max"], sl["spread"]))
+        for b in x["bits"]:
+            out.append("    %s (%s): %d zeros, %d ones%s" % (b["signal"], b["ch"], b["n0"], b["n1"],
+                                                              " · STUCK %d" % b["stuck"] if b["stuck"] is not None else ""))
+    return "\n".join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--job", help=argparse.SUPPRESS)
@@ -406,6 +610,12 @@ def main():
     imp.add_argument("--machine", help="file them all under this roster slug ('' for _unassigned)")
     imp.add_argument("--dry-run", action="store_true", help="say what would be imported, copy nothing")
     sub.add_parser("scan", help="look for the analyzer")
+    rp = sub.add_parser("report", help="a capture's CHECKS and READINGS as text (reads only)")
+    rp.add_argument("paths", nargs="+", metavar="SR|DIR", help=".sr files, or folders of them")
+    rp.add_argument("--preset", action="append", default=[], metavar="ID",
+                    help="take the checks, readings and expectations from this preset (repeat for several)")
+    rp.add_argument("--names", help="these channel names instead of the sidecar's, e.g. D0=/WR,D1=/CS,D4=DB7")
+    rp.add_argument("--json", action="store_true", help="the results as JSON")
     args = ap.parse_args()
     # The archive is shared by the owner (import) and gatbox-logic.service, both in group gatbox-logic, and
     # /srv/gatbox/logic is setgid: a folder either one makes must stay writable by the other.
@@ -423,6 +633,30 @@ def main():
             c = import_dir(args.dir, root, args.machine, args.dry_run)
             print("%d imported, %d skipped, %d bad" % (c["imported"], c["skipped"], c["bad"]))
             return 1 if c["bad"] else 0
+        if args.cmd == "report":
+            try:
+                names = parse_names(args.names) if args.names is not None else None
+            except ValueError as e:
+                ap.error(str(e))
+            presets = L.load_presets()
+            bad = [p for p in args.preset if p not in presets]
+            if bad:
+                ap.error("no preset %s (there are: %s)" % (", ".join(bad), ", ".join(presets)))
+            files = report_files(args.paths)
+            if not files:
+                ap.error("no .sr file in %s" % " ".join(args.paths))
+            res, rc = [], 0
+            for sr in files:
+                try:
+                    res.append(report_one(sr, presets, args.preset, names))
+                except (OSError, RuntimeError, ValueError) as e:
+                    res.append({"file": sr, "error": str(e)})
+                    rc = 1
+            if args.json:
+                print(json.dumps(res, indent=1))
+            else:
+                print("\n\n".join(report_text(r) if "error" not in r else "== %s: %s" % (r["file"], r["error"]) for r in res))
+            return rc
         if args.cmd == "scan":
             with Lock(SPOOL if os.path.isdir(SPOOL) else "/tmp"):
                 r = L.scan()

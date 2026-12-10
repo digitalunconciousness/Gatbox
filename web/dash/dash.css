@@ -567,8 +567,10 @@ button.lg-ch.lg-miss{border-color:var(--bad)}
   font-size:13px;pointer-events:none;max-width:calc(100% - 12px)}
 .lg-b{color:var(--mag)}
 .lg-tabs{flex:none}
-/* five tabs in a 538 px column on the 7": less side padding, so they fit in a wider fallback font too */
-.lg-tabs button{min-width:0;padding:6px 6px;letter-spacing:.01em}
+/* five tabs in a 538 px column on the 7": equal columns, none narrower than its word, so a wider fallback font
+   widens the tab that needs it rather than spilling past its edge */
+.lg-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr)}
+.lg-tabs button{padding:6px 6px;letter-spacing:.01em}
 .lg-pane{flex:0 0 170px;min-height:0;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--panel);
   display:flex;flex-direction:column;gap:8px}
 .lg-pane>*{flex:none}
@@ -614,7 +616,7 @@ html.box .lg-slothead .mut{font-size:14px}
   .lg-tools{flex-wrap:wrap}
   .lg-tools button{flex:1 0 auto;min-width:44px;padding:6px 8px}
   /* five tabs don't fit one phone row: three over two, each wide enough for its word */
-  .lg-tabs{gap:6px;flex-wrap:wrap}
+  .lg-tabs{display:flex;gap:6px;flex-wrap:wrap}
   .lg-tabs button{flex:1 0 30%;padding:6px 4px;font-size:15px}
   .lg-slot{flex-wrap:wrap}
   .lg-slothead{flex:1 1 auto}

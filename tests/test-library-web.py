@@ -820,10 +820,19 @@ def main():
     ml = libview.View(L.Library(LIB, create=False)).mame_roms()["machines"].get("pac-man", {})
     check("the chip list the dashboard and CHECK read (the library's view of MAME) has it at once, with its status no longer 'missing'",
           ml.get("versions") and ml["versions"][0]["roms"] and ml["status"] != "missing")
-    st = get("/api/library/mame")
+    # pac-man's list can appear a moment before /api/library/mame says so all round (CI, 2026-12-10: one read straight
+    # after it failed this check, and the end state was right): wait for the answer, as the checks around it do.
+    seen = {}
+
+    def mame_settled():
+        seen["st"] = st = get("/api/library/mame")
+        return (st["last"] is not None and st["last"]["state"] == "done" and st["last"]["missing"] == ["nosuchset"]
+                and st["waiting"] == [{"key": "ghost-game", "set": "nosuchset"}])
+    ok = settles(mame_settled, 20)
+    if not ok:
+        print("    /api/library/mame said:", json.dumps(seen.get("st"))[:600])
     check("a set MAME has no entry for is said so, and the game stays without a list, waiting",
-          st["last"]["state"] == "done" and st["last"]["missing"] == ["nosuchset"] and st["waiting"] == [{"key": "ghost-game", "set": "nosuchset"}]
-          and L.Library(LIB, create=False).get("rom_list", "ghost-game") is None)
+          ok and L.Library(LIB, create=False).get("rom_list", "ghost-game") is None)
     n = len(open(jobs).read())
     time.sleep(12)
     check("and it isn't asked for again within the day (no second job though a look comes every few seconds)", len(open(jobs).read()) == n)

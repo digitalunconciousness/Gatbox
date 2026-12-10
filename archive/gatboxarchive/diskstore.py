@@ -222,6 +222,27 @@ class DiskStore:
         finally:
             self._checking.discard(sha)
 
+    def set_side(self, sha, side):
+        """A stored item's sidecar replaced by the deck's newer one: a LOGIC capture's label, notes or KNOWN GOOD mark changed,
+        its bytes didn't (docs/plans/2026-12-10-logic-v3.md, C4). The archive's own fields (stored_at, began) are kept."""
+        self._check_hash(sha)
+        if not isinstance(side, dict) or len(json.dumps(side)) > SIDE_MAX:
+            raise DiskError(f"side: the sidecar, a JSON object of at most {SIDE_MAX} bytes")
+        with self._lock:
+            done = self._stored_state(sha)
+            if not done:
+                raise DiskError("not stored here: send it first", 404)
+            try:
+                with open(self._stored(sha, ".json"), encoding="utf-8") as f:
+                    old = json.load(f)
+            except (OSError, ValueError):
+                old = {}
+            new = dict(side, stored_at=old.get("stored_at"), began=old.get("began"), side_at=round(time.time(), 3))
+            with open(self._stored(sha, ".json") + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(new, f, indent=1)
+            os.replace(self._stored(sha, ".json") + ".tmp", self._stored(sha, ".json"))
+        return done
+
     def state(self, sha):
         self._check_hash(sha)
         done = self._stored_state(sha)
@@ -260,6 +281,8 @@ class DiskStore:
                 except (OSError, ValueError):
                     side = {}
                 row = dict(st, machine=side.get("machine"), label=side.get("label"), sha1=side.get("sha1"))
+                if side.get("id"):                    # a LOGIC capture: the deck's id for it
+                    row["id"] = side["id"]
                 if checked is not None:
                     row["checked"] = checked.get(sha)
                 out.append(row)

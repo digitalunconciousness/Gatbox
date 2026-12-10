@@ -3,11 +3,13 @@ store (manuals, ROM and dump images) re-hashed against the SHA-256 that names it
 (gatbox-archive-sweep.timer). The deck runs its own sweep of its own store; this one is the archive's copies.
 
 A damaged disk image (two reads alike, neither the SHA-256 it is named by) is moved to <disks>/damaged/ with its sidecar, never
-deleted, and leaves the list: the deck sends it again when its own copy matched at its last check. A damaged file in the file store
+deleted, and leaves the list: the deck sends it again when its own copy matched at its last check. A LOGIC capture (<disks>/logic,
+LOGIC v3) is checked the same way and moved to <disks>/logic/damaged/; the deck sends it again as it does an image. A damaged file in the file store
 is only reported: a manual or a ROM image there is named by its hash in the library, and nothing sends it again on its own.
 
     <data>/sweep.json   {"run": {started, ended, result, why, all, checked},
-                         "images": {<sha256>: {bytes, at, state, took, got, error}}, "files": {<sha256>: {...}}}
+                         "images": {<sha256>: {bytes, at, state, took, got, error}}, "files": {<sha256>: {...}},
+                         "captures": {<sha256>: {...}}}
 
 States: match; mismatch (moved aside, for an image); unstable (two reads disagreed: the disk under the archive is failing);
 unreadable (a read error); gone (listed when the run began, not there when it was read).
@@ -24,6 +26,7 @@ from gatboxlib import sweep as SW
 INTERVAL = float(os.environ.get("ARCHIVE_SWEEP_INTERVAL", str(SW.WEEK)))
 CHUNK = 4 << 20
 _SHA = re.compile(r"^[0-9a-f]{64}$")
+CAPTURES = "logic"          # <disks>/logic: the deck's LOGIC captures, a store of the disk images' kind (LOGIC v3, C4)
 
 
 def state_path(data):
@@ -189,9 +192,12 @@ def run(data, disks_root=None, files_root=None, every=False, say=print):
         started = time.time()
         st["run"] = {"started": round(started, 3), "ended": None, "result": "running", "why": "", "all": every, "checked": 0}
         imgs, files = st.setdefault("images", {}), st.setdefault("files", {})
+        caps = st.setdefault("captures", {})
         have_i = stored_images(disks_root) if disks_root else {}
         have_f = stored_files(files_root) if files_root else {}
-        for rows, have in ((imgs, have_i), (files, have_f)):
+        cap_root = os.path.join(disks_root, CAPTURES) if disks_root else None
+        have_c = stored_images(cap_root) if cap_root and os.path.isdir(os.path.join(cap_root, "stored")) else {}
+        for rows, have in ((imgs, have_i), (files, have_f), (caps, have_c)):
             for k in list(rows):
                 if (k in have) == bool(rows[k].get("moved")):
                     # stored again after it was moved aside (checked afresh), or taken away; a moved one stays to be said
@@ -200,18 +206,21 @@ def run(data, disks_root=None, files_root=None, every=False, say=print):
         ents_f = {k: {"bytes": os.path.getsize(p)} for k, p in have_f.items() if os.path.exists(p)}
         todo = [("image", k) for k in SW.due(ents_i, imgs, started, INTERVAL, every)]
         todo += [("file", k) for k in SW.due(ents_f, files, started, INTERVAL, every)]
+        ents_c = {k: {"bytes": os.path.getsize(p)} for k, p in have_c.items() if os.path.exists(p)}
+        todo += [("capture", k) for k in SW.due(ents_c, caps, started, INTERVAL, every)]
         _save(data, st)
         bad = 0
         for kind, sha in todo:
-            rows, path, e = (imgs, have_i[sha], ents_i[sha]) if kind == "image" else (files, have_f[sha], ents_f[sha])
+            rows, path, e = {"image": (imgs, have_i.get(sha), ents_i.get(sha)), "file": (files, have_f.get(sha), ents_f.get(sha)),
+                             "capture": (caps, have_c.get(sha), ents_c.get(sha))}[kind]
             t0 = time.monotonic()
             r = check(path, sha)
             r.update(e, at=round(time.time(), 3), took=round(time.monotonic() - t0, 1))
             if r["state"] == "unreadable":
                 old = rows.get(sha) or {}
                 r["fails"] = (old.get("fails") or 1) + 1 if old.get("state") == "unreadable" else 1
-            if r["state"] == "mismatch" and kind == "image":
-                move_aside(disks_root, sha, path, r["got"])
+            if r["state"] == "mismatch" and kind in ("image", "capture"):
+                move_aside(disks_root if kind == "image" else cap_root, sha, path, r["got"])
                 r["moved"] = True
             rows[sha] = r
             st["run"]["checked"] += 1
@@ -232,7 +241,7 @@ def summary(data, disks_root=None):
     """The one line `gatbox-archive status` prints, and what /api/v1/disks says beside each image."""
     st = load(data)
     run_ = st.get("run") or {}
-    rows = list((st.get("images") or {}).values()) + list((st.get("files") or {}).values())
+    rows = [r for k in ("images", "files", "captures") for r in (st.get(k) or {}).values()]
     problems = [r for r in rows if SW.level(r) in ("warn", "bad")]
     moved = damaged(disks_root) if disks_root else []
     if not run_:
@@ -243,6 +252,6 @@ def summary(data, disks_root=None):
             + (f" · {len(moved)} disk image{'s' if len(moved) != 1 else ''} moved aside, waiting to be sent again" if moved else ""))
 
 
-def checks(data):
-    """{sha256: {at, state}} of the disk images, for /api/v1/disks."""
-    return {k: {"at": r.get("at"), "state": r.get("state")} for k, r in (load(data).get("images") or {}).items()}
+def checks(data, kind="images"):
+    """{sha256: {at, state}} of the disk images (or the LOGIC captures: "captures"), for /api/v1/disks and /api/v1/captures."""
+    return {k: {"at": r.get("at"), "state": r.get("state")} for k, r in (load(data).get(kind) or {}).items()}

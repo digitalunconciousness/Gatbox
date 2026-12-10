@@ -2,6 +2,7 @@
 
 The owner's picks on 2026-11-17, from a list written at the end of phase 2. Each one gets its own plan note and the owner's OK
 before any code, as every milestone has. As of 2026-12-09 four are built, merged and installed, and three are still to start.
+The owner added a fourth on 2026-12-10: a GATBOX image and an installer.
 
 ## Built
 
@@ -47,10 +48,36 @@ new session starts with the right window and the 7" says which mode to set next.
 **Help on each tab.** One short line per tab on the 7", in the owner's words, saying what the tab is for and what to press
 first, so the screen explains itself without the manual.
 
+**A GATBOX image and an installer** (the owner, 2026-12-10). A card image built from this repo that is flashed the way
+Batocera's is (gnome-disks, Imager or Etcher) and fills the card on first boot; an installer at first boot with a Recommended
+install and a Custom one, as granular as it can be; and a boot splash of an arcade machine coming to life. The pieces, in the
+order proposed:
+1. ⏸ A fresh-card test of today's bootstrap on a new SD card (the working card set aside, the 4 TB store unplugged, no
+   hub or archive tokens copied over). What the new card lacks afterwards is the list the installer has to ask for.
+2. Per-component switches in the bootstrap, the logger always on, with the dashboard hiding the tabs that are off. Useful
+   before any image: a re-run adds or removes a component.
+3. The splash: a short Plymouth animation at 1024×600 in the design tokens. It changes `cmdline.txt` and the initramfs, so
+   rule 5 applies, and it must not make boot slower.
+4. The image, built with Raspberry Pi's rpi-image-gen running the bootstrap itself, so there is still one install path
+   (rule 4). Built from a fresh clone, never from a checkout holding git-ignored site data.
+5. The installer, on the 7" or on a phone joined to the GATBOX hotspot (phase 5's Wi-Fi join flow). Recommended installs
+   everything and offers the hardware steps for what is plugged in; Custom is a switch per component with its dependencies
+   ticked for you (the drive browser needs disk imaging, the sweep needs a store). Then Wi-Fi, hostname, user, timezone,
+   hubs, archive and the store, all site config and never in git, and a summary before anything is applied. The EEPROM's
+   5 A setting lives on the Pi, not the card, so first boot shows it and then applies it.
+
+Hers to decide: who the image is for (Pi firmware, MAME and minipro travel in it, so sharing it brings their licences), the
+full desktop or a stripped kiosk (CLAUDE.md says keep the desktop, and Raspberry Pi Connect's screen sharing must keep working
+for the holds), updates by git and the bootstrap or by reflashing with a Batocera-style data partition kept, and who makes the
+splash art. Each piece gets its own plan note and her OK first.
+
 ## Done outside this list
 
 - **LOGIC**, the logic analyzer as the ninth tab: built 2026-12-07 (#107), installed on the Pi 2026-12-08. The first capture
   on the 7" and the import of the 12-06 laptop captures are still to do. Plan: `docs/plans/2026-12-07-logic.md`.
+- **LOGIC v2**, what the T2 gun board's job showed the tab lacked: checks and READINGS by signal name, the T2 presets,
+  5 s and 10 s captures, CLIP CHECK and the channels labelled 1 to 8. Merged 2026-12-10 (#115) and installed that day.
+  The sticker check on the GPIO17 test signal is still to do. Plan: `docs/plans/2026-12-09-logic-v2.md`.
 - **POWER CYCLE T48** through the MEGA4: the design note and uhubctl in the bootstrap (#106). Paused: the cycle test of
   2026-11-22, on a bus-powered MEGA4, tripped over-current on every port and dropped the store.
   Plan: `docs/plans/2026-11-22-mega4-t48-power-cycle.md`.

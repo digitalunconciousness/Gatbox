@@ -71,6 +71,45 @@ full desktop or a stripped kiosk (CLAUDE.md says keep the desktop, and Raspberry
 for the holds), updates by git and the bootstrap or by reflashing with a Batocera-style data partition kept, and who makes the
 splash art. Each piece gets its own plan note and her OK first.
 
+**LOGIC, fully featured** (the owner's question, 2026-12-10: "what features can we add to make it really fully featured?").
+v3 built the four gaps the v2 review named (below). What else would make the tab a complete bench instrument, grouped by
+what it is for. Each is a plan note and her OK first. The analyzer's own limits stay: 8 channels, TTL or 3.3 V inputs
+(5.25 V at most), 24 MHz for 2 s on the Pi; anything faster or analog needs hardware that isn't owned.
+
+*Finding the fault faster*
+1. HUNT: capture again and again until a check fails or a READINGS bit changes, and keep that capture and the one before
+   it. TRIGGER waits for an edge; HUNT waits for a wrong answer, which is what an intermittent board needs.
+2. Pattern triggers: two or more lines at once (a chip select low and /WR falling). sigrok's `--triggers` takes a list, so
+   this is mostly the picker.
+3. Glitch and pulse-width search: every pulse on a line shorter than a width she sets (a datasheet's minimum), listed and
+   one tap from the waveform.
+4. Overlay: the known-good capture drawn faintly under this one, lined up on the trigger or the first reference edge.
+
+*Reading the board*
+5. A bus lane on the waveform: the data lines drawn as one row of hex values at each strobe, beside the decoders.
+6. Saved decodes: a decoder and its settings kept in the sidecar, so the capture reopens decoded and its words can be
+   searched across the archive.
+7. Notes on the waveform: a marker and a few words at a time ("/WR stops here"), kept in the sidecar and listed on the
+   RECORD.
+8. Chip pinouts: a chip's pins from a datasheet she names (rule 12), so the clip map starts from "U12, a 74LS245" rather
+   than a blank, and the preset's pins say which leg each clip goes on.
+
+*Keeping the record*
+9. A picture of the waveform on the RECORD (the window on screen, as a PNG), so the printed record shows what was seen.
+10. Export as CSV or VCD for other tools (sigrok-cli writes both) and a PNG of the view.
+11. A capture's record sent with a hub's work order, the way a rail session's trace goes now. This adds to contract v1,
+    so it is an additive change on both sides, like phase C.
+12. The rail session beside the capture: a capture made while a session runs on the same machine shows the rail reading
+    at that moment (both carry the time).
+13. Trends: one check's latency over every capture of a machine, so a part drifting shows before it fails.
+
+*At the bench*
+14. A test-signal button on SYSTEM: the GPIO17 square wave the sticker and trigger checks use, without typing Python.
+    Driving a pin from the dashboard is a new kind of output, so it is hers to decide under rule 6, and rule 7 holds
+    (3.3 V, gpiozero; GPIO17 is the MARK button's chosen pin).
+15. Guided procedures: a preset's steps (clip these lines, CLIP CHECK, capture at this rate with this trigger) walked
+    through on the 7", ticking themselves the way DISK's SWAP checklist does.
+
 ## Done outside this list
 
 - **LOGIC**, the logic analyzer as the ninth tab: built 2026-12-07 (#107), installed on the Pi 2026-12-08. The first capture
@@ -78,6 +117,9 @@ splash art. Each piece gets its own plan note and her OK first.
 - **LOGIC v2**, what the T2 gun board's job showed the tab lacked: checks and READINGS by signal name, the T2 presets,
   5 s and 10 s captures, CLIP CHECK and the channels labelled 1 to 8. Merged 2026-12-10 (#115) and installed that day.
   The sticker check on the GPIO17 test signal is still to do. Plan: `docs/plans/2026-12-09-logic-v2.md`.
+- **LOGIC v3**, the four gaps from the v2 review: KNOWN GOOD and COMPARE, a capture's RECORD, TRIGGER on an edge, and
+  captures sent to the archive. Built 2026-12-10 on `logic-v3`, not merged; Task 0 on the Pi is in BRINGUP.
+  Plan: `docs/plans/2026-12-10-logic-v3.md`.
 - **POWER CYCLE T48** through the MEGA4: the design note and uhubctl in the bootstrap (#106). Paused: the cycle test of
   2026-11-22, on a bus-powered MEGA4, tripped over-current on every port and dropped the store.
   Plan: `docs/plans/2026-11-22-mega4-t48-power-cycle.md`.

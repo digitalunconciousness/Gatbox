@@ -45,9 +45,11 @@ assuming a device is on the bench.**
   - **LOGIC** (installed 2026-12-08; LOGIC v2 installed 2026-12-10): the logic
     analyzer's job, capture archive and a ninth tab. v2: checks and READINGS by
     signal name, the T2 presets, 5 s and 10 s captures, CLIP CHECK, the channels
-    labelled 1 to 8 as on the analyzer's sticker. Next on the Pi: the sticker check
-    on the GPIO17 test signal, the first capture on the 7" and importing the
-    laptop captures.
+    labelled 1 to 8 as on the analyzer's sticker. v3 (built 2026-12-10, not merged):
+    KNOWN GOOD and COMPARE, a capture's RECORD, TRIGGER on an edge, and captures
+    sent to the archive. Next on the Pi: v3's Task 0 (the sticker check on the
+    GPIO17 test signal, the first capture on the 7", importing the laptop captures,
+    a trigger on the test signal).
   - Also: the write gate (every change comes from the Pi's own screen, except the
     phone's cabinet actions: Start/Stop, marks, a new file, profile, alarm, machine,
     a capture), releases (a `v*` tag CI passes becomes a GitHub release; SYSTEM →
@@ -101,7 +103,8 @@ assuming a device is on the bench.**
   - DISK: READ, WRITE, RESTORE, FORMAT, MAME CHECK, FILES, the swap checklist,
     records;
   - LOGIC: capture, CLIP CHECK, the clip map with the analyzer's limits, the
-    captures list, the waveform, CHECKS / READINGS / MEASURE / DECODE / INFO.
+    captures list, the waveform, CHECKS / READINGS / MEASURE / DECODE / INFO, and
+    (v3) TRIGGER, KNOWN GOOD, COMPARE and RECORD.
 - **Jobs** follow one pattern: gatbox-web writes a request into a spool, a path unit
   starts the job under its own user with only the devices and folders it needs.
   `gatbox-dump` (the T48: read twice → MAME romident → `/srv/gatbox/roms`; `--burn`:
@@ -112,7 +115,7 @@ assuming a device is on the bench.**
 - **Services:** `gatbox-scand` (the EY-H2 scanner: roster slug → machine,
   `GATBOX:MARK`, `GATBOX:NEW`), `gatbox-browse` (the drive browser, socket-activated,
   no network), `gatbox-sync` (the hubs and the archive, on a timer),
-  `gatbox-disk-send` (images to the archive, on a timer). `gatbox-manuals` is a CLI
+  `gatbox-disk-send` (images, and from v3 LOGIC captures, to the archive, on a timer). `gatbox-manuals` is a CLI
   the owner runs (the floor's documents into `/srv/gatbox/manuals`).
 - `archive/`: the archive server (stdlib, its own Debian 13 container).
   `tools/gatbox-logic-desk`: the LOGIC tab and job on a laptop, for a job away from

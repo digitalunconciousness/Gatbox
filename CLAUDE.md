@@ -222,7 +222,7 @@ working on the logic, the four gaps the v2 review named (Components, above). Her
 choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network
 only) were made overnight and are marked in the spec. No system config. Still to do: Task 0 A to C on the Pi (BRINGUP;
 nothing waits on them), the merge and the install (the bootstrap, and `archive/install.sh` on the archive),
-then Task 0 D, which needs v3 installed.
+then Task 0 D to F, which need v3 installed: TRIGGER, COMPARE and RECORD, and the archive send on real hardware.
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's
 word).** What the T2 gun board's job (2026-12-09) showed the tab lacked: checks by signal name, READINGS, the T2

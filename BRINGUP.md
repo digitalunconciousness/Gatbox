@@ -234,10 +234,13 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
       one started after CAPTURE puts it 25 % in with no rise before it; one on an idle input says NOTHING TRIGGERED
       after its wait (the spec's three runs).
+      [ ] ⏸ Task 0 E (once installed): KNOWN GOOD on a test-signal capture, a second one MATCHES, one with the wave stopped
+      DIFFERS, and that one's RECORD on a phone (PHILOSOPHY.md §7: run on real hardware, with the record kept).
+      [ ] ⏸ Task 0 F (once installed, at home): a real capture on the archive (`--status`'s `captures_why`, ARCHIVED in the list).
       No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
       captures, and gatbox-disk-send says so and goes on with the images.
-      Tests: `test-logic.sh` (logic.py 93, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
+      Tests: `test-logic.sh` (logic.py 94, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
       `test-disk-send.sh` 42, `test-dash.sh` 480 then the desk tool in a browser 10, `test-writelog.sh` 45,
       `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
       87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,

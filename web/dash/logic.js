@@ -824,7 +824,11 @@
       const sr = L.cur.samplerate, c = L.cursors;
       clear(ro);
       ro.appendChild(document.createTextNode("view " + fmtT((L.view.b - L.view.a) / sr)));
-      if (L.cur.trigger_s != null) add(ro, document.createTextNode(" · "), el("b", "warn", "T " + fmtT(L.cur.trigger_s)));
+      if (L.cur.trigger_s != null) {
+        const tb = el("b", "warn", "T " + fmtT(L.cur.trigger_s));
+        tb.title = "The trigger's edge, worked out from the file: sigrok doesn't record where it fired";
+        add(ro, document.createTextNode(" · "), tb);
+      }
       if (c.length) add(ro, document.createTextNode(" · "), el("b", "cy", "A " + fmtT(c[0] / sr)));
       if (c.length > 1) {
         const dt = Math.abs(c[1] - c[0]) / sr;
@@ -1210,7 +1214,8 @@
         ["known good", m.reference ? "yes: COMPARE measures other captures against this one" : ""],
         ["trigger", m.trigger ? `${m.trigger.signal || lab(m.trigger.ch)} ${m.trigger.edge === "rise" ? "rising" : "falling"}, ` +
                     `${m.trigger.pre} % before it, waited up to ${m.trigger.wait_s} s` +
-                    (L.cur.trigger_s != null ? ` · T at ${fmtT(L.cur.trigger_s)}` : " · not found in the file") : ""],
+                    (L.cur.trigger_s != null ? ` · T at ${fmtT(L.cur.trigger_s)}, worked out from the file (sigrok doesn't record where it fired)`
+                                               : " · the edge not found in the file") : ""],
         ["archive", (() => { const r = L.caps.find(x => x.id === m.id); return r && r.archived != null ? (r.archived ? "on the archive" : "not on the archive yet") : ""; })()],
         ["clip check", m.clipcheck ? `${ago(m.clipcheck.age_s || 0)} before it: ` +
           ((m.clipcheck.issues || []).length ? m.clipcheck.issues.join(" · ") : "every line as the signal expects") : ""],

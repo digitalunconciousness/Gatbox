@@ -323,7 +323,8 @@ def capture(S, cmp=None, names=None, labels="1-8", preset_name=None, archived=No
     if trig:
         word = {"rise": "rises", "fall": "falls"}.get(trig.get("edge"), trig.get("edge"))
         cap.append(row("Trigger", f"when {trig.get('signal') or trig.get('ch')} {word}, {trig.get('pre', 0)} % before it, waited up to "
-                       f"{trig.get('wait_s')} s" + (f"; marked at {_secs(S['trigger_s'])}" if isinstance(S.get("trigger_s"), (int, float)) else "")))
+                       f"{trig.get('wait_s')} s" + (f"; the edge at {_secs(S['trigger_s'])}, worked out from the file (sigrok doesn't record where it "
+                                                    "fired)" if isinstance(S.get("trigger_s"), (int, float)) else "; the edge not found in the file")))
     else:
         cap.append(row("Trigger", "none: it started when asked"))
     if cc:

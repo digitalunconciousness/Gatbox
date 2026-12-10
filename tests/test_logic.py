@@ -994,6 +994,16 @@ class Compare(unittest.TestCase):
 
 # TRIGGER (LOGIC v3, C3): the request's check, sigrok-cli's argv, and where the edge is in the file.
 class Trigger(unittest.TestCase):
+    def test_the_record_says_the_edge_is_worked_out(self):
+        # PHILOSOPHY.md §6: what is inferred is marked. sigrok doesn't record where it fired; trigger_point works it out
+        from gatboxlib import records
+        trig = {"ch": "D1", "signal": "/WR", "edge": "rise", "pre": 25, "wait_s": 5}
+        S = {"meta": {"id": "x", "trigger": trig}, "samplerate": 1e6, "nsamples": 1000, "duration_s": 0.001}
+        row = lambda S: next(r for sec in records.capture(S)["sections"] for r in sec["rows"] if r["label"] == "Trigger")  # noqa: E731
+        self.assertIn("the edge at 250 µs, worked out from the file (sigrok doesn't record where it fired)",
+                      row(dict(S, trigger_s=0.00025))["value"])
+        self.assertTrue(row(dict(S, trigger_s=None))["value"].endswith("; the edge not found in the file"))
+
     def test_check(self):
         self.assertEqual(logicio.check_trigger({"ch": "D3", "edge": "fall", "pre": 25, "wait_s": 30}, {"D3": "/INTR"}),
                          {"ch": "D3", "signal": "/INTR", "edge": "fall", "pre": 25, "wait_s": 30})

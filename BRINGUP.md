@@ -231,8 +231,9 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [ ] ⏸ Task 0 B: sticker 1 = D0 (the GPIO17 test signal on input 1, then on input 8; carries over from v2).
       [ ] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
       [ ] merged [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
-      [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal lands its T where the spec says (25 % in), and one on an
-      idle input says NOTHING TRIGGERED after its wait.
+      [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
+      one started after CAPTURE puts it 25 % in with the line flat before it; one on an idle input says NOTHING TRIGGERED
+      after its wait (the spec's three runs).
       No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
       captures, and gatbox-disk-send says so and goes on with the images.

@@ -241,7 +241,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
       captures, and gatbox-disk-send says so and goes on with the images.
       Tests: `test-logic.sh` (logic.py 94, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
-      `test-disk-send.sh` 42, `test-dash.sh` 480 then the desk tool in a browser 10, `test-writelog.sh` 45,
+      `test-disk-send.sh` 42, `test-dash.sh` 481 then the desk tool in a browser 10, `test-writelog.sh` 45,
       `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
       87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,
       `test-bootstrap.sh` 241, `test-antislop.sh` 11.

@@ -2728,6 +2728,22 @@ def main():
                   and "60 / 60 PASS" in lpane() and q("document.querySelector('#v-logic .lg-empty').classList.contains('hide')")
                   and text("#v-logic .lg-readout").startswith("view "))
             shot("40c-logic-captured")
+            # A poll's answer landing after the event that said the capture ended, still showing it running (CI,
+            # 2026-12-10: the page followed the finished capture again, so CLIP CHECK was off when it was tapped).
+            stale = api("GET", "/api/logic/status")
+            stale.update(busy=True, running=True, status=dict(stale["status"], state="running", step="capturing", progress=0.5))
+            q("(() => { const real = window.fetch, body = " + json.dumps(json.dumps(stale)) + "; window.__lgFetch = real;"
+              " window.__lgStale = false; window.__lgPills = '';"
+              " window.fetch = (u, o) => { if (!window.__lgStale && String(u).endsWith('/api/logic/status')) {"
+              " window.__lgStale = true; return Promise.resolve(new Response(body, {headers: {'Content-Type': 'application/json'}})); }"
+              " return real(u, o); };"
+              f" window.__lgWatch = setInterval(() => {{ window.__lgPills += ' ' + {pill}; }}, 50); }})()")
+            took = settles(c, "window.__lgStale", 8)
+            time.sleep(1.5)
+            q("window.fetch = window.__lgFetch; clearInterval(window.__lgWatch)")
+            check("LOGIC: a late status that still shows the finished capture running is dropped: no CAPTURING again, CLIP CHECK stays on",
+                  took and "CAPTURING" not in q("window.__lgPills") and q(lbtn(".lg-side", "CLIP CHECK") + ".disabled === false"))
+            c.wait(f"!!{lbtn('.lg-side', 'CLIP CHECK')} && !{lbtn('.lg-side', 'CLIP CHECK')}.disabled", 10)   # as a person would
             q(lbtn(".lg-side", "CLIP CHECK") + ".click()")
             check("LOGIC: CLIP CHECK queues a short look: CHECKING… on the button and the pill",
                   settles(c, f"{pill} === 'CHECKING'", 10) and q(lbtn(".lg-side", "CHECKING…") + " !== undefined"))

@@ -594,6 +594,8 @@ button.lg-spec{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:
 .lg-kv>div:nth-child(even){overflow-wrap:anywhere}
 .lg-quiet{font:600 16px/1.25 var(--disp)}
 .lg-issues{display:flex;flex-direction:column;gap:2px}
+.lg-good{padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.lg-good .lg-verdict{font-size:17px}
 .lg-flag{font-size:13px}
 .lg-slot{display:flex;align-items:center;gap:10px;margin-top:6px}
 .lg-slothead{flex:0 0 150px;min-width:0;line-height:1.25}

@@ -266,3 +266,126 @@ def disk(line, kind, key, names=None, kept=True):
     return {"kind": kind, "id": key, "image": image if kept else None,
             "title": f"DISK {kind.upper()} · {image.rsplit('/', 1)[-1] if image else '?'}",
             "sections": [{"title": "THE " + kind.upper(), "rows": rows}]}
+
+
+# --- a LOGIC capture (a read: it has a record, and no line in WRITES; docs/plans/2026-12-10-logic-v3.md, C2) ---------------------
+def _hz(x):
+    if not isinstance(x, (int, float)) or isinstance(x, bool):
+        return None
+    for div, unit in ((1e6, "MHz"), (1e3, "kHz"), (1, "Hz")):
+        if x >= div or div == 1:
+            return f"{x / div:g} {unit}"
+
+
+def _secs(s):
+    if not isinstance(s, (int, float)) or isinstance(s, bool):
+        return None
+    for div, unit in ((1, "s"), (1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")):
+        if abs(s) >= div or unit == "ns":
+            return f"{s / div:.4g} {unit}"
+
+
+def capture(S, cmp=None, names=None, labels="1-8", preset_name=None, archived=None):
+    """A capture's record from its summary (gatboxweb/logic.py summary(): the sidecar, the measurements, the checks and the
+    readings) and its KNOWN GOOD comparison (logic.compare's {ref, result}, or None). LABELS: how the tab numbers the inputs
+    ("1-8" as the analyzer's sticker, or "0-7"). ARCHIVED: True once the archive has it, False before, None when the deck
+    has no archive."""
+    m = S.get("meta") or {}
+    cid = m.get("id") or ""
+    mach = machine_text(m.get("machine") or "unassigned", names)
+    first = 1 if labels == "1-8" else 0
+    pins = S.get("pins") or {}
+    clips = []
+    for ch in S.get("order") or sorted((m.get("channels") or {}).keys()):
+        sig = (m.get("channels") or {}).get(ch) or ""
+        if not sig:
+            continue
+        pin = pins.get(sig)
+        clips.append(row(f"Input {int(ch[1:]) + first} ({ch})", sig + (f", chip pin {pin}" if pin is not None else "")))
+    board = [row("Machine", mach), row("Label", m.get("label") or None),
+             row("Preset", preset_name or m.get("preset") or "none")] + (clips or [row("Clips", "no channel named")]) \
+        + [row("Where on the board"), row("Notes", m.get("notes") or None)]
+    trig = m.get("trigger") if isinstance(m.get("trigger"), dict) else None
+    cc = m.get("clipcheck") if isinstance(m.get("clipcheck"), dict) else None
+    n, req = S.get("nsamples"), m.get("samples_requested")
+    ep = m.get("epoch") if isinstance(m.get("epoch"), (int, float)) and not isinstance(m.get("epoch"), bool) else None
+    clk = m.get("clock")
+    cap = [row("Capture", cid),
+           # an epoch is shown in the browser's own zone; an imported capture may have only the laptop's text
+           row("Taken", f"by the {clk} clock" if ep and clk else m.get("created") if not ep else None, ep,
+               ok=False if clk == "unverified" else None),
+           row("Rate", _hz(S.get("samplerate") or m.get("samplerate"))),
+           row("Length", _secs(S.get("duration_s"))),
+           row("Samples", (f"{n:,}" + (f" of {req:,} asked for" if isinstance(req, int) and req != n else "")) if isinstance(n, int) else None,
+               ok=False if m.get("short") else None)]
+    if m.get("short"):
+        cap.append(row("Short", m["short"], ok=False))
+    if trig:
+        word = {"rise": "rises", "fall": "falls"}.get(trig.get("edge"), trig.get("edge"))
+        cap.append(row("Trigger", f"when {trig.get('signal') or trig.get('ch')} {word}, {trig.get('pre', 0)} % before it, waited up to "
+                       f"{trig.get('wait_s')} s" + (f"; marked at {_secs(S['trigger_s'])}" if isinstance(S.get("trigger_s"), (int, float)) else "")))
+    else:
+        cap.append(row("Trigger", "none: it started when asked"))
+    if cc:
+        cap.append(row("Clip check", f"{cc.get('age_s', '?')} s before: " + ("; ".join(cc.get("issues") or []) or "every line as the preset expects"),
+                       ok=False if cc.get("issues") else True))
+    if m.get("sweep"):
+        cap.append(row("Sweep", "yes: the inputs were moved while it captured"))
+    cap.append(row("From", " · ".join(x for x in (m.get("source"), m.get("device")) if x) or None))
+    if archived is not None:
+        cap.append(row("Archive", "on the archive" if archived else "not on the archive yet", ok=True if archived else None))
+    if S.get("quiet"):
+        cap.append(row("Lines", "nothing moved on any line: check the clips and that the board is running", ok=False))
+
+    checks = []
+    for c in S.get("checks") or []:
+        nm = c.get("name") or "check"
+        if c.get("error") or c.get("not_clipped"):
+            checks.append(row(nm, c.get("error") or "not clipped: " + ", ".join(c["not_clipped"]), ok=False if c.get("error") else None))
+            continue
+        tot = (c.get("pass") or 0) + (c.get("warn") or 0) + (c.get("fail") or 0)
+        lat = (c.get("lat") or {})
+        txt = f"{c.get('pass', 0)} of {tot} pass" + (f", {c['warn']} slow" if c.get("warn") else "") \
+            + (f", {c['fail']} fail" if c.get("fail") else "") + (f"; {c['incomplete']} at the end, not judged" if c.get("incomplete") else "") \
+            + (f"; latency {_secs(lat.get('min'))} to {_secs(lat.get('max'))}, {_secs(lat.get('avg'))} on average" if lat.get("avg") is not None else "")
+        if c.get("note"):
+            txt += f" ({c['note']})"
+        checks.append(row(nm, txt, ok=False if c.get("fail") else True if tot else None))
+
+    reads = []
+    for s in S.get("readings") or []:
+        nm = s.get("name") or "readings"
+        if s.get("error"):
+            reads.append(row(nm, s["error"], ok=False))
+            continue
+        reads.append(row(nm, f"{s.get('n', 0):,} reading{'' if s.get('n') == 1 else 's'}" + (f" in {s['bursts']} bursts" if s.get("slotted") else "")
+                         + (f"; {', '.join(s['flags'])}" if s.get("flags") else "") + ("; some bits not clipped" if s.get("partial") else ""),
+                         ok=False if s.get("flags") else None))
+        for x in (s.get("slots") or [])[:16]:
+            if x.get("n"):
+                reads.append(row(f"  {x.get('name')}", f"{x.get('min')} to {x.get('max')}" + (" (never changed)" if x.get("still") else "")))
+
+    good = []
+    ref, res = (cmp or {}).get("ref"), (cmp or {}).get("result")
+    if m.get("reference"):
+        good.append(row("This capture", "this capture is the known-good one: COMPARE measures others of its kind against it",
+                        ok=True))
+    elif ref and res:
+        good.append(row("Compared with", f"{ref.get('label') or ref.get('id')} ({ref.get('id')}), {machine_text(ref.get('machine') or 'unassigned', names)}"))
+        good.append(row("Verdict", "no difference found in what both captures show" if res.get("verdict") == "MATCHES"
+                        else "DIFFERS: " + ", ".join(x for x in (
+                            f"{res.get('bad')} difference{'' if res.get('bad') == 1 else 's'}" if res.get("bad") else "",
+                            f"{res.get('warn')} to look at" if res.get("warn") else "") if x),
+                        ok=True if res.get("verdict") == "MATCHES" else False if res.get("bad") else None))
+        for f in (res.get("findings") or [])[:30]:
+            good.append(row({"bad": "Differs", "warn": "Look at", "info": "Note"}.get(f.get("level"), "Note"), f.get("text"),
+                            ok=False if f.get("level") == "bad" else None))
+    else:
+        good.append(row("Known good", "no known-good capture to compare with (INFO → KNOWN GOOD marks one)"))
+    secs = [{"title": "THE BOARD", "rows": board}, {"title": "THE CAPTURE", "rows": cap}]
+    if checks:
+        secs.append({"title": "CHECKS", "rows": checks})
+    if reads:
+        secs.append({"title": "READINGS", "rows": reads})
+    secs += [{"title": "KNOWN GOOD", "rows": good}, {"title": "ON THE BENCH", "rows": [row(b) for b in BENCH]}]
+    return {"kind": "logic", "id": cid, "title": f"LOGIC CAPTURE · {m.get('label') or mach or cid}", "sections": secs}

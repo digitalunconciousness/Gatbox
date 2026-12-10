@@ -882,5 +882,165 @@ class Fixtures(unittest.TestCase):
         self.assertEqual([texts.count(w) for w in ("Start", "NACK", "ACK", "Stop")], [112, 112, 0, 112])
 
 
+# KNOWN GOOD (LOGIC v3, C1): a capture's summary against a known-good board's, by signal name.
+def summ(cap, names=None, preset="", checks=None, rsets=None, sweep=False):
+    """What gatboxweb/logic.py summary() gives compare(): the parts it reads, from the real functions."""
+    names = names or {}
+    return {"meta": {"preset": preset, "channels": names}, "lines": logic.line_states(cap),
+            "measure": logic.measure_all(cap), "checks": logic.run_checks(cap, checks, names, preset or None),
+            "readings": logic.run_readings(cap, rsets, names, sweep)}
+
+
+def square(period, n=10000, start=30):
+    e, t = [], start
+    while t + period // 2 < n:
+        e += [t, t + period // 2]
+        t += period
+    return e
+
+
+class Compare(unittest.TestCase):
+    NAMES = {"D0": "CLK", "D1": "/RESET", "D2": "/IRQ"}
+
+    def board(self, clk=100, reset=(1, []), irq=(1, square(1000)), names=None):
+        return build(1e6, 10000, {"D0": (0, square(clk)), "D1": reset, "D2": irq})
+
+    def test_the_same_board_matches(self):
+        a = summ(self.board(), self.NAMES)
+        r = logic.compare(a, summ(self.board(), self.NAMES))
+        self.assertEqual((r["verdict"], r["bad"], r["warn"], r["same"]), ("MATCHES", 0, 0, 3))
+        self.assertEqual(r["findings"], [])
+
+    def test_clipped_in_another_order_still_matches(self):
+        here = build(1e6, 10000, {"D0": (1, square(1000)), "D1": (1, []), "D2": (0, square(100))})
+        r = logic.compare(summ(here, {"D0": "/irq", "D1": "/RESET ", "D2": "clk"}), summ(self.board(), self.NAMES))
+        self.assertEqual((r["verdict"], r["same"]), ("MATCHES", 3))
+
+    def test_a_stuck_line_is_a_difference(self):
+        r = logic.compare(summ(self.board(irq=(1, [])), self.NAMES), summ(self.board(), self.NAMES))
+        self.assertEqual((r["verdict"], r["bad"]), ("DIFFERS", 1))
+        self.assertEqual(r["findings"][0]["text"], "/IRQ sits HIGH here; it moves on the known-good board")
+
+    def test_a_rate_25_percent_off_is_to_look_at(self):
+        r = logic.compare(summ(self.board(clk=140), self.NAMES), summ(self.board(), self.NAMES))
+        self.assertEqual((r["verdict"], r["bad"], r["warn"]), ("DIFFERS", 0, 1))
+        self.assertEqual(r["findings"][0]["area"], "rate")
+        self.assertIn("CLK rises 7.1 k times a second here, 10 k on the known-good board", r["findings"][0]["text"])
+        near = logic.compare(summ(self.board(clk=120), self.NAMES), summ(self.board(), self.NAMES))
+        self.assertEqual(near["verdict"], "MATCHES")                 # 17 % off: inside COMPARE_OFF
+
+    def test_lines_on_one_side_only_are_said_not_judged(self):
+        r = logic.compare(summ(self.board(), dict(self.NAMES, D2="/NMI")), summ(self.board(), self.NAMES))
+        self.assertEqual((r["verdict"], r["only_here"], r["only_ref"]), ("MATCHES", ["/NMI"], ["/IRQ"]))
+        self.assertEqual(r["findings"][-1]["level"], "info")
+
+    def test_unnamed_channels_compare_by_id(self):
+        r = logic.compare(summ(self.board()), summ(self.board(irq=(0, []))))
+        self.assertEqual(r["findings"][0]["text"], "D2 moves here; it sits LOW on the known-good board")
+
+    def test_a_different_preset_is_said(self):
+        a, b = summ(self.board(), self.NAMES), summ(self.board(), self.NAMES)
+        a["meta"]["preset"] = "t2-gun-adc"
+        r = logic.compare(a, b)
+        self.assertEqual((r["verdict"], r["findings"][0]["level"]), ("MATCHES", "info"))
+        self.assertIn("t2-gun-adc here, none on the known-good board", r["findings"][0]["text"])
+
+    def test_checks(self):
+        chk = [Checks.CHK]
+        good = summ(Checks.cap(Checks, [121, 321, 521]), checks=chk)
+        r = logic.compare(summ(Checks.cap(Checks, [131, 351, 571]), checks=chk), good)
+        self.assertEqual((r["verdict"], r["bad"]), ("DIFFERS", 1))
+        self.assertIn("conv: 1 of 3 fail here; all 3 pass on the known-good board", [f["text"] for f in r["findings"]])
+        both = logic.compare(summ(Checks.cap(Checks, [171, 371, 571]), checks=chk),        # 70 us against 80 us: both fail
+                             summ(Checks.cap(Checks, [181, 381, 581]), checks=chk))
+        self.assertEqual((both["verdict"], both["findings"][-1]["level"]), ("MATCHES", "info"))
+        self.assertIn("fails on the known-good board too", both["findings"][-1]["text"])
+        slow = logic.compare(summ(Checks.cap(Checks, [151, 351, 551]), checks=chk), good)   # 50 us against 20 us
+        self.assertEqual((slow["verdict"], slow["warn"], slow["findings"][-1]["area"]), ("DIFFERS", 1, "check"))
+
+    def test_a_dead_adc_is_one_line_not_eight(self):
+        rd = lambda values: summ(T2.capture(4e6, 1000, T2.READINGS, values, -250.0), T2.READINGS,  # noqa: E731
+                                 rsets=[RESULT], sweep=True)
+        good = rd(T2.sweep)
+        r = logic.compare(rd(T2.dead), good)
+        self.assertEqual((r["verdict"], r["bad"]), ("DIFFERS", 1))
+        self.assertEqual(r["findings"][-1]["text"], "Result: ALL ZERO here, not on the known-good board")
+        self.assertEqual([x["slot"] for x in r["ranges"]], T2.SLOTS)
+        same = logic.compare(rd(T2.sweep), good)
+        self.assertEqual((same["verdict"], same["same"]), ("MATCHES", 8 + 7))      # 8 lines, 7 bits (DB0 isn't clipped)
+        self.assertEqual(same["ranges"][0]["here"], same["ranges"][0]["ref"])
+
+    def test_a_stuck_bit(self):
+        rd = lambda values: summ(T2.capture(4e6, 1000, T2.READINGS, values, -250.0), T2.READINGS,  # noqa: E731
+                                 rsets=[RESULT], sweep=True)
+        r = logic.compare(rd(lambda b, k: T2.sweep(b, k) | 0x40), rd(T2.sweep))
+        self.assertEqual((r["verdict"], r["bad"]), ("DIFFERS", 1))                # the line, not the bit as well
+        self.assertEqual(r["findings"][0]["text"], "DB6 sits HIGH here; it moves on the known-good board")
+        # a bit stuck only where it's read (the bus moves between reads) is said by READINGS
+        held = lambda b, k: T2.sweep(b, k) & ~0x40  # noqa: E731
+        r = logic.compare(rd(held), rd(T2.sweep))
+        self.assertIn("Result: DB6 always 0 here; it changes on the known-good board", [f["text"] for f in r["findings"]])
+
+    def test_a_data_lines_edge_rate_isnt_judged(self):
+        # a data line toggles as often as its values change, which a gun's aim decides: READINGS compares its bit instead
+        rd = lambda values: summ(T2.capture(4e6, 1000, T2.READINGS, values, -250.0), T2.READINGS,  # noqa: E731
+                                 rsets=[RESULT], sweep=True)
+        here = rd(lambda b, k: (T2.sweep(b, k) & 0x0F) | 0x30)                   # DB6 and DB7 toggle 218 times, not 125
+        r = logic.compare(here, rd(T2.sweep))
+        self.assertEqual(r["warn"], 0)
+        self.assertNotIn("rate", [f["area"] for f in r["findings"]])
+        self.assertIn("Result: DB7 always 0 here; it changes on the known-good board", [f["text"] for f in r["findings"]])
+
+
+# TRIGGER (LOGIC v3, C3): the request's check, sigrok-cli's argv, and where the edge is in the file.
+class Trigger(unittest.TestCase):
+    def test_check(self):
+        self.assertEqual(logicio.check_trigger({"ch": "D3", "edge": "fall", "pre": 25, "wait_s": 30}, {"D3": "/INTR"}),
+                         {"ch": "D3", "signal": "/INTR", "edge": "fall", "pre": 25, "wait_s": 30})
+        self.assertEqual(logicio.check_trigger({"ch": "D0", "edge": "rise"}),
+                         {"ch": "D0", "signal": "", "edge": "rise", "pre": 0, "wait_s": 10})
+        for none in (None, {}, False):
+            self.assertIsNone(logicio.check_trigger(none))
+        for bad in ({"ch": "D8", "edge": "rise"}, {"ch": "../x", "edge": "rise"}, {"ch": "D0", "edge": "both"},
+                    {"ch": "D0", "edge": "rise", "pre": 33}, {"ch": "D0", "edge": "rise", "pre": True},
+                    {"ch": "D0", "edge": "rise", "wait_s": 7}, {"ch": "D0", "edge": "rise", "wait_s": "10"}, ["D0", "rise"], "D0=r"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                logicio.check_trigger(bad)
+
+    def test_argv(self):
+        t = logicio.check_trigger({"ch": "D3", "edge": "fall", "pre": 25, "wait_s": 30})
+        self.assertEqual(logicio.capture_args(4_000_000, 400_000, "/tmp/x.sr", t),
+                         ["-d", "fx2lafw", "--config", "samplerate=4000000:captureratio=25", "--samples", "400000",
+                          "--triggers", "D3=f", "-o", "/tmp/x.sr"])
+        self.assertEqual(logicio.capture_args(4_000_000, 400_000, "/tmp/x.sr"),
+                         ["-d", "fx2lafw", "--config", "samplerate=4000000", "--samples", "400000", "-o", "/tmp/x.sr"])
+
+    def test_where_it_fired(self):
+        rise = lambda pre: {"ch": "D0", "edge": "rise", "pre": pre}  # noqa: E731
+        cap = build(1e6, 1000, {"D0": (0, [100, 150, 300, 350])})
+        self.assertEqual(logic.trigger_point(cap, rise(10)), 100)          # 10 % kept: the edge at sample 100
+        self.assertEqual(logic.trigger_point(cap, rise(50)), 100)          # fired before 50 % was kept: the first rise still
+        self.assertIsNone(logic.trigger_point(cap, rise(0)))               # PRE 0 starts on the edge: a file that doesn't isn't one
+        self.assertEqual(logic.trigger_point(build(1e6, 1000, {"D0": (1, [50, 100])}), rise(0)), 0)   # starts HIGH: sample 0
+        self.assertEqual(logic.trigger_point(build(1e6, 1000, {"D0": (1, [100, 150])}), {"ch": "D0", "edge": "fall", "pre": 10}), 100)
+        self.assertIsNone(logic.trigger_point(build(1e6, 1000, {"D0": (0, [400, 450])}), rise(10)))   # long after 10 %
+        self.assertIsNone(logic.trigger_point(cap, {"ch": "D5", "edge": "rise", "pre": 10}))
+        self.assertIsNone(logic.trigger_point(cap, None))
+
+
+class ReferenceOrder(unittest.TestCase):
+    def test_order(self):
+        caps = [{"id": "20261201_1", "reference": True, "preset": "p", "machine": "b"},
+                {"id": "20261202_1", "reference": True, "preset": "p", "machine": "a"},
+                {"id": "20261203_1", "reference": True, "preset": "q", "machine": "a"},
+                {"id": "20261204_1", "reference": True, "preset": "p", "machine": "b"},
+                {"id": "20261205_1", "reference": False, "preset": "p", "machine": "a"},
+                {"id": "20261206_1", "reference": True, "preset": "p", "machine": "a"}]
+        got = [c["id"] for c in logic.reference_order(caps, "20261206_1", "p", "a")]
+        self.assertEqual(got, ["20261202_1", "20261204_1", "20261201_1", "20261203_1"])
+        self.assertEqual(logic.reference_order(caps, "x", None, None)[0]["id"], "20261206_1")  # no preset: newest first
+        self.assertEqual(logic.reference_order([], "x", "p", "a"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

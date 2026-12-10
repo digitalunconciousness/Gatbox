@@ -158,13 +158,15 @@ def do_capture(job, req, spool, root):
 
 
 def _capture(job, req, spool, root, tmp):
+    presets = L.load_presets()
+    preset = presets.get(req.get("preset") or "") or {}
+    channels = L.clean_channels(req.get("channels") or preset.get("channels") or {})
     try:
         rate, ms, samples = L.check_capture(req.get("rate"), req.get("ms"))
         folder = L.folder_for(req.get("machine"))
+        trig = L.check_trigger(req.get("trigger"), channels)
     except ValueError as e:
         raise Stop("bad request: %s" % e, "gatbox-web checks these; this shouldn't happen")
-    presets = L.load_presets()
-    preset = presets.get(req.get("preset") or "") or {}
     label = req.get("label") if isinstance(req.get("label"), str) else ""
     cid = L.new_id(label, root)
     d = os.path.join(root, folder)
@@ -172,20 +174,28 @@ def _capture(job, req, spool, root, tmp):
     raw = os.path.join(tmp, cid + ".sr")
     part = os.path.join(d, "." + cid + ".sr.part")
     final = os.path.join(d, cid + ".sr")
-    args = L.capture_args(rate, samples, raw)
-    timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30)    # the env: tests only
+    args = L.capture_args(rate, samples, raw, trig)
+    # a trigger adds its wait: sigrok-cli sits there until the edge comes, and nothing ends it but this timeout
+    timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30 + (trig["wait_s"] if trig else 0))  # env: tests
+    sig = trig and (trig["signal"] or trig["ch"])
+    goes = trig and {"rise": "rise", "fall": "fall"}[trig["edge"]]
     scan = {}
     try:
         with open(os.path.join(spool, "scan.json"), encoding="utf-8") as f:
             scan = json.load(f)
     except (OSError, ValueError):
         pass
-    job.step("capturing", "%g MHz for %d ms into %s" % (rate / 1e6, ms, cid), 0.1, id=cid, machine=L.machine_of(folder),
+    job.step("capturing", ("waiting up to %d s for %s to %s, then " % (trig["wait_s"], sig, goes) if trig else "")
+             + "%g MHz for %d ms into %s" % (rate / 1e6, ms, cid), 0.1, id=cid, machine=L.machine_of(folder),
              expect_s=round(ms / 1000 + 1.5, 1))
     t0 = time.monotonic()
     try:
         rc, out, err = L.run(args, timeout)
     except subprocess.TimeoutExpired:
+        if trig:
+            raise Stop("NOTHING TRIGGERED: %s didn't %s within %d s" % (sig, goes, trig["wait_s"]),
+                       "CLIP CHECK shows whether %s moves at all: check its clip and that the board is running, or "
+                       "capture without the trigger" % sig)
         raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
     took = time.monotonic() - t0
     if rc != 0 or not os.path.isfile(raw) or os.path.getsize(raw) == 0:
@@ -229,10 +239,11 @@ def _capture(job, req, spool, root, tmp):
         "duration_ms": ms,
         "driver": L.DRIVER,
         "device": scan.get("text") if scan.get("state") == "ready" else None,
-        "channels": L.clean_channels(req.get("channels") or preset.get("channels") or {}),
+        "channels": channels,
         **L.from_preset(preset),
         "decoder": preset.get("decoder", ""),
         "sweep": req.get("sweep") is True,
+        "trigger": trig,
         "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
         "took_s": round(took, 2),
         "sigrok_stderr": err.strip()[-2000:],
@@ -322,7 +333,7 @@ def _rm(path):
 
 # ---------------------------------------------------------------------------------------------------------- meta
 def do_meta(job, req, root):
-    """Label, notes, channel names, a preset, and the machine (a move): POST /api/logic/meta/<id> through the job,
+    """Label, notes, channel names, a preset, SWEEP, KNOWN GOOD, and the machine (a move): POST /api/logic/meta/<id> through the job,
     because gatbox-web can only read the archive."""
     cid = req.get("capture")
     try:
@@ -333,7 +344,7 @@ def do_meta(job, req, root):
     except FileNotFoundError:
         raise Stop("no capture %s in the archive" % cid)
     job.step("saving", cid, 0.5, id=cid)
-    edits = {k: req[k] for k in ("label", "notes", "channels", "preset", "sweep") if k in req}
+    edits = {k: req[k] for k in ("label", "notes", "channels", "preset", "sweep", "reference") if k in req}
     try:
         new = L.edit(meta, edits, L.load_presets()) if edits else meta
         dest = L.folder_for(req["machine"]) if "machine" in req else meta["folder"]
@@ -343,6 +354,8 @@ def do_meta(job, req, root):
         _, _, js = L.find(cid, root)
         out = {k: v for k, v in new.items() if k != "folder"}
         out["edited"] = now_iso()
+        if bool(new.get("reference")) != bool(meta.get("reference")):
+            out["reference_at"] = out["edited"] if new.get("reference") else None
         L.write_json(js, out)
     if dest != meta["folder"]:
         try:

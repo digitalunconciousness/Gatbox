@@ -187,6 +187,23 @@ def main():
           st["state"] == "done" and m["duration_ms"] == 10000 and m["samples_requested"] == 40_000_000
           and calls()[0][4:6] == ["--samples", "40000000"])
     check("no machine: _unassigned", m["machine"] == "" and os.path.exists(f"{ROOT}/_unassigned/{cid3}.sr"))
+    trig = {"ch": "D2", "edge": "fall", "pre": 25, "wait_s": 5}
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "label": "", "machine": "",
+                    "channels": {"D2": "/INTR"}, "trigger": trig})
+    m = sidecar(f"_unassigned/{st['result']['id']}.json")
+    check("TRIGGER (v3): sigrok-cli waits for /INTR to fall, 25 % before it: captureratio and --triggers as argv items",
+          st["state"] == "done" and calls()[0][2:4] == ["--config", "samplerate=4000000:captureratio=25"]
+          and calls()[0][6:8] == ["--triggers", "D2=f"] and m["trigger"] == dict(trig, signal="/INTR")
+          and "--triggers D2=f" in m["command"])
+    before = tree()
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "label": "", "machine": "", "channels": {"D2": "/INTR"},
+                    "trigger": trig}, FAKE_SIGROK_TRIGGER="never", GATBOX_LOGIC_TIMEOUT=1)
+    check("... no edge in time: NOTHING TRIGGERED names the line and the edge, CLIP CHECK in the hint, nothing filed",
+          st["state"] == "stopped" and st["error"] == "NOTHING TRIGGERED: /INTR didn't fall within 5 s"
+          and "CLIP CHECK" in st["hint"] and tree() == before and os.listdir(JOBTMP) == [])
+    code, st = job({"op": "capture", "rate": 4_000_000, "ms": 100, "machine": "", "trigger": {"ch": "D9", "edge": "rise"}})
+    check("... a trigger that isn't one: stopped, nothing run", st["state"] == "stopped" and "trigger" in st["error"]
+          and not os.path.exists(LOG))
 
     print("a capture that fails:")
     before = tree()
@@ -306,6 +323,18 @@ def main():
     check("SWEEP can be set after the capture", st["state"] == "done" and sidecar(f"widget-wars/{cid}.json")["sweep"] is True)
     code, st = job({"op": "meta", "capture": cid, "sweep": "yes"})
     check("... and only to true or false", st["state"] == "stopped" and "sweep" in st["error"])
+    code, st = job({"op": "meta", "capture": cid, "reference": True})
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("KNOWN GOOD (v3): marked, with when", st["state"] == "done" and m["reference"] is True
+          and m["reference_at"] == m["edited"])
+    code, st = job({"op": "meta", "capture": cid, "label": "Gun X axis, good board"})
+    m2 = sidecar(f"widget-wars/{cid}.json")
+    check("... another edit keeps the mark and its time", m2["reference"] is True and m2["reference_at"] == m["reference_at"])
+    code, st = job({"op": "meta", "capture": cid, "reference": "yes"})
+    check("... only true or false", st["state"] == "stopped" and "reference" in st["error"])
+    code, st = job({"op": "meta", "capture": cid, "reference": False})
+    m = sidecar(f"widget-wars/{cid}.json")
+    check("... and unmarked, the time cleared", m["reference"] is False and m["reference_at"] is None)
     code, st = job({"op": "meta", "capture": cid, "machine": "gizmo-galaxy"})
     check("FILE UNDER: the pair moves, the id stays, the sidecar follows", st["state"] == "done"
           and os.path.exists(f"{ROOT}/gizmo-galaxy/{cid}.sr") and not os.path.exists(f"{ROOT}/widget-wars/{cid}.sr")

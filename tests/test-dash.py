@@ -2741,6 +2741,33 @@ def main():
             q("[...document.querySelectorAll('#v-logic h2')].find(h => h.textContent === 'CLIP MAP').scrollIntoView()")
             shot("40c2-logic-clipcheck")
             q("document.querySelector('#v-logic .lg-side').scrollTop = 0")
+            # TRIGGER (LOGIC v3, C3): which line, which edge, how much before it, how long to wait
+            pick = lambda t: c.wait(f"(() => {{ const b = [...document.querySelectorAll('#pane button')]"         # noqa: E731
+                                    f".find(b => b.textContent.startsWith({json.dumps(t)})); if (b) b.click(); return !!b; }})()", 10)
+            trigbtn = "[...document.querySelectorAll('#v-logic .lg-two button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Trigger'))"
+            check("LOGIC v3: TRIGGER sits beside RATE and LENGTH, off", q(f"{trigbtn}.textContent") == "TRIGGER")
+            q(f"{trigbtn}.click()")
+            pick("/WR · CH")
+            pick("FALL")
+            pick("10 %")
+            pick("30 s")
+            check("... /WR, FALL, 10 %, 30 s: the button says /WR ↓ and the card says what it waits for",
+                  settles(c, f"{trigbtn}.textContent === '/WR ↓'", 10)
+                  and "Waits up to 30 s for /WR to fall; 10 % from before it" in text("#v-logic .lg-side"))
+            shot("40c3-logic-trigger")
+            q(lbtn(".lg-side", "CAPTURE") + ".click()")
+            c.wait("document.querySelector('#v-logic .lg-side').textContent.includes('CAPTURED')", 30)
+            check("... CAPTURE sends it: the job files it, tagged TRIG in the list, and INFO says what it waited for",
+                  settles(c, "[...document.querySelectorAll('#v-logic .lg-caps .row.on .tag')].some(t => t.textContent === 'TRIG')", 15)
+                  and any((x.get("trigger") or {}).get("signal") == "/WR" for x in api("GET", "/api/logic/captures")))
+            q(lbtn(".lg-tabs", "INFO") + ".click()")
+            check("... INFO: /WR falling, 10 % before it, waited up to 30 s",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('/WR falling, 10 % before it, waited up to 30 s')", 10))
+            q(f"{trigbtn}.click()")
+            pick("NO TRIGGER")
+            check("... NO TRIGGER turns it off", settles(c, f"{trigbtn}.textContent === 'TRIGGER'", 10)
+                  and "Waits up to" not in text("#v-logic .lg-side"))
+            q(lbtn(".lg-tabs", "CHECKS") + ".click()")
             q(lbtn(".lg-side", "ALL") + ".click()")
             c.wait(f"!!{caprow('t2 healthy')}", 10)
             q(f"{caprow('t2 healthy')}.click()")
@@ -2786,6 +2813,45 @@ def main():
             check("... INFO says it was a sweep, with SWEEP to change that",
                   settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('yes: the inputs moved while it captured')", 10)
                   and q(lbtn(".lg-pane", "SWEEP: YES") + " !== undefined"))
+            # LOGIC v3: KNOWN GOOD and COMPARE (C1), and a capture's RECORD (C2)
+            tagged = lambda t, tag: (f"(() => {{ const r = {caprow(t)}; "                            # noqa: E731
+                                     f"return !!r && [...r.querySelectorAll('.tag')].some(x => x.textContent === {json.dumps(tag)}); }})()")
+            q(lbtn(".lg-pane", "KNOWN GOOD: NO") + ".click()")
+            check("LOGIC v3: INFO → KNOWN GOOD marks the healthy cycle (through the job): YES on the button, GOOD in the list",
+                  settles(c, lbtn(".lg-pane", "KNOWN GOOD: YES") + " !== undefined", 20) and settles(c, tagged("t2 cycle healthy", "GOOD"), 10)
+                  and q(lbtn(".lg-pane", "KNOWN GOOD: YES") + ".getAttribute('aria-pressed')") == "true"
+                  and "yes: COMPARE measures other captures against this one" in lpane())
+            q(f"{caprow('t2 cycle dead')}.click()")
+            c.wait("document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('t2 cycle dead')", 20)
+            q(lbtn(".lg-tabs", "CHECKS") + ".click()")
+            check("... the dead cycle's CHECKS opens with KNOWN GOOD ON FILE and a COMPARE button",
+                  settles(c, "!!document.querySelector('#v-logic .lg-pane .lg-good')", 15)
+                  and "KNOWN GOOD ON FILE" in text("#v-logic .lg-good") and q(lbtn(".lg-good", "COMPARE") + " !== undefined"))
+            q(lbtn(".lg-good", "COMPARE") + ".click()")
+            check("... COMPARE: DIFFERS, the dead ADC's ALL ZERO said once, the guns' ranges side by side",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('DIFFERS: 1 difference')", 30)
+                  and lpane().count("ALL ZERO here, not on the known-good board") == 1
+                  and "Gun 1 X" in lpane() and "known good" in lpane() and "vs KNOWN GOOD" in lpane())
+            shot("40i-logic-compare")
+            q(lbtn(".lg-pane", "BACK TO CHECKS") + ".click()")
+            check("... BACK TO CHECKS: the line now says how it compared",
+                  settles(c, "(document.querySelector('#v-logic .lg-good') || {textContent: ''}).textContent.includes('DIFFERS FROM KNOWN GOOD: 1')", 10))
+            q(lbtn(".lg-tabs", "INFO") + ".click()")
+            c.wait(lbtn(".lg-pane", "RECORD") + " !== undefined", 10)
+            q(lbtn(".lg-pane", "RECORD") + ".click()")
+            check("... INFO → RECORD: the capture's record, KNOWN GOOD in it, the bench's blanks to write in",
+                  settles(c, "(document.querySelector('#pane .rec-card h2') || {textContent: ''}).textContent.startsWith('LOGIC CAPTURE')", 30)
+                  and all(w in text("#pane .rec-card") for w in ("THE BOARD", "THE CAPTURE", "READINGS", "KNOWN GOOD", "DIFFERS",
+                                                                "Where on the board", "ON THE BENCH")))
+            shot("40j-logic-record")
+            q("[...document.querySelectorAll('#pane button')].find(b => b.textContent === 'CLOSE').click()")
+            q(f"{caprow('t2 cycle healthy')}.click()")
+            c.wait("document.querySelector('#v-logic .lg-caps .row.on').textContent.includes('t2 cycle healthy')", 20)
+            q(lbtn(".lg-tabs", "INFO") + ".click()")
+            c.wait(lbtn(".lg-pane", "KNOWN GOOD: YES") + " !== undefined", 10)
+            q(lbtn(".lg-pane", "KNOWN GOOD: YES") + ".click()")
+            check("... and KNOWN GOOD again unmarks it", settles(c, lbtn(".lg-pane", "KNOWN GOOD: NO") + " !== undefined", 20)
+                  and settles(c, "!" + tagged("t2 cycle healthy", "GOOD"), 10))
             q(f"{caprow('20261206_221855')}.click()")
             q(lbtn(".lg-tabs", "CHECKS") + ".click()")
             check("LOGIC: a capture with no edges on any channel: the banner, and no verdicts",

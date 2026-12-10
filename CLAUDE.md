@@ -5,6 +5,9 @@ tracker (GATBOX owns it; the other two vendor it), and it wins where this file d
 repository's own facts and the hard rules below. The integration plan it serves is
 `docs/superpowers/specs/2026-10-28-gatbox-integration-plan.md`.
 
+**Then read `PHILOSOPHY.md`** (the owner's, 2026-12-10): "Simple enough for beginners, powerful enough for a power
+user." Every feature, module, doc and design decision follows it, and its checklist is the definition of done.
+
 Portable arcade-board diagnostic box (Greybard Diagnostics and Design). This Raspberry Pi 5 (4 GB + Active Cooler,
 Raspberry Pi OS Trixie 64-bit **Desktop**, labwc, hostname `gatbox`, user `<user>`) is a self-starting **rail
 logger** that gets left inside an arcade cabinet overnight, and is becoming the bench brain: 7" touch dashboard,
@@ -201,7 +204,8 @@ UI, copy and code-comment work also follows the antislop skills in `.claude/skil
 - Git: repo in `~/gatbox`, branch `main`, remote GitHub `digitalunconciousness/Gatbox` (**public**: no secrets, no
   personal details); `handoff/` is input and ignored.
 - Per milestone: plan → code → install via bootstrap → tests → BRINGUP.md → journal
-  (`docs/journal/journal-entry-YYYY-MM-DD.md`, the owner's format) → commit → short summary.
+  (`docs/journal/journal-entry-YYYY-MM-DD.md`, the owner's format) → `PHILOSOPHY.md`'s definition of done (what it
+  doesn't meet yet is said, never ticked) → commit → short summary.
 
 ## Project docs (not on the Pi)
 The build journal, `gatbox-pi5-starter.md`, the master guide and the project `CLAUDE.md` live in the claude.ai

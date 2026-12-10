@@ -5,6 +5,8 @@ Greybard Diagnostics and Design's arcade-repair deck. A Raspberry Pi 5 that logs
 growing into the bench brain: a 7" touch dashboard, T48 EPROM dumps checked against MAME, and a barcode scanner that
 ties sessions to machines.
 
+How it is built, and what "done" means for every module: [`PHILOSOPHY.md`](PHILOSOPHY.md).
+
 ## Install (Raspberry Pi OS Trixie 64-bit Desktop, Pi 5)
 
 ```

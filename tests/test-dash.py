@@ -2998,7 +2998,10 @@ def main():
         check("box: DUMP lists each dump and burn with a RECORD button at 56 px",
               q("[...document.querySelectorAll('#du-body button')].filter(b => b.textContent === 'RECORD')"
                 ".every(b => b.getBoundingClientRect().height >= 55.5)"))
-        q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'RECORD').click()")
+        # renderDump empties #du-body at once and refills the list from a fetch, so a dump or machine event landing
+        # between the wait above and a click leaves no button for a moment: find it and click it in one go.
+        c.wait("(() => { const b = [...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'RECORD');"
+               " if (b) b.click(); return !!b; })()", 20)
         check("box: a dump's record: MAME's answer, and where it sits on the board to write in",
               settles(c, "(document.querySelector('#pane .rec-card h2') || {textContent: ''}).textContent.startsWith('ROM DUMP')", 10)
               and "gauntleg/legend15.u10" in text("#pane .rec-card") and "Where it sits on the board" in text("#pane .rec-card"))

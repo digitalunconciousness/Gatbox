@@ -42,9 +42,12 @@ assuming a device is on the bench.**
     syncs the deck's library both ways, has phone pages for her partner, and
     receives the disk images. cabcrawl and the Tracker are built to keep read-only
     copies of the games their machines name.
-  - **LOGIC** (installed 2026-12-08): the logic analyzer's job, capture archive and a
-    ninth tab. Next on the Pi: the first capture on the 7" and importing the
-    2026-12-06 laptop captures.
+  - **LOGIC** (installed 2026-12-08; LOGIC v2 installed 2026-12-10): the logic
+    analyzer's job, capture archive and a ninth tab. v2: checks and READINGS by
+    signal name, the T2 presets, 5 s and 10 s captures, CLIP CHECK, the channels
+    labelled 1 to 8 as on the analyzer's sticker. Next on the Pi: the sticker check
+    on the GPIO17 test signal, the first capture on the 7" and importing the
+    laptop captures.
   - Also: the write gate (every change comes from the Pi's own screen, except the
     phone's cabinet actions: Start/Stop, marks, a new file, profile, alarm, machine,
     a capture), releases (a `v*` tag CI passes becomes a GitHub release; SYSTEM →
@@ -97,14 +100,14 @@ assuming a device is on the bench.**
   - DUMP: T48 reads, and BURN;
   - DISK: READ, WRITE, RESTORE, FORMAT, MAME CHECK, FILES, the swap checklist,
     records;
-  - LOGIC: capture, the clip map with the analyzer's limits, the captures list, the
-    waveform, CHECKS / MEASURE / DECODE / INFO.
+  - LOGIC: capture, CLIP CHECK, the clip map with the analyzer's limits, the
+    captures list, the waveform, CHECKS / READINGS / MEASURE / DECODE / INFO.
 - **Jobs** follow one pattern: gatbox-web writes a request into a spool, a path unit
   starts the job under its own user with only the devices and folders it needs.
   `gatbox-dump` (the T48: read twice → MAME romident → `/srv/gatbox/roms`; `--burn`:
   blank check → write + verify → 2 read-backs → `burns.jsonl`), `gatbox-disk` (the
-  disk jobs), `gatbox-logic` (scan, capture, edits, import into
-  `/srv/gatbox/logic/<slug>/`), `gatbox-fetch` (FIND A MANUAL), `gatbox-mame-roms`
+  disk jobs), `gatbox-logic` (scan, capture, clip check, edits, import into
+  `/srv/gatbox/logic/<slug>/`, and `report`, which writes nothing), `gatbox-fetch` (FIND A MANUAL), `gatbox-mame-roms`
   (each game's chips from `mame -listxml`).
 - **Services:** `gatbox-scand` (the EY-H2 scanner: roster slug → machine,
   `GATBOX:MARK`, `GATBOX:NEW`), `gatbox-browse` (the drive browser, socket-activated,

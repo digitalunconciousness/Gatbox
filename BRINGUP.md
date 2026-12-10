@@ -212,8 +212,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       (13:29:15 has 178 /WR rises and 177 results: it ends after its last /WR rise, before that conversion was read.)
       [ ] ⏸ Sticker 1 = D0: a capture with the sticker's input 1 on the GPIO17 test signal (the MARK button's pin) shows it on
       D0. Until then the labels assume it.
-      [ ] merged and installed. No system config: the job's unit already has PrivateTmp, and the labels setting is a file in
-      gatbox-web's state directory.
+      [x] merged 2026-12-10 (#115) and installed on the Pi the same day (the owner's word). No system config: the job's unit
+      already has PrivateTmp, and the labels setting is a file in gatbox-web's state directory.
       Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 469 then
       the desk tool in a browser 10.
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record

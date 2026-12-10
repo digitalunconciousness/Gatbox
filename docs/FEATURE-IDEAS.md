@@ -51,6 +51,9 @@ first, so the screen explains itself without the manual.
 
 - **LOGIC**, the logic analyzer as the ninth tab: built 2026-12-07 (#107), installed on the Pi 2026-12-08. The first capture
   on the 7" and the import of the 12-06 laptop captures are still to do. Plan: `docs/plans/2026-12-07-logic.md`.
+- **LOGIC v2**, what the T2 gun board's job showed the tab lacked: checks and READINGS by signal name, the T2 presets,
+  5 s and 10 s captures, CLIP CHECK and the channels labelled 1 to 8. Merged 2026-12-10 (#115) and installed that day.
+  The sticker check on the GPIO17 test signal is still to do. Plan: `docs/plans/2026-12-09-logic-v2.md`.
 - **POWER CYCLE T48** through the MEGA4: the design note and uhubctl in the bootstrap (#106). Paused: the cycle test of
   2026-11-22, on a bus-powered MEGA4, tripped over-current on every port and dropped the store.
   Plan: `docs/plans/2026-11-22-mega4-t48-power-cycle.md`.

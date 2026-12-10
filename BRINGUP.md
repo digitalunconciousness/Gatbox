@@ -232,7 +232,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [ ] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
       [ ] merged [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
       [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
-      one started after CAPTURE puts it 25 % in with the line flat before it; one on an idle input says NOTHING TRIGGERED
+      one started after CAPTURE puts it 25 % in with no rise before it; one on an idle input says NOTHING TRIGGERED
       after its wait (the spec's three runs).
       No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to

@@ -217,8 +217,9 @@ M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on 
 checks by signal name, READINGS, the T2 presets, 5 s and 10 s, CLIP CHECK and the channels labelled 1 to 8 (Components,
 above; the owner's answers are in the spec). Its Task 0 on the Pi (BRINGUP) found the SD card, not the MEGA4, cut long
 captures short: written to /tmp, every rate up to 16 MHz returned 10 s whole and 24 MHz 2 s, so a capture goes through the
-job's /tmp and the 48 M cap became a length per rate. Still to do: her cross-check of the Dec 9 captures on the laptop
-(`gatbox-logic report`), sticker 1 = D0 on the GPIO17 test signal, then the merge and install.
+job's /tmp and the 48 M cap became a length per rate. Her cross-check of the Dec 9 captures on the laptop
+(`gatbox-logic report`, 2026-12-10) agreed with the T2 record. Still to do: sticker 1 = D0 on the GPIO17 test signal,
+then the merge and install.
 
 **LOGIC (the logic analyzer), built 2026-12-07, merged and installed on the Pi 2026-12-08 (the owner's word; the first capture
 on the 7″ and the import of the 12-06 captures are still to do).** The FX2 analyzer's first job (2026-12-06) ran

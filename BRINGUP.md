@@ -205,7 +205,11 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       no-edges banner, the tab (READINGS with a sparkline per slot, CLIP CHECK beside CAPTURE lighting the clip map), the
       channel labels 1 to 8 as on the analyzer's sticker (0 to 7 a tap away; her ask), and `gatbox-logic report` (Task 7's
       cross-check, which writes nothing).
-      [ ] ⏸ Task 7 on the laptop: `gatbox-logic report` on the four Dec 9 T2 captures under the names the T2 record worked out.
+      [x] ⏸ Task 7 on the laptop (2026-12-10): `gatbox-logic report` on the four Dec 9 T2 captures, under the names the T2
+      record worked out, agreed with the record on every point. 12:33:59: both handshake checks PASS by name (56 of 56),
+      conversion 28.0 to 31.3 µs (29.6 on average), DB7 = 0 in all 56 readings. 13:28:02 and 13:29:15: DB6, DB4 and DB2 = 0
+      in every reading, MA2 = 1 at every /WR rise. 13:32:07: no /WR or /RD clipped, so no reference edge, and nothing read.
+      (13:29:15 has 178 /WR rises and 177 results: it ends after its last /WR rise, before that conversion was read.)
       [ ] ⏸ Sticker 1 = D0: a capture with the sticker's input 1 on the GPIO17 test signal (the MARK button's pin) shows it on
       D0. Until then the labels assume it.
       [ ] merged and installed. No system config: the job's unit already has PrivateTmp, and the labels setting is a file in

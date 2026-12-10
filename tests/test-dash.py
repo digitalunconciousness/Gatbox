@@ -2812,6 +2812,10 @@ def main():
             check("LOGIC on the 7\": every button at least 56 px tall", not short)
             if short:
                 print("    ", short)
+            # The tab row's words, in the fallback font this test serves too: a tab whose word
+            # spills past its edges reads as two tabs run together.
+            check("LOGIC on the 7\": each of the five tabs holds its word",
+                  q("[...document.querySelectorAll('#v-logic .lg-tabs button')].every(b => b.scrollWidth <= b.clientWidth + 1)"))
             check("LOGIC on the 7\": nothing wider than its column (no sideways scroll)",
                   q("['#v-logic', '#v-logic .lg-side', '#v-logic .lg-main'].every(s => { const e = document.querySelector(s); "
                     "return e.scrollWidth <= e.clientWidth + 1; })"))
@@ -3486,6 +3490,9 @@ def main():
                 time.sleep(0.5)
                 c.eval("document.querySelector('#v-logic .lg-tabs').scrollIntoView()")
                 c.shot(os.path.join(OUT, sh + ".png"))
+            check("phone: the five LOGIC tabs sit three over two, each holding its word",
+                  c.eval("[...document.querySelectorAll('#v-logic .lg-tabs button')].every(b => b.scrollWidth <= b.clientWidth + 1)")
+                  and c.eval("new Set([...document.querySelectorAll('#v-logic .lg-tabs button')].map(b => Math.round(b.getBoundingClientRect().top))).size === 2"))
             check("phone: READINGS fits a phone: nothing scrolls sideways, and each gun's line spans the pane",
                   c.eval("document.documentElement.scrollWidth <= 391")
                   and c.eval("[...document.querySelectorAll('#v-logic .lg-spark')].every(e => e.getBoundingClientRect().width > 280)"))

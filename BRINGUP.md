@@ -210,7 +210,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       D0. Until then the labels assume it.
       [ ] merged and installed. No system config: the job's unit already has PrivateTmp, and the labels setting is a file in
       gatbox-web's state directory.
-      Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 467 then
+      Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 469 then
       the desk tool in a browser 10.
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,

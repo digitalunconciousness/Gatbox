@@ -613,8 +613,9 @@ html.box .lg-slothead .mut{font-size:14px}
   .lg-pane{flex:none}
   .lg-tools{flex-wrap:wrap}
   .lg-tools button{flex:1 0 auto;min-width:44px;padding:6px 8px}
-  .lg-tabs{gap:6px}
-  .lg-tabs button{min-width:0;padding:6px 4px;font-size:15px}
+  /* five tabs don't fit one phone row: three over two, each wide enough for its word */
+  .lg-tabs{gap:6px;flex-wrap:wrap}
+  .lg-tabs button{flex:1 0 30%;padding:6px 4px;font-size:15px}
   .lg-slot{flex-wrap:wrap}
   .lg-slothead{flex:1 1 auto}
   .lg-spark{flex:1 1 100%;order:3}

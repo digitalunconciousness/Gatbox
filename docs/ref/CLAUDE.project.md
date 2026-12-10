@@ -165,8 +165,8 @@ RTC coin cell (non-rechargeable: never enable charging), XinTop XT-U33502 IDE/SA
 dock (own PSU), a 4 TB WD external drive (bus-powered: the image store), UUGear MEGA4
 (on its own 5 V supply), a Waveshare USB 2.0 hub HAT, a 12 V buck converter for
 cabinets without an easy AC plug (make and rating not recorded: read them off it
-before anything relies on them), and an FX2 logic analyzer (a Saleae Logic clone,
-arrived 2026-12-06). A CF reader is on order. Everything else below is **planned,
+before anything relies on them), and an FX2 logic analyzer (a Saleae Logic clone from
+Amazon, arrived 2026-12-06). A CF reader is on order. Everything else below is **planned,
 not purchased**. Don't write code that assumes it's attached, and don't tell the
 owner to test against it.
 - EPROM: XGecu T48 via `minipro`, exact part names only (never auto-detected). The

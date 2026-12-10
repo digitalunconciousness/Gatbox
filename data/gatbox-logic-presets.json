@@ -19,7 +19,7 @@
     },
     "rate": 24000000,
     "ms": 250,
-    "clip": "Take pin numbers from the 20-pin DIP diagram in the ADC0844 datasheet. GND hook to the board's logic ground (DGND) first. A loose hook reads HIGH whatever the line does. Strobes can be latch levels that rest LOW for long stretches, not short pulses. With liquid damage near the chip, check each pin with the DMM before clipping: 5.25 V is the most the analyzer takes.",
+    "clip": "Take pin numbers from the TI datasheet (SNAS523D, page 2): Figure 2 is the 20-pin ADC0844, Figure 3 the 24-pin ADC0848 (its caption says 28-pin; the drawing has 24). GND hook to the board's logic ground (DGND) first. A loose hook reads HIGH whatever the line does. Strobes can be latch levels that rest LOW for long stretches, not short pulses. With liquid damage near the chip, check each pin with the DMM before clipping: 5.25 V is the most the analyzer takes.",
     "checks": [
       {
         "name": "Conversion done: /WR ↑ → /INTR ↓",
@@ -35,7 +35,7 @@
         "gate_on": "a",
         "warn_us": 40,
         "max_us": 60,
-        "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. With /CS clipped, only /WR strobes with /CS low count, so a shared bus strobe doesn't flood it.",
+        "why": "Datasheet conversion time (TI ADC0844/ADC0848 datasheet SNAS523D, revised March 2013, page 4, tC): 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range (design limits are not 100 % tested). With /CS clipped, only /WR strobes with /CS low count, so a shared bus strobe doesn't flood it.",
         "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V or VREF, or the /INTR hook. A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
         "none_hint": "No /WR rise (with /CS low, when /CS is clipped): the CPU isn't starting conversions (look upstream: decoder, CPU side), or a hook is off its leg. A strobe can rest LOW for long stretches, so a short capture can miss a burst."
       },
@@ -169,7 +169,7 @@
         "gate_on": "a",
         "warn_us": 40,
         "max_us": 60,
-        "why": "Datasheet conversion time: 30 µs typical, 40 µs tested limit, 60 µs design limit. On a working T2 board /INTR falls 28 to 31.3 µs after /WR rises.",
+        "why": "Datasheet conversion time (TI ADC0844/ADC0848 datasheet SNAS523D, revised March 2013, page 4, tC): 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range (design limits are not 100 % tested). On a working T2 board /INTR falls 28 to 31.3 µs after /WR rises.",
         "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V (pin 20) or VREF (pin 8), or the /INTR hook (pin 18). A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
         "none_hint": "No /WR rise: the CPU isn't starting conversions, or the /WR hook (pin 19) is off its leg. A working board starts a burst of four every 18.3 ms."
       },

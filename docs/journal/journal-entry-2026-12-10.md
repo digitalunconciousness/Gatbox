@@ -29,5 +29,8 @@
   store or not, and the archive's weekly sweep checks them. No unit change was needed: the sender could already read the
   captures.
 - Found while building: COMPARE reported a stuck data line twice, as a line and as a READINGS bit; it now says it once.
-- Next: Task 0 A to C on the Pi (BRINGUP), the merge and the install, then Task 0 D, which needs v3 on the
+- The ADC0844 presets now name their source: the owner sent the TI datasheet (SNAS523D, revised March 2013). The
+  conversion time is on page 4 (tC: 30 µs typical, 40 µs tested at 25 °C, 60 µs design limit over temperature), and every
+  pin number in the T2 presets matches the 20-pin diagram on page 2.
+- Next: Task 0 A to C on the Pi (BRINGUP), the merge and the install, then Task 0 D to F, which need v3 on the
   Pi.

@@ -122,8 +122,8 @@ USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: th
 2026-11-04) · UUGear MEGA4 on its own 5 V USB-C supply, and a Waveshare USB 2.0 hub HAT connected by cable (USB layout, below) · a 12 V
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
 read them off it before anything relies on them) · an FX2 logic analyzer (a Saleae Logic clone, 8 channels, USB
-**0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; arrived 2026-12-06, read
-on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
+**0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; from the Amazon listing the owner pointed to, hiBCTR's "Logic Analyzer 24MHz,
+8-Channel", $12.67 there on 2026-12-10, the price paid not recorded; arrived 2026-12-06, read on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
 the Pi: the bootstrap installs it for POWER CYCLE T48 (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`, paused), and LOGIC
 doesn't use it (the analyzer is always powered). A CF reader is on order (the current one has a broken pin): read
 its USB ID on the Pi before code relies on it.

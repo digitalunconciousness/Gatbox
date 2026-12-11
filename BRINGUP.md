@@ -284,7 +284,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       switch it (her answer). It covers the dashboard only, not the desktop, a terminal or the address bar. New routes:
       `GET`/`POST /api/privacy`. No system config: one new file in the MANIFEST (`gatboxweb/privacy.py`).
       [x] code and tests [ ] merged [ ] installed [ ] a look at it on the 7" and a phone, with a recording.
-      Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` DASHCOUNT (SYSTEM and FILES, on and off).
+      Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` 484 and the logic desk 10, `test-dash-load.sh` 15 (SYSTEM and FILES, on and off).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

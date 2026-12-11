@@ -216,6 +216,35 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       already has PrivateTmp, and the labels setting is a file in gatbox-web's state directory.
       Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 469 then
       the desk tool in a browser 10.
+- [ ] **LOGIC v3** (the owner's ask of 2026-12-10: "let's keep working on the logic", and all four of the gaps the v2 review
+      named; spec `docs/plans/2026-12-10-logic-v3.md`, the overnight choices marked in it; built 2026-12-10 on `logic-v3`).
+      [x] C1 KNOWN GOOD and COMPARE: INFO marks a capture as the machine's known-good one for its preset (a sidecar edit
+      through the job, like a label); COMPARE measures a capture against it by signal name (checks that fail here only, a
+      latency more than 25 % off, a line stuck or no longer moving, an edge rate more than 25 % off, a READINGS bit stuck
+      here only) and the CHECKS pane opens with the verdict. [x] C2 a capture's RECORD (`/api/record?kind=logic`): the board,
+      the capture, CHECKS, READINGS, KNOWN GOOD, the archive, and the bench blanks; RECORD in INFO. [x] C3 TRIGGER beside
+      RATE and LENGTH: a line, RISE or FALL, NONE/10/25/50 % before it, waiting 5/10/30/60 s; NOTHING TRIGGERED when it
+      never came; the waveform marks the edge with a T. [x] C4 captures to the archive: gatbox-disk-send sends each capture
+      and its sidecar (an edited sidecar alone), whether or not the store is plugged in; the archive keeps them in
+      `<disks>/logic`, and its weekly sweep checks them; the tab tags a sent capture ARCHIVED.
+      [ ] ⏸ Task 0 A: the analyzer replugged at its own end, LOGIC → SCAN → READY, then 24 MHz for 2 s comes back whole.
+      [ ] ⏸ Task 0 B: sticker 1 = D0 (the GPIO17 test signal on input 1, then on input 8; carries over from v2).
+      [ ] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
+      [ ] merged [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
+      [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
+      one started after CAPTURE puts it 25 % in with no rise before it; one on an idle input says NOTHING TRIGGERED
+      after its wait (the spec's three runs).
+      [ ] ⏸ Task 0 E (once installed): KNOWN GOOD on a test-signal capture, a second one MATCHES, one with the wave stopped
+      DIFFERS, and that one's RECORD on a phone (PHILOSOPHY.md §7: run on real hardware, with the record kept).
+      [ ] ⏸ Task 0 F (once installed, at home): a real capture on the archive (`--status`'s `captures_why`, ARCHIVED in the list).
+      No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
+      leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
+      captures, and gatbox-disk-send says so and goes on with the images.
+      Tests: `test-logic.sh` (logic.py 94, the job 76, the API 72, the desk's drift checks 3), `test-archive-disks.sh` 62,
+      `test-disk-send.sh` 42, `test-dash.sh` 481 then the desk tool in a browser 10, `test-writelog.sh` 45,
+      `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
+      87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,
+      `test-bootstrap.sh` 241, `test-antislop.sh` 11.
 - [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
       merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk

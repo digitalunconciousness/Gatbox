@@ -14,6 +14,11 @@ against its SHA-256 (archive/gatboxarchive/diskstore.py); only "stored" counts a
 It reads the store and writes nothing to it. What it has sent and where it is, it keeps in its own state.json, which gatbox-web
 reads for the DISK tab (ARCHIVED, SENDING n %, and a line saying why nothing is moving).
 
+LOGIC captures (docs/plans/2026-12-10-logic-v3.md, C4) go the same way, first and before the images (they are small), to the
+archive's /api/v1/captures: each one that isn't there yet, and the sidecar again when its label, notes, KNOWN GOOD mark or machine
+changed. They don't need the image store, so an unplugged store holds back only the images. A capture's SHA-256 is kept with its
+size and modification time, so a run reads a capture again only when it changed.
+
 The archive re-hashes its copies once a week (its integrity sweep, docs/plans/2026-12-08-sweep-and-fixtures.md) and moves a damaged
 one aside. Each run keeps the archive's last check of each copy ("checked"), and sends a damaged one again when the deck's own copy
 matched at the deck's last sweep (the owner, 2026-12-08). Otherwise it is held, and the DISK tab says why ("held").
@@ -21,6 +26,7 @@ matched at the deck's last sweep (the owner, 2026-12-08). Otherwise it is held, 
   gatbox-disk-send          one run (the timer's)
   gatbox-disk-send --status what state.json says
 """
+import hashlib
 import ipaddress
 import json
 import os
@@ -44,6 +50,8 @@ POLL = float(os.environ.get("GATBOX_DISK_SEND_POLL", "10"))
 SIDE_KEYS = ("label", "machine", "realm", "media", "source", "bytes", "sha1", "sha256", "fingerprint", "reads", "identical",
              "mame", "started", "finished", "date", "note", "filed", "tool")
 USER_AGENT = "gatbox-disk-send"
+LOGIC = os.environ.get("GATBOX_LOGIC", "/srv/gatbox/logic")        # the LOGIC captures (read-only here)
+CAPTURE_SIDE_DROP = ("sigrok_stderr", "clipcheck", "command")     # what a capture's sidecar sheds when it is too big to send
 
 
 def log(msg):
@@ -267,6 +275,138 @@ def send_one(arc, st, img, save):
     raise Stop("waiting", f"the archive is still checking {img['image']}; the next run asks again")
 
 
+# --- LOGIC captures (v3, C4) -----------------------------------------------------------------------------------------------
+
+def local_captures():
+    """[{id, path, size, mtime_ns, side}] of the deck's LOGIC captures, by id: <slug>/<id>.sr with its .json beside it. A part file
+    (a dot first) or a link is never one."""
+    out = []
+    try:
+        folders = sorted(os.listdir(LOGIC))
+    except OSError:
+        return out
+    for d in folders:
+        p = os.path.join(LOGIC, d)
+        if d.startswith(".") or os.path.islink(p) or not os.path.isdir(p):
+            continue
+        for n in sorted(os.listdir(p)):
+            sr = os.path.join(p, n)
+            if not n.endswith(".sr") or n.startswith(".") or os.path.islink(sr) or not os.path.isfile(sr):
+                continue
+            try:
+                with open(sr[:-3] + ".json", encoding="utf-8") as f:
+                    side = json.load(f)
+            except (OSError, ValueError):
+                side = {}
+            s = os.stat(sr)
+            out.append({"id": n[:-3], "path": sr, "size": s.st_size, "mtime_ns": s.st_mtime_ns,
+                        "side": side if isinstance(side, dict) else {}})
+    return sorted(out, key=lambda c: c["id"])
+
+
+def capture_side(side, cid):
+    out = dict(side, id=side.get("id") or cid)
+    for k in CAPTURE_SIDE_DROP:
+        if len(json.dumps(out)) < 60000:
+            break
+        out.pop(k, None)
+    return out if len(json.dumps(out)) < 60000 else {k: out[k] for k in ("id", "label", "machine", "samplerate", "samples") if k in out}
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(4 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def send_capture(arc, cap, sha, side):
+    """One capture until the archive has stored it (its parts, then its read-back). -> True when stored. Raises Stop."""
+    name = cap["id"]
+    code, b = arc.call("POST", "/api/v1/captures", {"sha256": sha, "size": cap["size"], "side": side})
+    if code == 507:
+        raise Stop("no_room", f"the archive has no room for capture {name}: {b.get('error', '')}")
+    if code != 200:
+        raise Stop("error", f"the archive refused capture {name}: HTTP {code}: {b.get('error', '')}")
+    if b.get("part_size", PART) != PART:
+        raise Stop("error", f"the archive's parts are {b.get('part_size')} bytes, this job sends {PART}")
+    with open(cap["path"], "rb") as f:
+        for n in (b.get("missing") or []) if b.get("state") in ("open", "failed") else []:
+            if disk_job_waiting():
+                raise Stop("waiting", "a disk job was queued: sending stops until it is done")
+            code, r = arc.call("PUT", f"/api/v1/captures/{sha}/parts/{n}", raw=os.pread(f.fileno(), min(PART, cap["size"] - n * PART), n * PART))
+            if code != 200:
+                raise Stop("error", f"part {n} of capture {name}: HTTP {code}: {r.get('error', '')}")
+            b = r
+    if b.get("state") != "stored":
+        code, b = arc.call("POST", f"/api/v1/captures/{sha}/finish")
+        if code != 200:
+            raise Stop("error", f"finishing capture {name}: HTTP {code}: {b.get('error', '')}")
+        end, wait = time.monotonic() + CHECK_WAIT, 0.2
+        while b.get("state") == "checking" and time.monotonic() < end:
+            time.sleep(wait)
+            wait = min(POLL, wait * 2)
+            code, b = arc.call("GET", f"/api/v1/captures/{sha}")
+            if code != 200:
+                raise Stop("error", f"capture {name}: HTTP {code}: {b.get('error', '')}")
+    if b.get("state") == "stored":
+        log(f"sent capture {name} ({cap['size']:,} bytes), the archive checked it")
+        return True
+    log(f"capture {name}: the archive's check {'failed: ' + b.get('why', '') if b.get('state') == 'failed' else 'is still running'}; "
+        "the next run tries again")
+    return False
+
+
+def send_captures(arc, st, save):
+    """Every LOGIC capture the archive hasn't got, and every sidecar that changed since it was sent. Keeps st["captures"] = {id:
+    {sha256, size, mtime_ns, side_sha, stored}}: what gatbox-web's LOGIC tab reads for ARCHIVED. Raises Stop."""
+    code, b = arc.call("GET", "/api/v1/captures")
+    if code == 404:
+        st["captures_why"] = "the archive is older than LOGIC captures (update it: archive/install.sh)"
+        return
+    if code != 200:
+        raise Stop("error", f"the archive answered HTTP {code} for the captures: {b.get('error', '')}")
+    there = {c["sha256"] for c in b.get("captures") or [] if isinstance(c, dict) and c.get("sha256")}
+    damaged = {d["sha256"] for d in b.get("damaged") or [] if isinstance(d, dict) and d.get("sha256")}
+    caps = st.setdefault("captures", {})
+    local = local_captures()
+    for k in list(caps):                       # a capture no longer on this deck: the archive's copy stays, the row goes
+        if k not in {c["id"] for c in local}:
+            del caps[k]
+    for cap in local:
+        if disk_job_waiting():
+            raise Stop("waiting", "a disk job was queued: sending stops until it is done")
+        row = caps.get(cap["id"]) or {}
+        if not row.get("sha256") or row.get("size") != cap["size"] or row.get("mtime_ns") != cap["mtime_ns"]:
+            row = {"sha256": sha256_of(cap["path"]), "size": cap["size"], "mtime_ns": cap["mtime_ns"]}
+        sha = row["sha256"]
+        side = capture_side(cap["side"], cap["id"])
+        side_sha = hashlib.sha256(json.dumps(side, sort_keys=True).encode()).hexdigest()
+        if sha in damaged and sha not in there and sha256_of(cap["path"]) != sha:
+            # the archive's copy is damaged and this deck's no longer hashes to it either: nothing good to send
+            row.update(stored=False, held="the archive's copy is damaged and this deck's copy changed since it was sent")
+        elif sha in there:
+            row.pop("held", None)
+            row["stored"] = True
+            if row.get("side_sha") != side_sha:
+                code, r = arc.call("PUT", f"/api/v1/captures/{sha}/side", {"side": side})
+                if code != 200:
+                    raise Stop("error", f"capture {cap['id']}'s sidecar: HTTP {code}: {r.get('error', '')}")
+                row["side_sha"] = side_sha
+        else:
+            row.pop("held", None)
+            row["stored"] = send_capture(arc, cap, sha, side)
+            row["side_sha"] = side_sha if row["stored"] else None
+            if row["stored"]:
+                there.add(sha)
+        caps[cap["id"]] = row
+        save()
+    n = sum(1 for r in caps.values() if r.get("stored"))
+    st["captures_why"] = f"{n} of {len(caps)} LOGIC capture{'' if len(caps) == 1 else 's'} on the archive"
+    save(force=True)
+
+
 # --- a run ---------------------------------------------------------------------------------------------------------------
 
 def run():
@@ -291,8 +431,6 @@ def run():
     st["lan"] = urllib.parse.urlsplit(url).netloc
     if disk_job_waiting():
         return end("waiting", "a disk job is queued or running: sending waits for it")
-    if not DL.store_mounted():
-        return end("waiting", "the image store is not connected")
     arc = Archive(url, token)
     try:
         code, b = arc.call("GET", "/api/v1/disks", timeout=REACH_TIMEOUT)
@@ -302,6 +440,14 @@ def run():
         return end("off", "the archive has disk images off (ARCHIVE_DISKS, its RUNBOOK step 6b)")
     if code != 200:
         return end("error", f"the archive answered HTTP {code}: {b.get('error', '')}")
+    try:                                           # the LOGIC captures first: small, and they don't need the image store
+        send_captures(arc, st, save)
+    except Stop as s:
+        return end(s.result, s.why)
+    except OSError as e:
+        return end("away", f"the archive stopped answering ({e}): the next run picks up where this one stopped")
+    if not DL.store_mounted():
+        return end("waiting", "the image store is not connected")
     listed = [i for i in b.get("images", []) if isinstance(i, dict)]
     there = {i.get("sha256") for i in listed}
     # The archive's sweep's last check of each copy (an archive older than the sweep sends none: nothing is kept).

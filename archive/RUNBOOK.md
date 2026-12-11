@@ -437,7 +437,10 @@ The deck sends every disk image it reads here, but only over the private listene
    `sudo -u gatbox-disk-send gatbox-disk-send --status` says the same, and `journalctl -u gatbox-disk-send` names every image sent.
 
 Nothing here deletes an image. A stored one is `<folder>/stored/<first two hex>/<sha256>.img`, with the deck's sidecar beside it
-as `.json`. The integrity sweep (below) moves a copy that no longer hashes to its name into `<folder>/damaged/`, kept, and the deck
+as `.json`. The deck's LOGIC captures come the same way, over the same listener, into `<folder>/logic/` (the same layout,
+each capture's `.sr` file stored as `<sha256>.img`, its sidecar as `.json`; a capture's label, notes or KNOWN GOOD mark
+changed on the deck replaces the sidecar only). Nothing to set for them: `ARCHIVE_DISKS` turns both on. An archive not
+updated since LOGIC v3 answers 404 to them, and the deck's sender says so and carries on with the images. The integrity sweep (below) moves a copy that no longer hashes to its name into `<folder>/damaged/`, kept, and the deck
 sends it again by itself when its own copy matched at the deck's last check.
 
 ## 7. The apps (cabcrawl and the tracker)
@@ -506,9 +509,10 @@ Replace `widget-wars` with your key. `0 records` means the archive has nothing u
   token, and never the `models=` list an app asks for.
 - **Status.** `gatbox-archive status` shows the library's size and counts, and the integrity sweep's last run.
 - **The integrity sweep.** `gatbox-archive-sweep.timer` (install.sh enables it) runs every 4 hours, at idle priority with no
-  network, and re-hashes each stored disk image and each file in the file store against the SHA-256 that names it, once a week
+  network, and re-hashes each stored disk image, each LOGIC capture and each file in the file store against the SHA-256 that names it, once a week
   each. `sudo gatbox-archive sweep --all` checks everything now; `journalctl -u gatbox-archive-sweep` lists each one. A damaged
-  disk image goes to `<ARCHIVE_DISKS>/damaged/` (kept) and the deck sends it again. A damaged manual or ROM image in the file store
+  disk image goes to `<ARCHIVE_DISKS>/damaged/` (kept) and the deck sends it again; a damaged capture goes to
+  `<ARCHIVE_DISKS>/logic/damaged/` the same way. A damaged manual or ROM image in the file store
   is only reported (`status` names how many): restore it from the container's backup.
 
 | Seen | Likely cause |

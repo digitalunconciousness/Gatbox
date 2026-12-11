@@ -261,6 +261,60 @@ def run(tmp):
     tool(GATBOX_DISK_SWEEP_STATE=dsweep)
     check("once it matches at the deck's next check, the next run sends it again and nothing is held",
           b_sha in [i["sha256"] for i in arc3.disks.list()] and st()["held"] == {} and ASWEEP.damaged(f"{tmp}/adisks") == [])
+
+    print("LOGIC captures (v3: docs/plans/2026-12-10-logic-v3.md, C4):")
+    logic = f"{tmp}/logic"
+
+    def capture(slug, cid, data, **side):
+        os.makedirs(f"{logic}/{slug}", exist_ok=True)
+        open(f"{logic}/{slug}/{cid}.sr", "wb").write(data)
+        json.dump(dict({"id": cid, "machine": "" if slug == "_unassigned" else slug, "label": "", "samplerate": 4000000,
+                        "sigrok_stderr": "x" * 1500}, **side), open(f"{logic}/{slug}/{cid}.json", "w"))
+        return hashlib.sha256(data).hexdigest()
+    c1 = capture("widget-wars", "20261210_010000_gun-x", os.urandom(PART + 77), label="Gun X")
+    c2 = capture("_unassigned", "20261210_020000", os.urandom(5000))
+    open(f"{logic}/widget-wars/.20261210_030000.sr.part", "wb").write(b"half a capture")
+    open(f"{spool}/request.json", "w").write("{}")
+    tool(GATBOX_LOGIC=logic)
+    check("a disk job queued: the captures wait too", st().get("result") == "waiting" and arc3.captures.list() == [])
+    os.remove(f"{spool}/request.json")
+    code, out = tool(GATBOX_LOGIC=logic)
+    have = {c["sha256"]: c for c in arc3.captures.list()}
+    check("both captures sent and checked, in the archive's captures (not among the images); a part file never sent",
+          code == 0 and set(have) == {c1, c2} and have[c1]["id"] == "20261210_010000_gun-x" and have[c1]["label"] == "Gun X"
+          and c1 not in [i["sha256"] for i in arc3.disks.list()] and "sent capture 20261210_010000_gun-x" in out)
+    caps = st()["captures"]
+    check("its state lists each by id: stored, with the SHA-256 it was sent by; DONE for the images as before",
+          (caps["20261210_010000_gun-x"]["stored"], caps["20261210_020000"]["sha256"]) == (True, c2)
+          and st()["result"] == "done" and st()["captures_why"] == "2 of 2 LOGIC captures on the archive")
+    os.environ["GATBOX_DISK_SEND_STATE"] = state
+    from gatboxweb import logic as WL  # noqa: E402
+    check("gatbox-web's LOGIC tab reads it: ARCHIVED for both", WL.archived() == {"20261210_010000_gun-x": True, "20261210_020000": True})
+    F.mount_table(store=False)
+    c3 = capture("widget-wars", "20261210_040000", os.urandom(300))
+    code, out = tool(GATBOX_LOGIC=logic)
+    check("the image store unplugged: a new capture still goes (it doesn't need the store); the images wait, saying so",
+          c3 in {c["sha256"] for c in arc3.captures.list()} and st()["result"] == "waiting" and "store" in st()["why"])
+    F.mount_table()
+    side = json.load(open(f"{logic}/widget-wars/20261210_010000_gun-x.json"))
+    json.dump(dict(side, label="Gun X, good board", reference=True), open(f"{logic}/widget-wars/20261210_010000_gun-x.json", "w"))
+    code, out = tool(GATBOX_LOGIC=logic)
+    aside = json.load(open(f"{tmp}/adisks/logic/stored/{c1[:2]}/{c1}.json"))
+    check("a sidecar changed on the deck (a label, KNOWN GOOD): the archive's is replaced, the capture not sent again",
+          aside["label"] == "Gun X, good board" and aside["reference"] is True and "sent capture" not in out)
+    code, out = tool(GATBOX_LOGIC=logic)
+    check("a run with nothing new sends nothing", "sent capture" not in out and st()["result"] == "done")
+    with open(f"{tmp}/adisks/logic/stored/{c2[:2]}/{c2}.img", "r+b") as f:
+        f.write(b"\xff\x00")
+    ASWEEP.run(f"{tmp}/adata", f"{tmp}/adisks", arc3.files.root, every=True, say=lambda m: None)
+    code, out = tool(GATBOX_LOGIC=logic)
+    check("the archive's sweep found a capture's copy damaged: the deck's own still hashes to it, so it is sent again",
+          "sent capture 20261210_020000" in out and open(f"{tmp}/adisks/logic/stored/{c2[:2]}/{c2}.img", "rb").read()
+          == open(f"{logic}/_unassigned/20261210_020000.sr", "rb").read())
+    os.remove(f"{logic}/widget-wars/20261210_040000.sr")
+    tool(GATBOX_LOGIC=logic)
+    check("a capture gone from the deck leaves the state (the archive keeps its copy)",
+          "20261210_040000" not in st()["captures"] and c3 in {c["sha256"] for c in arc3.captures.list()})
     for s in (tun, prv):
         s.shutdown()
 

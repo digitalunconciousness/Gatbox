@@ -245,6 +245,61 @@ def run(tmp):
         s.shutdown()
 
     sweep(tmp, base, disks, img, sha, side)
+    captures(tmp)
+
+
+def captures(tmp):
+    """LOGIC captures (docs/plans/2026-12-10-logic-v3.md, C4): the disk images' store and rules in <ARCHIVE_DISKS>/logic."""
+    print("LOGIC captures (v3):")
+    base = {"ARCHIVE_DATA": f"{tmp}/data-c", "ARCHIVE_TUNNEL_BIND": "127.0.0.1:0", "ARCHIVE_PRIVATE_BIND": "127.0.0.1:0"}
+    disks = f"{tmp}/disks-c"
+    arc, (tun, prv) = serve(dict(base, ARCHIVE_DISKS=disks))
+    dev, rd = arc.tokens.add("deck-c", "device"), arc.tokens.add("reader-c", "reader")
+    T, P = Client(tun.server_address[1]), Client(prv.server_address[1])
+    check("the tunnel answers the capture calls 404; the private listener wants the deck's token",
+          T.call("GET", "/api/v1/captures", token=dev)[0] == 404 and P.call("GET", "/api/v1/captures", token=rd)[0] == 403)
+    check("an empty list, none moved aside", P.call("GET", "/api/v1/captures", token=dev)[:2] == (200, {"captures": [], "damaged": []}))
+    data = os.urandom(PART + 4321)
+    sha = hashlib.sha256(data).hexdigest()
+    side = {"id": "20261210_010203_gun-x", "machine": "widget-wars", "label": "Gun X", "reference": False, "samplerate": 4000000}
+    c, b, _ = P.call("POST", "/api/v1/captures", {"sha256": sha, "size": len(data), "side": side}, token=dev)
+    for n in b.get("missing", []):
+        P.call("PUT", f"/api/v1/captures/{sha}/parts/{n}", raw=data[n * PART:(n + 1) * PART], token=dev, ctype="application/octet-stream")
+    P.call("POST", f"/api/v1/captures/{sha}/finish", token=dev)
+    end = time.time() + 20
+    while time.time() < end and P.call("GET", f"/api/v1/captures/{sha}", token=dev)[1].get("state") != "stored":
+        time.sleep(0.05)
+    path = f"{disks}/logic/stored/{sha[:2]}/{sha}.img"
+    check("a capture, part by part, checked and stored in its own folder, the bytes good",
+          c == 200 and b["missing"] == [0, 1] and P.call("GET", f"/api/v1/captures/{sha}", token=dev)[1]["state"] == "stored"
+          and open(path, "rb").read() == data)
+    c, b, _ = P.call("GET", "/api/v1/captures", token=dev)
+    check("listed with the deck's id, machine and label; not among the disk images",
+          [(x["sha256"], x["id"], x["machine"], x["label"]) for x in b["captures"]] == [(sha, side["id"], "widget-wars", "Gun X")]
+          and P.call("GET", "/api/v1/disks", token=dev)[1]["images"] == [])
+    before = json.load(open(path[:-4] + ".json"))
+    c, b, _ = P.call("PUT", f"/api/v1/captures/{sha}/side", {"side": dict(side, label="Gun X, good board", reference=True)}, token=dev)
+    after = json.load(open(path[:-4] + ".json"))
+    check("its sidecar again (a label, KNOWN GOOD): replaced, the archive's stored_at kept, the bytes untouched",
+          c == 200 and after["label"] == "Gun X, good board" and after["reference"] is True and after["stored_at"] == before["stored_at"]
+          and after["side_at"] and open(path, "rb").read() == data)
+    check("a sidecar for a capture it hasn't got -> 404; one that isn't an object -> 400; on the tunnel -> 404",
+          [P.call("PUT", f"/api/v1/captures/{'b' * 64}/side", {"side": side}, token=dev)[0],
+           P.call("PUT", f"/api/v1/captures/{sha}/side", {"side": [1]}, token=dev)[0],
+           T.call("PUT", f"/api/v1/captures/{sha}/side", {"side": side}, token=dev)[0]] == [404, 400, 404])
+    r = SWEEP.run(base["ARCHIVE_DATA"], disks, arc.files.root, say=lambda m: None)
+    st = SWEEP.load(base["ARCHIVE_DATA"])
+    check("the sweep checks the captures too", r["checked"] == 1 and st["captures"][sha]["state"] == "match"
+          and P.call("GET", "/api/v1/captures", token=dev)[1]["captures"][0]["checked"]["state"] == "match")
+    with open(path, "r+b") as f:
+        f.write(bytes([data[0] ^ 0xFF]))
+    r = SWEEP.run(base["ARCHIVE_DATA"], disks, arc.files.root, every=True, say=lambda m: None)
+    c, b, _ = P.call("GET", "/api/v1/captures", token=dev)
+    check("a damaged capture is moved aside in its own folder and named for the deck to send again",
+          SWEEP.load(base["ARCHIVE_DATA"])["captures"][sha]["moved"] is True and not os.path.exists(path)
+          and os.path.exists(f"{disks}/logic/damaged/{sha}.img") and b["captures"] == [] and [d["sha256"] for d in b["damaged"]] == [sha])
+    for s in (tun, prv):
+        s.shutdown()
 
 
 def sweep(tmp, base, disks, img, sha, side):

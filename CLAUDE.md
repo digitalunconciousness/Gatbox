@@ -95,7 +95,11 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   a frozen copy of the first map); READINGS reads values at a reference edge, per slot, with sparklines; presets carry
   pins and expectations; the tab labels the channels 1 to 8 as the analyzer's sticker does, or 0 to 7 (a gatbox-web
   setting: sidecars, presets and decoder specs keep sigrok's D0 to D7); `gatbox-logic report` prints a capture's CHECKS
-  and READINGS and writes nothing. A capture is a read, and it may start from a phone (PHONE_WRITES).
+  and READINGS and writes nothing. A capture is a read, and it may start from a phone (PHONE_WRITES). LOGIC v3
+  (`docs/plans/2026-12-10-logic-v3.md`): KNOWN GOOD (a sidecar mark per machine and preset) and COMPARE against it
+  (`logic.compare`, `/api/logic/compare/<id>`), a capture's RECORD (`/api/record?kind=logic`), TRIGGER (sigrok's
+  `--triggers` + `captureratio`; `logic.trigger_point` finds the edge, since the .sr file doesn't say), and captures sent to
+  the archive by gatbox-disk-send (the archive's `/api/v1/captures`, `<disks>/logic`, in its sweep).
   `tools/gatbox-logic-desk` is the same tab and job on a laptop for a job away from the Pi: it serves the checkout's own
   `logic.js` and `dash.css`, and `tests/test-logic-desk.py` fails when its routes or host drift from gatbox-web's.
 - WRITES and RECORDS (`docs/plans/2026-12-08-write-log-and-records.md`): WRITES (SYSTEM → Hardware writes) is an index over
@@ -121,8 +125,8 @@ USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: th
 2026-11-04) · UUGear MEGA4 on its own 5 V USB-C supply, and a Waveshare USB 2.0 hub HAT connected by cable (USB layout, below) · a 12 V
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
 read them off it before anything relies on them) · an FX2 logic analyzer (a Saleae Logic clone, 8 channels, USB
-**0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; arrived 2026-12-06, read
-on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
+**0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; from the Amazon listing the owner pointed to, hiBCTR's "Logic Analyzer 24MHz,
+8-Channel", $12.67 there on 2026-12-10, the price paid not recorded; arrived 2026-12-06, read on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
 the Pi: the bootstrap installs it for POWER CYCLE T48 (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`, paused), and LOGIC
 doesn't use it (the analyzer is always powered). A CF reader is on order (the current one has a broken pin): read
 its USB ID on the Pi before code relies on it.
@@ -216,6 +220,13 @@ the bootstrap, CLAUDE.md, the plan/progress and journal entries.
 Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail flight recorder) done and in use:
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
+
+**LOGIC v3, built 2026-12-10 on `logic-v3`, not merged.** The owner's ask that day: keep
+working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the
+choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network
+only) were made overnight and are marked in the spec. No system config. Still to do: Task 0 A to C on the Pi (BRINGUP;
+nothing waits on them), the merge and the install (the bootstrap, and `archive/install.sh` on the archive),
+then Task 0 D to F, which need v3 installed: TRIGGER, COMPARE and RECORD, and the archive send on real hardware.
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's
 word).** What the T2 gun board's job (2026-12-09) showed the tab lacked: checks by signal name, READINGS, the T2

@@ -103,7 +103,7 @@ def main():
                CACHE_DIRECTORY=f"{T}/cache", GATBOX_LOGDIR=f"{T}/log", GATBOX_RUNDIR=f"{T}/run", GATBOX_DATA=DATA,
                GATBOX_DUMP_SPOOL=f"{T}/dump", GATBOX_DISK_SPOOL=f"{T}/disk", GATBOX_LOGIC=ROOT, GATBOX_LOGIC_SPOOL=SPOOL,
                GATBOX_SIGROK=FAKE, FAKE_SIGROK_REAL=REAL or "", GATBOX_SYS_USB=USB, MPLCONFIGDIR=f"{T}/cache/mpl",
-               GATBOX_WEB_HEARTBEAT="1")
+               GATBOX_WEB_HEARTBEAT="1", GATBOX_DISK_SEND_STATE=f"{T}/send")
     web = subprocess.Popen(["python3", os.path.join(REPO, "backend/gatbox-web")], env=env,
                            stdout=open(f"{T}/web.log", "w"), stderr=subprocess.STDOUT)
     stop, hold = threading.Event(), threading.Event()
@@ -215,6 +215,79 @@ def main():
         check("a link out of the archive, a bad id, an unknown id: never served",
               [call("GET", f"/logic/{x}.sr", raw=True)[0] for x in ("20260101_000000_out", "..%2Fx", "20991231_000000")]
               == [404, 400, 404])
+
+        print("KNOWN GOOD, COMPARE and a capture's RECORD (v3):")
+        code, c, _ = call("GET", f"/api/logic/compare/{CYC_DEAD}")
+        check("no known-good capture yet: nothing to compare with", code == 200 and c == {"ref": None, "refs": [], "result": None})
+        code, r, _ = call("POST", f"/api/logic/meta/{CYC_OK}", {"reference": True})
+        st = settle()
+        check("KNOWN GOOD goes through the job (a meta edit)", code == 202 and st["status"]["state"] == "done")
+        code, c, _ = call("GET", f"/api/logic/compare/{CYC_DEAD}?list=1")
+        check("?list=1 names the reference and compares nothing", code == 200 and c["ref"]["id"] == CYC_OK
+              and [x["id"] for x in c["refs"]] == [CYC_OK] and c["result"] is None)
+        code, c, _ = call("GET", f"/api/logic/compare/{CYC_DEAD}")
+        res = c.get("result") or {}
+        check("the dead ADC against the healthy board: DIFFERS, ALL ZERO said once, the slots' ranges side by side",
+              code == 200 and res.get("verdict") == "DIFFERS" and res.get("bad") == 1
+              and any(f["text"].endswith("ALL ZERO here, not on the known-good board") for f in res.get("findings", []))
+              and len(res.get("ranges") or []) == 4)
+        code, c, _ = call("GET", f"/api/logic/compare/{CYC_OK}")
+        check("a known-good capture isn't compared with itself", code == 200 and c["ref"] is None)
+        check("?ref= that isn't a known-good capture -> 404; a bad id -> 400",
+              [call("GET", f"/api/logic/compare/{x}")[0] for x in (f"{CYC_DEAD}?ref={HEALTHY}", "..%2Fx")] == [404, 400])
+        code, rows, _ = call("GET", "/api/logic/captures")
+        row = {r["id"]: r for r in rows}
+        check("the list says which is known good, and no archive state means no ARCHIVED word at all",
+              row[CYC_OK]["reference"] is True and not row[CYC_DEAD].get("reference") and row[CYC_OK]["archived"] is None)
+        os.makedirs(f"{T}/send", exist_ok=True)
+        json.dump({"result": "sent", "captures": {CYC_OK: {"stored": True, "sha256": "0" * 64},
+                                                  CYC_DEAD: {"stored": False}}}, open(f"{T}/send/state.json", "w"))
+        rows = {r["id"]: r for r in call("GET", "/api/logic/captures")[1]}
+        check("gatbox-disk-send's state: ARCHIVED for the one the archive stored, not for the rest",
+              (rows[CYC_OK]["archived"], rows[CYC_DEAD]["archived"], rows[HEALTHY]["archived"]) == (True, False, False))
+        code, rec, _ = call("GET", f"/api/record?kind=logic&id={CYC_DEAD}")
+        secs = {x["title"]: {r["label"]: r for r in x["rows"]} for x in rec.get("sections", [])} if code == 200 else {}
+        check("RECORD: a capture's record, its sections in order",
+              code == 200 and rec["kind"] == "logic" and [x["title"] for x in rec["sections"]][:2] == ["THE BOARD", "THE CAPTURE"]
+              and list(secs)[-1] == "ON THE BENCH" and "READINGS" in secs and "KNOWN GOOD" in secs)
+        kg = secs.get("KNOWN GOOD", {})
+        check("... KNOWN GOOD names the reference and says DIFFERS", "Compared with" in kg and kg.get("Verdict", {}).get("value", "")
+              .startswith("DIFFERS") and kg["Verdict"]["ok"] is False)
+        cap = secs.get("THE CAPTURE", {})
+        check("... the capture's facts: rate, the archive's word, no trigger", "4 MHz" in str(cap.get("Rate", {}).get("value"))
+              and cap.get("Archive", {}).get("value") == "not on the archive yet"
+              and str(cap.get("Trigger", {}).get("value", "")).startswith("none"))
+        check("... and the bench's blanks are blanks", all(r["value"] is None for r in secs.get("ON THE BENCH", {}).values()))
+        code, rec, _ = call("GET", f"/api/record?kind=logic&id={CYC_OK}")
+        kg = {r["label"]: r for x in rec.get("sections", []) if x["title"] == "KNOWN GOOD" for r in x["rows"]}
+        check("the known-good capture's own record says it is the reference", code == 200 and any(
+            "this capture is the known-good one" in str(r.get("value")) for r in kg.values()))
+        check("a record of a capture that isn't there -> 404, a bad id -> 400",
+              [call("GET", f"/api/record?kind=logic&id={x}")[0] for x in ("20991231_000000", "..%2Fx")] == [404, 400])
+        json.dump({"result": "off"}, open(f"{T}/send/state.json", "w"))
+        check("an archive switched off: no ARCHIVED word", all(r["archived"] is None for r in call("GET", "/api/logic/captures")[1]))
+
+        print("TRIGGER (v3):")
+        code, st, _ = call("GET", "/api/logic/status")
+        check("status lists the trigger's choices", (st.get("trigger_pre"), st.get("trigger_wait_s")) == ([0, 10, 25, 50], [5, 10, 30, 60]))
+        bad = [call("POST", "/api/logic/capture", {"rate": 4_000_000, "ms": 100, "trigger": t})[0]
+               for t in ({"ch": "D8", "edge": "rise"}, {"ch": "D0", "edge": "both"}, {"ch": "D0", "edge": "rise", "pre": 33}, "D0=r")]
+        check("a trigger that isn't one -> 400 each, nothing queued", bad == [400] * 4 and not call("GET", "/api/logic/status")[1]["busy"])
+        code, req, _ = call("POST", "/api/logic/capture", {"rate": 4_000_000, "ms": 100, "channels": {"D1": "/RD"},
+                                                           "trigger": {"ch": "D1", "edge": "rise", "pre": 10, "wait_s": 30}})
+        st = settle()
+        tid = ((st["status"] or {}).get("result") or {}).get("id", "")
+        check("a good one is queued with its trigger, named from the clip map, and the job files it",
+              code == 202 and req["trigger"] == {"ch": "D1", "signal": "/RD", "edge": "rise", "pre": 10, "wait_s": 30}
+              and st["status"]["state"] == "done" and tid)
+        code, s, _ = call("GET", f"/api/logic/capture/{tid}")
+        check("... its summary carries the trigger and where it is in the file (or None: the fake doesn't trigger)",
+              code == 200 and s["meta"]["trigger"]["signal"] == "/RD" and "trigger_at" in s and "trigger_s" in s)
+        code, rows, _ = call("GET", "/api/logic/captures")
+        check("... and the list row says it was triggered", any(r["id"] == tid and r.get("trigger") for r in rows))
+        code, rec, _ = call("GET", f"/api/record?kind=logic&id={tid}")
+        trow = {r["label"]: r for x in rec.get("sections", []) if x["title"] == "THE CAPTURE" for r in x["rows"]}.get("Trigger", {})
+        check("... and its RECORD says what it waited for", str(trow.get("value", "")).startswith("when /RD rises, 10 % before it"))
 
         print("a capture through the job:")
         bad = [call("POST", "/api/logic/capture", b)[0] for b in (

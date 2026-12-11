@@ -2806,6 +2806,7 @@
       machine: () => S.st && S.st.machine ? {slug: S.st.machine, name: S.st.machine_name || S.st.machine} : null,
       nav: st => { if (st) { S.logic = st; renderNav(); } },
       sheetOpen: () => !$("#sheet").classList.contains("hide"),
+      record: id => openRecord("logic", id),             // a capture's RECORD (LOGIC v3, C2)
     });
     return LG;
   }

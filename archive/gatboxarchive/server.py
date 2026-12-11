@@ -45,6 +45,8 @@ from .tokens import TokenStore
 DEFAULT_MAX_FILE = 400 * 1024 * 1024
 MAX_JSON = 16 * 1024 * 1024
 PART_BODY = 8 * 1024 * 1024
+CAPTURES = SWEEP.CAPTURES            # <ARCHIVE_DISKS>/logic: the deck's LOGIC captures
+CAPTURE_MAX = 4 << 30                # a capture file is far smaller (24 MHz for 2 s is 48 M samples, zipped)
 IDENTITY = "Cf-Access-Jwt-Assertion"          # Cloudflare's documented header; a bare email in another header works too
 SHA = r"[0-9a-f]{64}"
 
@@ -119,10 +121,12 @@ class Archive:
         self.tokens = TokenStore(os.path.join(cfg.data, "tokens.json"))
         # The disk images are an extra: a folder it cannot write (a fresh mount point is root's) must not stop the library, the
         # pages and the apps' reads (the owner's container, 2026-11-17: the whole archive failed to start). The calls say why.
-        self.disks, self.disks_error = None, None
+        self.disks, self.disks_error, self.captures = None, None, None
         if cfg.disks:
             try:
                 self.disks = DiskStore(cfg.disks, cfg.disk_reserve)
+                # LOGIC captures (docs/plans/2026-12-10-logic-v3.md, C4): the same store in a folder of their own, the same rules
+                self.captures = DiskStore(os.path.join(cfg.disks, CAPTURES), cfg.disk_reserve, max_size=CAPTURE_MAX)
             except OSError as e:
                 self.disks_error = f"disk images are off: {cfg.disks} can't be used ({e.strerror or e}); run install.sh, which makes it the service's"
                 print(f"gatbox-archive: {self.disks_error}", file=sys.stderr, flush=True)
@@ -279,8 +283,9 @@ class Handler(BaseHTTPRequestHandler):
             return {"kind": "person", "name": self.identity()[:60]}
         raise Refuse(401, "a valid token is required")
 
-    def deck_at_home(self):
-        """The disk image calls: the private listener and the deck's device token only. On the tunnel they don't exist."""
+    def deck_at_home(self, which="disks"):
+        """The disk image and capture calls: the private listener and the deck's device token only. On the tunnel they don't
+        exist."""
         if self.listener != "private":
             raise Refuse(404, "not found")
         auth = self.headers.get("Authorization", "")
@@ -291,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Refuse(403, f"a {row['role']} may not do that")
         if self.archive.disks is None:
             raise Refuse(503, self.archive.disks_error or "disk images are off here: set ARCHIVE_DISKS in archive.conf and run install.sh")
-        return self.archive.disks
+        return getattr(self.archive, which)
 
     def need(self, who, *kinds):
         if who["kind"] not in kinds:
@@ -395,6 +400,49 @@ def disks_part(h, m, q):
 @route("POST", rf"/api/v1/disks/({SHA})/finish")
 def disks_finish(h, m, q):
     h.json(200, h.deck_at_home().finish(m.group(1)))
+
+
+# --- the deck's LOGIC captures (the home network only; the disk images' rules) -----------------------------------------------
+
+@route("POST", r"/api/v1/captures")
+def captures_begin(h, m, q):
+    store = h.deck_at_home("captures")
+    body = h.json_body()
+    if not isinstance(body, dict):
+        raise Refuse(400, "the body must be an object")
+    h.json(200, store.begin(body.get("sha256"), body.get("size"), body.get("side")))
+
+
+@route("GET", r"/api/v1/captures")
+def captures_list(h, m, q):
+    store = h.deck_at_home("captures")
+    h.json(200, {"captures": store.list(SWEEP.checks(h.archive.cfg.data, "captures")), "damaged": SWEEP.damaged(store.root)})
+
+
+@route("GET", rf"/api/v1/captures/({SHA})")
+def captures_state(h, m, q):
+    h.json(200, h.deck_at_home("captures").state(m.group(1)))
+
+
+@route("PUT", rf"/api/v1/captures/({SHA})/parts/(\d{{1,7}})")
+def captures_part(h, m, q):
+    store = h.deck_at_home("captures")
+    if (h.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/octet-stream":
+        raise Refuse(415, "send application/octet-stream")
+    h.json(200, store.put_part(m.group(1), int(m.group(2)), h.read_body(PART_BODY)))
+
+
+@route("POST", rf"/api/v1/captures/({SHA})/finish")
+def captures_finish(h, m, q):
+    h.json(200, h.deck_at_home("captures").finish(m.group(1)))
+
+
+@route("PUT", rf"/api/v1/captures/({SHA})/side")
+def captures_side(h, m, q):
+    """A stored capture's sidecar again: its label, notes, KNOWN GOOD mark or machine changed on the deck."""
+    store = h.deck_at_home("captures")
+    body = h.json_body()
+    h.json(200, store.set_side(m.group(1), body.get("side") if isinstance(body, dict) else None))
 
 
 def _range(header, size):

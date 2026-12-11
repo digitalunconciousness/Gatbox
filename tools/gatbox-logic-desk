@@ -87,6 +87,7 @@ ROUTES = [
     ("GET", r"/api/logic/view/(?P<id>[^/]+)", "view"),
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", "meta"),
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", "decode"),
+    ("GET", r"/api/logic/compare/(?P<id>[^/]+)", "compare"),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", "sr"),
 ]
 
@@ -199,6 +200,9 @@ def make_handler(args):
 
         def r_decode(self, m, q):
             self.json(200, logic.decode(m["id"], self.body()))
+
+        def r_compare(self, m, q):
+            self.json(200, logic.compare(m["id"], q))
 
         def r_sr(self, m, q):
             p = logic.sr_path(m["id"])
@@ -333,6 +337,7 @@ PAGE = r"""<!doctype html>
     machine: () => null,                     // no current machine on the laptop: FOR starts at unassigned
     nav: () => {},
     sheetOpen: () => !$("#sheet").classList.contains("hide"),
+    record: null,                       // the records are the Pi's (gatbox-web's /api/record): no RECORD on the laptop
   });
   tab.open();
   setInterval(() => tab.refresh(), 5000);

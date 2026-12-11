@@ -174,7 +174,7 @@ def preset_parts(meta, presets=None):
 
 
 def edit(meta, req, presets):
-    """A sidecar with an edit applied (POST /api/logic/meta): label, notes, SWEEP, channel names, a preset (which brings its
+    """A sidecar with an edit applied (POST /api/logic/meta): label, notes, SWEEP, KNOWN GOOD, channel names, a preset (which brings its
     checks, readings, pins, expectations, decoder and channel names; channel names sent in the same request win, so
     a relabel survives choosing the preset). Pure; the machine (a move) is the caller's."""
     m = dict(meta)
@@ -191,6 +191,10 @@ def edit(meta, req, presets):
         if not isinstance(req["sweep"], bool):
             raise ValueError("sweep: true or false")
         m["sweep"] = req["sweep"]
+    if "reference" in req:                    # KNOWN GOOD (LOGIC v3, C1): a good board's capture, for COMPARE
+        if not isinstance(req["reference"], bool):
+            raise ValueError("reference: true or false")
+        m["reference"] = req["reference"]     # when it was marked: the job's (do_meta), so this stays pure
     if "preset" in req:
         pr = presets.get(req["preset"]) if isinstance(req["preset"], str) else None
         if pr is None:
@@ -202,7 +206,7 @@ def edit(meta, req, presets):
 
 def summary_row(meta, sr_path):
     row = {k: meta.get(k) for k in ("id", "label", "machine", "preset", "samplerate", "duration_ms", "samples",
-                                    "created", "short", "example", "source", "clock")}
+                                    "created", "short", "example", "source", "clock", "reference", "trigger")}
     try:
         row["size"] = os.path.getsize(sr_path)
     except OSError:
@@ -367,8 +371,43 @@ def scan(timeout=30):
             "at": time.time()}
 
 
-def capture_args(rate, samples, out):
-    return ["-d", DRIVER, "--config", "samplerate=%d" % int(rate), "--samples", str(int(samples)), "-o", out]
+# TRIGGER (LOGIC v3, C3; docs/plans/2026-12-10-logic-v3.md). fx2lafw has no trigger of its own: libsigrok watches the
+# samples for the edge (a software trigger) and keeps PRE % of the capture from before it (captureratio). The choices are
+# the overnight picks, hers to change.
+TRIGGER_PRE = (0, 10, 25, 50)
+TRIGGER_WAIT_S = (5, 10, 30, 60)
+
+
+def check_trigger(trig, channels=None):
+    """A capture's trigger: {ch: D0..D7, edge: rise|fall, pre: %, wait_s} -> the same, checked, with the channel's signal
+    name from CHANNELS ("" when it has none). None, {} or false: no trigger (the capture starts when asked)."""
+    if trig in (None, False) or trig == {}:
+        return None
+    if not isinstance(trig, dict):
+        raise ValueError("trigger: {ch, edge, pre, wait_s}")
+    ch, edge = trig.get("ch"), trig.get("edge")
+    if not isinstance(ch, str) or not CHANNEL_RE.match(ch):
+        raise ValueError("trigger: ch is one of D0 to D7")
+    if edge not in ("rise", "fall"):
+        raise ValueError("trigger: edge is rise or fall")
+    pre, wait = trig.get("pre", 0), trig.get("wait_s", 10)
+    if isinstance(pre, bool) or not isinstance(pre, int) or pre not in TRIGGER_PRE:
+        raise ValueError("trigger: pre is one of %s %%" % ", ".join(map(str, TRIGGER_PRE)))
+    if isinstance(wait, bool) or not isinstance(wait, int) or wait not in TRIGGER_WAIT_S:
+        raise ValueError("trigger: wait_s is one of %s s" % ", ".join(map(str, TRIGGER_WAIT_S)))
+    sig = (channels or {}).get(ch) if isinstance(channels, dict) else None
+    return {"ch": ch, "signal": sig if isinstance(sig, str) else "", "edge": edge, "pre": pre, "wait_s": wait}
+
+
+def capture_args(rate, samples, out, trigger=None):
+    """sigrok-cli's argv items for a capture (no shell). With a trigger: captureratio for the part kept from before the
+    edge, and --triggers Dn=r|f."""
+    cfg = "samplerate=%d" % int(rate)
+    extra = []
+    if trigger:
+        cfg += ":captureratio=%d" % trigger["pre"]
+        extra = ["--triggers", "%s=%s" % (trigger["ch"], "r" if trigger["edge"] == "rise" else "f")]
+    return ["-d", DRIVER, "--config", cfg, "--samples", str(int(samples))] + extra + ["-o", out]
 
 
 def check_capture(rate, ms):

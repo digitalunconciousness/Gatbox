@@ -627,3 +627,172 @@ def fmt_time(s):
             v = s / div
             return ("%.4g" % v) + " " + unit
     return "%g s" % s
+
+
+# ------------------------------------------------------------------------------------------------ KNOWN GOOD (LOGIC v3)
+COMPARE_OFF = 0.25        # a line's rate, or a check's average latency, this far off the known-good board's is a WARN
+_STATE_WORDS = {"high": "sits HIGH", "low": "sits LOW", "moving": "moves"}
+
+
+def _signals(summary):
+    """{name key: (signal, channel id)} of a capture's summary: each channel by its name, an unnamed one by its id. Two
+    channels sharing a name are left out (which one is which can't be said)."""
+    names = (summary.get("meta") or {}).get("channels") or {}
+    out, dup = {}, set()
+    for ch in summary.get("lines") or {}:
+        nm = names.get(ch) or ch
+        k = _key(nm)
+        if k in out:
+            dup.add(k)
+        out[k] = (nm, ch)
+    for k in dup:
+        out.pop(k, None)
+    return out
+
+
+def _off(here, ref):
+    return isinstance(here, (int, float)) and isinstance(ref, (int, float)) and ref > 0 and abs(here - ref) / ref > COMPARE_OFF
+
+
+def _per_s(x):
+    for div, unit in ((1e6, " M"), (1e3, " k"), (1, "")):
+        if abs(x) >= div or div == 1:
+            return ("%.3g" % (x / div)) + unit
+
+
+def compare(this, ref):
+    """KNOWN GOOD (docs/plans/2026-12-10-logic-v3.md, C1): a capture's summary against a known-good board's (both as
+    gatboxweb/logic.py summary() makes them). Lines are matched by signal name, so two captures clipped in another order
+    still compare line for line. Nothing here says a board is good: the verdict is MATCHES (no finding) or DIFFERS.
+
+    -> {verdict, bad, warn, same, findings: [{level: bad|warn|info, area, text}], only_here, only_ref, ranges}"""
+    out = {"verdict": "MATCHES", "bad": 0, "warn": 0, "same": 0, "findings": [], "only_here": [], "only_ref": [], "ranges": []}
+
+    def find(level, area, text):
+        out["findings"].append({"level": level, "area": area, "text": text})
+        if level in ("bad", "warn"):
+            out[level] += 1
+
+    mt, mr = this.get("meta") or {}, ref.get("meta") or {}
+    if (mt.get("preset") or "") != (mr.get("preset") or ""):
+        find("info", "preset", "different presets (%s here, %s on the known-good board): compared by signal name"
+             % (mt.get("preset") or "none", mr.get("preset") or "none"))
+    A, B = _signals(this), _signals(ref)
+    said = set()                                  # lines already reported stuck: their READINGS bit isn't said again
+    # a data line's edge rate follows the values on it (a gun's aim moves them), and READINGS compares its bit: no rate verdict
+    data = {_key(b.get("signal")) for cap in (this, ref) for st in cap.get("readings") or [] for b in st.get("bits") or []
+            if b.get("signal")}
+    for k in sorted(set(A) | set(B)):
+        if k not in A:
+            out["only_ref"].append(B[k][0])
+            continue
+        if k not in B:
+            out["only_here"].append(A[k][0])
+            continue
+        (nm, ca), (_, cb) = A[k], B[k]
+        sa = ((this.get("lines") or {}).get(ca) or {}).get("state")
+        sb = ((ref.get("lines") or {}).get(cb) or {}).get("state")
+        if sa != sb and sa in _STATE_WORDS and sb in _STATE_WORDS:
+            find("bad", "line", "%s %s here; it %s on the known-good board" % (nm, _STATE_WORDS[sa], _STATE_WORDS[sb]))
+            said.add(k)
+            continue
+        ra = ((this.get("measure") or {}).get(ca) or {}).get("rate_per_s")
+        rb = ((ref.get("measure") or {}).get(cb) or {}).get("rate_per_s")
+        if sa == "moving" and k not in data and _off(ra, rb):
+            find("warn", "rate", "%s rises %s times a second here, %s on the known-good board" % (nm, _per_s(ra), _per_s(rb)))
+        else:
+            out["same"] += 1
+    if out["only_here"] or out["only_ref"]:
+        find("info", "clips", "not on both: " + "; ".join(
+            x for x in ("clipped here only: " + ", ".join(out["only_here"]) if out["only_here"] else "",
+                        "on the known-good board only: " + ", ".join(out["only_ref"]) if out["only_ref"] else "") if x))
+
+    rc = {c.get("name"): c for c in ref.get("checks") or [] if c.get("name")}
+    for c in this.get("checks") or []:
+        r = rc.get(c.get("name"))
+        if r is None:
+            continue
+        nm = c.get("name")
+        if c.get("error") or r.get("error") or c.get("not_clipped") or r.get("not_clipped"):
+            find("info", "check", "%s: not judged on both, so not compared" % nm)
+            continue
+        fh, fr = c.get("fail") or 0, r.get("fail") or 0
+        nh = (c.get("pass") or 0) + fh + (c.get("warn") or 0)
+        nr = (r.get("pass") or 0) + fr + (r.get("warn") or 0)
+        la, lb = (c.get("lat") or {}).get("avg"), (r.get("lat") or {}).get("avg")
+        if fh and not fr and nr:
+            find("bad", "check", "%s: %d of %d fail here; all %d pass on the known-good board" % (nm, fh, nh, nr))
+        elif fh and fr:
+            find("info", "check", "%s fails on the known-good board too (%d of %d there, %d of %d here)" % (nm, fr, nr, fh, nh))
+        elif _off(la, lb):
+            find("warn", "check", "%s: %s on average here, %s on the known-good board" % (nm, fmt_time(la), fmt_time(lb)))
+        else:
+            out["same"] += 1
+
+    rr = {s.get("name"): s for s in ref.get("readings") or [] if s.get("name")}
+    for s in this.get("readings") or []:
+        r = rr.get(s.get("name"))
+        if r is None:
+            continue
+        nm = s.get("name")
+        if s.get("error") or r.get("error"):
+            find("info", "reading", "%s: %s, so not compared" % (nm, s.get("error") or "nothing read on the known-good board"))
+            continue
+        new_flags = [f for f in s.get("flags") or [] if f not in (r.get("flags") or [])]
+        for f in new_flags:
+            find("bad", "reading", "%s: %s here, not on the known-good board" % (nm, f))
+        if not new_flags:                         # a new ALL ZERO already says every bit is stuck: one line, not eight
+            rb = {b.get("signal"): b for b in r.get("bits") or []}
+            for b in s.get("bits") or []:
+                o = rb.get(b.get("signal"))
+                if not o or _key(b.get("signal")) in said:
+                    continue
+                if b.get("stuck") is not None and (o.get("n0") or 0) > 0 and (o.get("n1") or 0) > 0:
+                    find("bad", "reading", "%s: %s always %d here; it changes on the known-good board" % (nm, b["signal"], b["stuck"]))
+                else:
+                    out["same"] += 1
+        rs = {x.get("name"): x for x in r.get("slots") or []}
+        for x in s.get("slots") or []:
+            o = rs.get(x.get("name"))
+            if o and x.get("n") and o.get("n"):
+                out["ranges"].append({"set": nm, "slot": x.get("name"), "here": [x.get("min"), x.get("max")],
+                                      "ref": [o.get("min"), o.get("max")]})
+    if out["bad"] or out["warn"]:
+        out["verdict"] = "DIFFERS"
+    return out
+
+
+def reference_order(caps, this_id, preset, machine):
+    """The known-good captures COMPARE offers for a capture (rows as logicio.list_captures gives them): the same preset
+    first, the same machine's before other machines', newest first; then every other one, newest first. The capture
+    itself is never one of them."""
+    refs = [c for c in caps if c.get("reference") and c.get("id") != this_id]
+    same = [c for c in refs if (c.get("preset") or "") == (preset or "")]
+    rest = [c for c in refs if (c.get("preset") or "") != (preset or "")]
+    newest = lambda lst: sorted(lst, key=lambda c: c.get("id") or "", reverse=True)  # noqa: E731
+    return newest([c for c in same if c.get("machine") == machine]) + newest([c for c in same if c.get("machine") != machine]) \
+        + newest(rest)
+
+
+def trigger_point(cap, trig):
+    """The sample a triggered capture's edge is at (LOGIC v3, C3), or None. libsigrok's software trigger fires on the
+    first matching edge after the capture starts and keeps up to PRE % of the samples from before it, so that edge is the
+    first one of its kind in the file, at or before PRE % of the way in (earlier when the edge came before that much was
+    kept). With PRE 0 the file starts on the sample after the edge: the line starts at the edge's level and the mark is
+    sample 0. Anything else (no such edge where it should be) is None: the file doesn't show where it fired."""
+    if not isinstance(trig, dict) or trig.get("edge") not in ("rise", "fall"):
+        return None
+    c = cap.channels.get(trig.get("ch"))
+    if not c or not cap.nsamples:
+        return None
+    want = 1 if trig["edge"] == "rise" else 0
+    p = cap.nsamples * int(trig.get("pre") or 0) // 100
+    slack = max(2, cap.nsamples // 1000)
+    lvl = c["init"]
+    for e in c["edges"]:
+        lvl ^= 1
+        if lvl == want:
+            return e if e <= p + slack else None
+        if e > p + slack:
+            break
+    return 0 if p <= slack and c["init"] == want else None

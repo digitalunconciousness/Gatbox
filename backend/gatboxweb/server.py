@@ -655,6 +655,10 @@ def api_logic_meta(h, m, q):
     h.json(202, req)
 
 
+def api_logic_compare(h, m, q):
+    h.json(200, logic.compare(m["id"], q))
+
+
 def api_logic_decode(h, m, q):
     h.json(200, logic.decode(m["id"], h.body()))
 
@@ -787,7 +791,7 @@ def api_writes(h, m, q):
 
 
 def api_record(h, m, q):
-    """GET /api/record?kind=&id=: the printable record of one procedure (a session, a dump, a burn or a disk job)."""
+    """GET /api/record?kind=&id=: the printable record of one procedure (a session, a dump, a burn, a disk job or a LOGIC capture)."""
     h.json(200, writelog.record(q1(q, "kind"), q1(q, "id")))
 
 
@@ -1298,6 +1302,7 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/logic/view/(?P<id>[^/]+)", api_logic_view),
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", api_logic_meta),
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", api_logic_decode),
+    ("GET", r"/api/logic/compare/(?P<id>[^/]+)", api_logic_compare),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", get_logic_sr),
     ("GET", r"/api/disk", api_disk_get),
     ("GET", r"/api/disk/images", api_disk_images),

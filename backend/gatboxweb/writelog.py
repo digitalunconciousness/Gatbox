@@ -17,7 +17,7 @@ from .live import LIVE
 from .meter import Bad
 
 DUMP_KEY = re.compile(r"^dump:([A-Za-z0-9][A-Za-z0-9_-]{0,63})/([A-Za-z0-9][A-Za-z0-9._-]{0,80}\.bin)$")
-RECORD_KINDS = ("session", "dump") + W.KINDS
+RECORD_KINDS = ("session", "dump", "logic") + W.KINDS
 
 
 def _burns():
@@ -84,6 +84,17 @@ def record(kind, key):
             raise Bad(404, f"no session {key!r}")
         J = report.summary(key, live=key == LIVE.name and LIVE.logging())
         return R.session(J, key, _names({J.get("machine")}))
+    if kind == "logic":                               # a LOGIC capture (docs/plans/2026-12-10-logic-v3.md, C2)
+        from . import logic as LG
+        S = LG.summary(key)
+        mach = S["meta"].get("machine")
+        try:
+            pname = (LG.presets().get(S["meta"].get("preset") or "") or {}).get("name")
+        except Bad:
+            pname = None
+        arc, cmp = LG.archived(), LG.compare(key, {})
+        return R.capture(S, cmp, _names({mach} | {r.get("machine") for r in cmp.get("refs") or []}),
+                         labels=LG.settings()["labels"], preset_name=pname, archived=None if arc is None else bool(arc.get(key)))
     if kind == "dump":
         side = _side(key)
         return R.dump(side, key, _names({side.get("machine") or key[5:].split("/", 1)[0]}))

@@ -32,6 +32,7 @@ from .meter import Bad, resolved
 # about 40 MB; the Pi is slower. A denser capture shows its first part and says so (truncated), and the .sr
 # download holds all of it for PulseView.
 MAX_EDGES = 500_000
+SEND_STATE = "/var/lib/gatbox-disk-send"      # gatbox-disk-send's state: which captures the archive has (LOGIC v3, C4)
 CACHE_N = 2                    # parsed captures kept: the one on screen and the one before it
 LABEL_MAX = 80
 
@@ -77,6 +78,7 @@ def status():
             "status": _read("status.json"), "spool": os.path.isdir(config.LOGIC_SPOOL), "dir": config.LOGIC,
             "rates": logicio.RATES, "durations_ms": logicio.DURATIONS_MS, "max_samples": logicio.MAX_SAMPLES,
             "max_ms": {str(r): ms for r, ms in logicio.MAX_MS.items()},          # per rate: what the tab offers
+            "trigger_pre": logicio.TRIGGER_PRE, "trigger_wait_s": logicio.TRIGGER_WAIT_S,
             "max_edges": MAX_EDGES, "clipcheck": _clipcheck(), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
             "labels": settings()["labels"]}
 
@@ -164,7 +166,7 @@ def scan_request():
 
 
 def capture_request(body):
-    """POST /api/logic/capture {preset, rate, ms, label, machine, channels}. The capture's id comes back in the "logic"
+    """POST /api/logic/capture {preset, rate, ms, label, machine, channels, sweep, trigger}. The capture's id comes back in the "logic"
     event when the job has filed it (status.result.id); the reply here is the queued request."""
     if not isinstance(body, dict):
         raise Bad(400, "expected a JSON object")
@@ -188,6 +190,13 @@ def capture_request(body):
               "machine": _machine(body), "sweep": sweep}
     if channels is not None:
         fields["channels"] = logicio.clean_channels(channels)
+    try:                                         # TRIGGER (v3, C3): the signal's name from this capture's clip map
+        trig = logicio.check_trigger(body.get("trigger"), fields.get("channels")
+                                     if channels is not None else (presets().get(preset) or {}).get("channels"))
+    except ValueError as e:
+        raise Bad(400, str(e))
+    if trig:
+        fields["trigger"] = trig
     return _queue(fields)
 
 
@@ -224,12 +233,12 @@ def meta(cid):
 
 
 def meta_request(cid, body):
-    """POST /api/logic/meta/<id> {label?, notes?, channels?, preset?, machine?}: checked here against the capture as it
+    """POST /api/logic/meta/<id> {label?, notes?, channels?, preset?, sweep?, reference?, machine?}: checked here against the capture as it
     is, then done by the job (the archive is its). The analyzer needn't be there."""
     if not isinstance(body, dict):
         raise Bad(400, "expected a JSON object")
     m = meta(cid)
-    edits = {k: body[k] for k in ("label", "notes", "channels", "preset", "sweep") if k in body}
+    edits = {k: body[k] for k in ("label", "notes", "channels", "preset", "sweep", "reference") if k in body}
     try:
         logicio.edit(m, edits, presets() if "preset" in edits else {})
     except ValueError as e:
@@ -274,7 +283,8 @@ def summary(cid):
     names = m.get("channels") or {}
     parts = logicio.preset_parts(m)
     lines = L.line_states(cap)
-    return {"meta": m, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
+    at = L.trigger_point(cap, m.get("trigger"))
+    return {"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
             "checks": L.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
             "readings": L.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
@@ -314,6 +324,42 @@ def decode(cid, body):
         raise Bad(400, f"the decoder said: {e}")
 
 
+def compare(cid, q):
+    """GET /api/logic/compare/<id>[?ref=<id>]: this capture against a known-good one (docs/plans/2026-12-10-logic-v3.md, C1).
+    The references offered: every capture marked KNOWN GOOD, the same preset first (the same machine's before others'),
+    newest first. Without ?ref the first is used. -> {ref, refs, result}; ref None and refs [] when there is none. ?list=1
+    names them without comparing (no capture is parsed): what the tab asks when a capture opens."""
+    m = meta(cid)
+    refs = L.reference_order(logicio.list_captures(config.LOGIC), cid, m.get("preset"), m.get("machine"))
+    want = (q.get("ref") or [None])[0]
+    if want:
+        ref = next((r for r in refs if r["id"] == want), None)
+        if ref is None:
+            raise Bad(404, f"{want} isn't a known-good capture")
+    else:
+        ref = refs[0] if refs else None
+    short = lambda r: {k: r.get(k) for k in ("id", "label", "machine", "preset", "created", "samplerate", "duration_ms")}  # noqa: E731
+    if ref is None:
+        return {"ref": None, "refs": [], "result": None}
+    if (q.get("list") or [""])[0] == "1":
+        return {"ref": short(ref), "refs": [short(r) for r in refs], "result": None}
+    return {"ref": short(ref), "refs": [short(r) for r in refs], "result": L.compare(summary(cid), summary(ref["id"]))}
+
+
+def archived():
+    """{capture id: True} for the captures gatbox-disk-send has seen the archive store (its state.json), or None when the
+    deck has no archive (the job has never run, or its archive.conf is empty)."""
+    try:
+        with open(os.path.join(os.environ.get("GATBOX_DISK_SEND_STATE", SEND_STATE), "state.json"), encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(st, dict) or st.get("result") == "off":
+        return None
+    caps = st.get("captures") if isinstance(st.get("captures"), dict) else {}
+    return {cid: True for cid, c in caps.items() if isinstance(c, dict) and c.get("stored")}
+
+
 def sr_path(cid):
     """GET /logic/<id>.sr: the file itself (find() keeps it inside the archive)."""
     return _find(cid)[1]
@@ -323,9 +369,13 @@ def captures(q):
     """GET /api/logic/captures[?machine=slug]: newest first. "unassigned" lists the captures filed under no machine."""
     m = (q.get("machine") or [None])[0]
     try:
-        return logicio.list_captures(config.LOGIC, None if m is None else "" if m == "unassigned" else m)
+        rows = logicio.list_captures(config.LOGIC, None if m is None else "" if m == "unassigned" else m)
     except ValueError as e:
         raise Bad(400, str(e))
+    arc = archived()
+    for r in rows:
+        r["archived"] = None if arc is None else bool(arc.get(r["id"]))
+    return rows
 
 
 def watch():

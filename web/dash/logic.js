@@ -61,7 +61,7 @@
       names: {}, spec: "",
       view: {a: 0, b: 1}, data: null, fetching: false, pending: false,
       cursors: [], next: 0, namedOnly: true, bits: false, failNav: {}, pane: "checks",
-      job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1,
+      job: null, last: null, stepAt: 0, tick: null, poll: null, dec: null, decAt: -1, ended: [],
       sweep: false, lights: "check", stAt: 0, mapKey: "", rdAt: {}, sparks: [],
     };
     // A channel's label: the sticker's 1 to 8 (D0 = 1, an assumption until the owner's GPIO17 test reads it off the
@@ -199,6 +199,30 @@
       if (k == null) return;
       L.ms = +k; renderCapture();
     }
+    // TRIGGER (LOGIC v3, C3): the capture waits for one line's edge. An older gatbox-web lists no choices: no button.
+    const trigOK = () => !!(L.st && L.st.trigger_pre && L.st.trigger_wait_s);
+    const trigName = t => L.names[t.ch] || lab(t.ch);
+    async function pickTrigger() {
+      const t = L.trig;
+      const ch = await host.choose("Trigger", "The capture waits for an edge on this line, then keeps some of what came before " +
+                                   "it. NO TRIGGER starts at once.",
+                                   [["", "NO TRIGGER", !t]].concat(CH.map(c => [c, L.names[c] ? `${L.names[c]} · ${lab(c)}` : lab(c),
+                                                                                 !!t && t.ch === c])));
+      if (ch == null) return;
+      if (ch === "") { L.trig = null; renderCapture(); return; }
+      const nm = L.names[ch] || lab(ch);
+      const edge = await host.choose(`Trigger on ${nm}`, "Which edge starts it?",
+                                     [["rise", "RISE (low to high)", !!t && t.edge === "rise"], ["fall", "FALL (high to low)", !!t && t.edge === "fall"]]);
+      if (edge == null) return;
+      const pre = await host.choose("Before the edge", "How much of the capture comes from before the edge.",
+                                    L.st.trigger_pre.map(p => [String(p), p ? `${p} %` : "NONE", !!t && t.pre === p]));
+      if (pre == null) return;
+      const wait = await host.choose("How long to wait", `If ${nm} doesn't ${edge} in this time, the capture stops and says so.`,
+                                     L.st.trigger_wait_s.map(s => [String(s), `${s} s`, (t ? t.wait_s : 10) === s]));
+      if (wait == null) return;
+      L.trig = {ch, edge, pre: +pre, wait_s: +wait};
+      renderCapture();
+    }
     async function pickLabel() {
       const v = await host.keypad({title: "Name this capture (what it shows, e.g. U12 ADC)", max: 80, value: L.label});
       if (v == null) return;
@@ -208,6 +232,12 @@
       const b = btn(on ? "SWEEP: YES" : "SWEEP: NO", on ? "on" : null, f);
       b.setAttribute("aria-pressed", on ? "true" : "false");
       b.title = "The inputs moved while it captured (a gun swept across the screen, a knob turned)";
+      return b;
+    }
+    function goodBtn(on, f) {
+      const b = btn(on ? "KNOWN GOOD: YES" : "KNOWN GOOD: NO", on ? "on" : null, f);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.title = "A good board's capture: COMPARE measures other captures of this kind against it";
       return b;
     }
     function renderCapture() {
@@ -220,10 +250,19 @@
       add(cCap, pb, what);
       const rr = el("div", "btnrow lg-two");
       add(rr, btn(L.rate ? fmtRate(L.rate) : "RATE", null, pickRate), btn(L.ms ? fmtMs(L.ms) : "LENGTH", null, pickMs));
+      if (trigOK()) {
+        const tb = btn("", L.trig ? "on" : null, pickTrigger);
+        tb.appendChild(el("span", "lg-clamp", L.trig ? `${trigName(L.trig)} ${L.trig.edge === "rise" ? "↑" : "↓"}` : "TRIGGER"));
+        tb.setAttribute("aria-label", L.trig ? `Trigger: ${trigName(L.trig)} ${L.trig.edge}s` : "Trigger: none");
+        rr.appendChild(tb);
+      }
       cCap.appendChild(rr);
       const n = (L.rate || 0) * (L.ms || 0) / 1000, over = !!n && L.ms > maxMs(L.rate);
       cCap.appendChild(el("div", over ? "bad" : "mut", !n ? "" : over ? `${fmtRate(L.rate)} holds ${fmtMs(maxMs(L.rate))} at most: shorten it or lower the rate`
                                                                     : `${fmtM(n)} samples, one per ${fmtT(1 / L.rate)}`));
+      if (L.trig && trigOK())
+        cCap.appendChild(el("div", "cy", `Waits up to ${L.trig.wait_s} s for ${trigName(L.trig)} to ${L.trig.edge}` +
+                                         (L.trig.pre ? `; ${L.trig.pre} % from before it` : "")));
       cCap.appendChild(forRow());
       // SWEEP only where a preset reads values: it says the inputs moved during the capture, so a reading that never
       // changes is flagged (READINGS)
@@ -291,6 +330,7 @@
     async function doCapture() {
       const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(),
                     channels: Object.assign({}, L.names), sweep: L.sweep};
+      if (L.trig && trigOK()) body.trigger = Object.assign({}, L.trig);
       L.last = null;
       try {
         const r = await api("POST", "/capture", body);
@@ -328,11 +368,14 @@
     async function pollStatus() {
       L.poll = null;
       try { onStatus(await api("GET", "/status")); } catch (e) { /* the next poll or event */ }
-      if (L.job) L.poll = setTimeout(pollStatus, 1000);
+      if (!L.poll && (L.job || (L.st && L.st.busy))) L.poll = setTimeout(pollStatus, 1000);
     }
     function onStatus(st) {
-      L.st = st; L.stAt = Date.now();
       const s = st.status, j = L.job;
+      // A poll's answer can land after the event that said this job ended, and still show it running. It is older than
+      // what the page holds: taken, it would follow the finished job again and hold CLIP CHECK and CAPTURE off.
+      if (s && s.job && s.state === "running" && L.ended.includes(s.job)) return;
+      L.st = st; L.stAt = Date.now();
       if (!j && st.busy && s && s.state === "running" && s.job) {
         follow(s.job, s.op, s.id);                        // a job this page didn't start (the phone, or before a reload)
       }
@@ -343,6 +386,9 @@
       clearInterval(L.tick);
       if (L.job && L.job.op === "capture")
         L.tick = setInterval(() => { if (L.fill) L.fill.style.width = Math.round(progress() * 100) + "%"; }, 250);
+      // Busy with no job followed (a request not claimed yet, or a finished job's claim not yet let go): ask again in
+      // 1 s rather than wait for the next event or the 5 s refresh.
+      if (!L.job && st.busy && !L.poll) L.poll = setTimeout(pollStatus, 1000);
       renderStatus(); renderCapture();
       const lt = lights(), key = [st.labels, lt ? lt.src + (lt.age != null ? Math.floor(lt.age / 30) : "") : "", (st.clipcheck || {}).epoch].join("|");
       if (key !== L.mapKey) renderMap();
@@ -350,6 +396,7 @@
     function finished(s) {
       const j = L.job;
       L.job = null; L.stepAt = 0;
+      L.ended = [j.id].concat(L.ended).slice(0, 8);
       clearTimeout(L.poll); clearInterval(L.tick);
       if (j.op === "capture") {
         L.last = s;
@@ -508,6 +555,9 @@
         add(top, el("b", null, c.label || c.id),
             c.short ? el("span", "tag bad", "SHORT") : null,
             c.source === "laptop" ? el("span", "tag cy", "LAPTOP") : null,
+            c.reference ? el("span", "tag ok", "GOOD") : null,
+            c.trigger ? el("span", "tag cy", "TRIG") : null,
+            c.archived ? el("span", "tag mut", "ARCHIVED") : null,
             c.example ? el("span", "tag mut", "EXAMPLE") : null);
         add(b, top, el("div", "mut", `${when(c.created)} · ${fmtRate(c.samplerate)} · ${fmtMs(c.duration_ms || 0)}` +
                                       (L.all ? " · " + (c.machine || "unassigned") : "")));
@@ -527,15 +577,94 @@
       L.spec = m.decoder || (presetOf(m.preset) || {}).decoder || L.spec;
       if (!(same && keepView)) {
         L.cursors = []; L.next = 0; L.failNav = {}; L.dec = null; L.decAt = -1; L.data = null; L.rdAt = {};
+        if (L.pane === "compare") L.pane = "checks";
         L.lights = "cap";
         // a capture with readings and no timing checks opens on READINGS, and one without readings leaves it
         if (!(d.checks || []).length && (d.readings || []).length && L.pane === "checks") L.pane = "readings";
         else if (L.pane === "readings" && !(d.readings || []).length) L.pane = "checks";
       }
       empty.classList.add("hide");
+      if (!same) L.cmp = null;
       renderMap(); renderCaps(); renderCapture(); renderPane(); paintTools();
       if (same && keepView) { draw(); fetchView(); } else fit();
       readout();
+      loadCompare(!!(same && L.cmp && L.cmp.full));          // which known-good captures there are (a full compare when one is shown)
+    }
+
+    // ------------------------------------------------------------------------------------------- KNOWN GOOD (LOGIC v3, C1)
+    // A good board's capture, marked in INFO, and this one compared with it line by line, by signal name. The list of
+    // references comes when a capture opens (nothing parsed); the comparison when COMPARE asks for it (both parsed).
+    async function loadCompare(full) {
+      if (!L.cur) return;
+      const id = L.cur.meta.id, pick = L.cmpPick && L.cmpPick.for === id ? L.cmpPick.ref : null;
+      const q = full ? (pick ? "?ref=" + encodeURIComponent(pick) : "") : "?list=1";
+      L.cmpBusy = full;
+      let r;
+      try { r = await api("GET", "/compare/" + encodeURIComponent(id) + q); } catch (e) { r = {error: msg(e)}; }
+      L.cmpBusy = false;
+      if (!L.cur || L.cur.meta.id !== id) return;
+      r.id = id; r.full = full;
+      if (full || !L.cmp || L.cmp.id !== id || !L.cmp.full) L.cmp = r;   // a list never replaces a comparison
+      if (L.pane === "checks" || L.pane === "compare") renderPane();
+    }
+    function openCompare() { L.pane = "compare"; renderPane(); }
+    // CHECKS opens with this line when a known-good capture of this kind is on file.
+    function goodLine() {
+      const c = L.cmp;
+      if (!c || c.id !== L.cur.meta.id || !c.ref) return null;
+      if ((c.ref.preset || "") !== (L.cur.meta.preset || "")) return null;   // another kind of signal: COMPARE in INFO only
+      const r = c.full && c.result;
+      const v = !r ? ["KNOWN GOOD ON FILE", "cy"] : r.verdict === "MATCHES" ? ["MATCHES KNOWN GOOD", "ok"]
+        : r.bad ? [`DIFFERS FROM KNOWN GOOD: ${r.bad}`, "bad"] : [`KNOWN GOOD: ${r.warn} TO LOOK AT`, "warn"];
+      const row = el("div", "lg-row lg-good");
+      add(row, el("span", "lg-verdict " + v[1], v[0]), el("span", "mut", c.ref.label || c.ref.id), btn("COMPARE", null, openCompare));
+      return row;
+    }
+    function paneCompare() {
+      const back = el("div", "btnrow lg-row");
+      add(back, btn("BACK TO CHECKS", null, () => { L.pane = "checks"; renderPane(); }));
+      pane.appendChild(back);
+      const c = L.cmp;
+      if (c && c.id === L.cur.meta.id && c.error) { pane.appendChild(el("div", "bad", c.error)); return; }
+      if (c && c.id === L.cur.meta.id && !c.ref) {
+        pane.appendChild(el("div", "mut", "No known-good capture to compare with. Open a capture of a good board of this kind " +
+                                          "and mark it: INFO → KNOWN GOOD."));
+        return;
+      }
+      if (!c || c.id !== L.cur.meta.id || !c.full) {
+        pane.appendChild(el("div", "mut", "Comparing with the known-good capture…"));
+        if (!L.cmpBusy) loadCompare(true);
+        return;
+      }
+      const r = c.result, ref = c.ref;
+      const head = el("div", "lg-row");
+      add(head, el("span", "mut", "vs KNOWN GOOD"), el("b", null, ref.label || ref.id),
+          el("span", "mut", `${when(ref.created)} · ${ref.machine || "unassigned"}`));
+      if ((c.refs || []).length > 1)
+        head.appendChild(btn("OTHER…", null, async () => {
+          const k = await host.pickFrom("Compare with which known-good capture?",
+            c.refs.map(x => ({key: x.id, title: x.label || x.id, sub: `${when(x.created)} · ${x.machine || "unassigned"} · ${x.preset || "no preset"}`,
+                              find: [x.id, (x.label || "").toLowerCase(), x.machine || ""]})), ref.id);
+          if (k == null || k === ref.id) return;
+          L.cmpPick = {for: L.cur.meta.id, ref: k};
+          L.cmp = null; renderPane();
+        }));
+      pane.appendChild(head);
+      const v = r.verdict === "MATCHES" ? ["MATCHES: no difference in what both captures show", "ok"]
+        : ["DIFFERS: " + [r.bad ? `${r.bad} difference${r.bad === 1 ? "" : "s"}` : "", r.warn ? `${r.warn} to look at` : ""]
+            .filter(Boolean).join(", "), r.bad ? "bad" : "warn"];
+      pane.appendChild(el("div", "lg-verdict " + v[1], v[0]));
+      const list = el("div", "lg-issues");
+      for (const f of r.findings) list.appendChild(el("div", f.level === "info" ? "mut" : f.level, f.text));
+      if (r.findings.length) pane.appendChild(list);
+      pane.appendChild(el("div", "mut", `${r.same} line${r.same === 1 ? "" : "s"}, check${r.same === 1 ? "" : "s"} and bits the same.`));
+      if ((r.ranges || []).length) {
+        pane.appendChild(el("h3", null, "READINGS: THE RANGES (a gun's aim moves these: no verdict)"));
+        const g = el("div", "lg-kv");
+        for (const x of r.ranges)
+          add(g, el("div", "mut", `${x.set} · ${x.slot}`), el("div", null, `${x.here[0]} to ${x.here[1]} here · ${x.ref[0]} to ${x.ref[1]} known good`));
+        pane.appendChild(g);
+      }
     }
 
     // ------------------------------------------------------------------------------------------- the waveform
@@ -680,6 +809,14 @@
         ctx.restore();
       });
       ctx.font = `${small}px 'Share Tech Mono', monospace`;
+      if (L.cur.trigger_at != null) {                          // TRIGGER (v3): where the edge it waited for is
+        const x = Math.round(xOf(L.cur.trigger_at)) + .5;
+        if (x >= G && x <= w) {
+          ctx.strokeStyle = "#ffb74d"; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(x, AXIS - 6); ctx.lineTo(x, h); ctx.stroke();
+          ctx.fillStyle = "#ffb74d"; ctx.fillText("T", x + 3, AXIS + 2 * small);
+        }
+      }
       L.cursors.forEach((s, i) => {
         const x = Math.round(xOf(s)) + .5;
         if (x < G || x > w) return;
@@ -694,6 +831,11 @@
       const sr = L.cur.samplerate, c = L.cursors;
       clear(ro);
       ro.appendChild(document.createTextNode("view " + fmtT((L.view.b - L.view.a) / sr)));
+      if (L.cur.trigger_s != null) {
+        const tb = el("b", "warn", "T " + fmtT(L.cur.trigger_s));
+        tb.title = "The trigger's edge, worked out from the file: sigrok doesn't record where it fired";
+        add(ro, document.createTextNode(" · "), tb);
+      }
       if (c.length) add(ro, document.createTextNode(" · "), el("b", "cy", "A " + fmtT(c[0] / sr)));
       if (c.length > 1) {
         const dt = Math.abs(c[1] - c[0]) / sr;
@@ -768,7 +910,8 @@
           return;
         }
       }
-      ({checks: paneChecks, readings: paneReadings, measure: paneMeasure, decode: paneDecode, info: paneInfo})[L.pane]();
+      ({checks: paneChecks, readings: paneReadings, measure: paneMeasure, decode: paneDecode, info: paneInfo,
+        compare: paneCompare})[L.pane]();
     }
     // The capture's lines against what its signal expects (C6): "/WR should move but is stuck HIGH: hook off its leg?"
     function issuesBox() {
@@ -789,6 +932,8 @@
     }
     function paneChecks() {
       const c = L.cur, checks = c.checks || [];
+      const gl = goodLine();
+      if (gl) pane.appendChild(gl);
       const ib = issuesBox();
       if (ib) pane.appendChild(ib);
       if (!checks.length) {
@@ -1073,6 +1218,12 @@
         ["length", fmtT(L.cur.duration_s)], ["from", m.source], ["device", m.device], ["command", m.command],
         ["took", m.took_s != null ? m.took_s + " s" : ""], ["notes", m.notes],
         ["sweep", m.sweep ? "yes: the inputs moved while it captured" : ""],
+        ["known good", m.reference ? "yes: COMPARE measures other captures against this one" : ""],
+        ["trigger", m.trigger ? `${m.trigger.signal || lab(m.trigger.ch)} ${m.trigger.edge === "rise" ? "rising" : "falling"}, ` +
+                    `${m.trigger.pre} % before it, waited up to ${m.trigger.wait_s} s` +
+                    (L.cur.trigger_s != null ? ` · T at ${fmtT(L.cur.trigger_s)}, worked out from the file (sigrok doesn't record where it fired)`
+                                               : " · the edge not found in the file") : ""],
+        ["archive", (() => { const r = L.caps.find(x => x.id === m.id); return r && r.archived != null ? (r.archived ? "on the archive" : "not on the archive yet") : ""; })()],
         ["clip check", m.clipcheck ? `${ago(m.clipcheck.age_s || 0)} before it: ` +
           ((m.clipcheck.issues || []).length ? m.clipcheck.issues.join(" · ") : "every line as the signal expects") : ""],
         ["sigrok", m.sigrok_cli],
@@ -1096,7 +1247,10 @@
             const p = await host.pickMachine("File this capture under which machine?", true);
             if (p) edit({machine: p.slug || "unassigned"});
           })),
-          lock(sweepBtn(!!m.sweep, () => edit({sweep: !m.sweep}))));
+          lock(sweepBtn(!!m.sweep, () => edit({sweep: !m.sweep}))),
+          lock(goodBtn(!!m.reference, () => edit({reference: !m.reference}))),
+          btn("COMPARE", null, openCompare),
+          host.record ? btn("RECORD", null, () => host.record(m.id)) : null);
       pane.appendChild(acts);
       if (!BOX) {                                  // the kiosk has no way back from a download
         const a = el("a", "btnlink", "DOWNLOAD THE .sr (opens in PulseView)");

@@ -107,6 +107,11 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   pure half (what is due, the words), shared with the archive's own sweep. SWEEP NOW (SYSTEM, the Pi's own screen) leaves `now.json`
   in `/var/spool/gatbox-disk-sweep`. REFERENCES (`gatboxlib/refs.py`): a sidecar's `reference` mark (gatbox-disk's `reference` op)
   and the CHDs; CHECK AGAINST THE REFERENCES is gatbox-disk's `refcheck` op, a read. A reference the sweep distrusts is left out.
+- PRIVACY (`docs/plans/2026-12-11-privacy-mode.md`): SYSTEM → Privacy, for filming the screen. gatbox-web keeps the switch
+  (`gatboxweb/privacy.py`, `privacy.json` in its state directory, `/api/privacy`, `event: privacy`; a phone may switch it) and
+  serves `index.html` with `html.priv` while it is on. dash.js's PRIVACY block swaps private values for ••• (by place, `PV_SEL`
+  and `.pv`, and by shape, `PV_RULES`, through a MutationObserver that runs only while it is on) and the CSS blurs a disk image's
+  pictures. A new private value goes in a `pv()` span or under `PV_SEL`; the roster, machines, hub names and readings stay visible.
 - The original Phase 1 script and its payload are in `docs/history/`.
 - Installs need `sudo`, which asks for a password: the owner runs the install command herself.
 
@@ -212,6 +217,10 @@ the bootstrap, CLAUDE.md, the plan/progress and journal entries.
 Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail flight recorder) done and in use:
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
+
+**PRIVACY, built 2026-12-11 on `privacy-mode`, not merged.** SYSTEM → Privacy covers the dashboard's private values while the
+screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,
+a PRIVACY ON mark (at the header's right end).
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's
 word).** What the T2 gun board's job (2026-12-09) showed the tab lacked: checks by signal name, READINGS, the T2

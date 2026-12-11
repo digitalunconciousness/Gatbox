@@ -274,6 +274,17 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       then), read that image again from its start and matched it, then verified `_chd/carnevil.chd`: the first complete
       pass, all nine images and the CHD good. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
       images and stored files), 11 min 11 s of CPU, 59 MB at most; nothing moved to `damaged/`.
+- [ ] **PRIVACY** (the owner, 2026-12-11: a filter to turn on in the settings for filming the screen; design note
+      `docs/plans/2026-12-11-privacy-mode.md`; built 2026-12-11 on `privacy-mode`, **not merged, not installed**). SYSTEM →
+      Privacy, OFF / ON: while it is on, every open page (the 7" and a phone) shows ••• for IP and MAC addresses, web and
+      email addresses, host names, Wi-Fi network names, drive serials, the names, folders and text inside a disk image and
+      people's names on records, blurs the pictures from a disk image, and shows PRIVACY ON at the right end of the header. The
+      roster, the machines, the hub names and the readings stay (her answer). gatbox-web keeps it (`privacy.json` in its
+      state directory) and tells every page (`event: privacy`); a page opened while it is on arrives covered. A phone may
+      switch it (her answer). It covers the dashboard only, not the desktop, a terminal or the address bar. New routes:
+      `GET`/`POST /api/privacy`. No system config: one new file in the MANIFEST (`gatboxweb/privacy.py`).
+      [x] code and tests [ ] merged [ ] installed [ ] a look at it on the 7" and a phone, with a recording.
+      Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` DASHCOUNT (SYSTEM and FILES, on and off).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

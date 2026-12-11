@@ -480,6 +480,22 @@ check "touchtest: no taps, a tap that isn't numbers, or too many -> 400" '[ "$(a
 for i in 1 2 3 4 5 6 7 8 9 10 11; do api POST /api/touchtest "{\"w\":1024,\"h\":600,\"taps\":$TAPS}" > /dev/null; done
 check "touchtest: the last ten runs are kept" '[ "$(api GET /api/touchtest)" = 200 ] && [ "$(js "len(d[\"runs\"])")" = 10 ]'
 
+echo "PRIVACY (SYSTEM's switch for filming the screen; it changes what a page shows, nothing else):"
+check "GET /api/privacy: off until someone turns it on"  '[ "$(api GET /api/privacy)" = 200 ] && [ "$(js "d[\"on\"], d[\"at\"]")" = "False None" ]'
+check "/dash/ arrives plain while it is off"     'curl -fs "$B/dash/" | grep -q "^<html lang=\"en\">$"'
+curl -sN "$B/api/rail/live?backlog=0" > "$T/sse-priv" & echo $! > "$T/sse-priv.pid"
+waitfor 'grep -q "^event: hello" "$T/sse-priv"' 30
+check "POST {on: true}: kept, with when"         '[ "$(api POST /api/privacy "{\"on\":true}")" = 200 ] && [ "$(js "d[\"on\"], isinstance(d[\"at\"], int)")" = "True True" ] && [ "$(js2 "$T/ctrl/privacy.json" "d[\"on\"]")" = True ]'
+check "every open page hears it (event: privacy)" 'waitfor "grep -A1 \"^event: privacy\" \"$T/sse-priv\" | grep -q \"\\\"on\\\": true\"" 30'
+kill "$(cat "$T/sse-priv.pid")"; rm -f "$T/sse-priv.pid"
+check "a page opened now starts covered (html.priv in the page itself)" 'curl -fs "$B/dash/" | grep -q "^<html lang=\"en\" class=\"priv\">$" && curl -fs "$B/dash/index.html" | grep -q "class=\"priv\""'
+check "the dashboard's scripts are sent as they are" 'curl -fs "$B/dash/dash.js" | cmp -s - "$REPO/web/dash/dash.js"'
+check "/api/system carries the switch"           '[ "$(api GET /api/system)" = 200 ] && [ "$(js "d[\"privacy\"][\"on\"]")" = True ]'
+check "anything but true or false -> 400, and the switch stays" '[ "$(api POST /api/privacy "{\"on\":1}")" = 400 ] && [ "$(api POST /api/privacy "{}")" = 400 ] && [ "$(api POST /api/privacy "[]")" = 400 ] && [ "$(api GET /api/privacy)" = 200 ] && [ "$(js "d[\"on\"]")" = True ]'
+check "POST {on: false}: off, and a page arrives plain again" '[ "$(api POST /api/privacy "{\"on\":false}")" = 200 ] && [ "$(js "d[\"on\"]")" = False ] && curl -fs "$B/dash/" | grep -q "^<html lang=\"en\">$"'
+check "the log says who turned it which way"    'grep -q "privacy: on" "$T/web.log" && grep -q "privacy: off" "$T/web.log"'
+check "a broken privacy.json reads as off"       'echo "{oops" > "$T/ctrl/privacy.json" && [ "$(api GET /api/privacy)" = 200 ] && [ "$(js "d[\"on\"]")" = False ] && rm -f "$T/ctrl/privacy.json"'
+
 check "server log: no errors"                 '! grep -q "Traceback\|error on\|^live: \|^warm-up: " "$T/web.log"'
 
 echo "web api: $pass passed, $fail failed"

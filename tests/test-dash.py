@@ -1258,6 +1258,50 @@ def main():
               "not configured" in q(f"(({hubcard}) || {{}}).textContent || ''"))
         check("devices: NOT FITTED cards greyed", q("document.querySelectorAll('#dv-grid .notfit').length") == 3)
 
+        print("PRIVACY (SYSTEM's switch for filming the screen, the owner, 2026-12-11):")
+        priv = "document.documentElement.classList.contains('priv')"
+        mark = "getComputedStyle(document.querySelector('#h-priv')).display"
+        bar = "getComputedStyle(document.querySelector('#viewer .vw-top'), '::after').content"
+        addrs = [a for a in _lan_addrs() if a.count(".") == 3]
+        check("system: a Privacy card above the tiles, OFF lit, and no PRIVACY ON mark",
+              q("!!document.querySelector('#sy-priv') && document.querySelector('#sy-priv-off').classList.contains('on')"
+                " && !document.querySelector('#sy-priv-on').classList.contains('on')") and not q(priv) and q(mark) == "none")
+        check("... and while it is off the saved network shows", "HomeNetwork" in q(wtext))
+        click("#sy-priv-on")
+        check("ON: gatbox-web keeps it, the page is covered, PRIVACY ON at the end of the header and of the viewer's and a sheet's title bar, ON lit",
+              settles(c, priv, 10) and api("GET", "/api/privacy")["on"] is True and q(mark) != "none"
+              and text("#h-priv") == "PRIVACY ON" and q(bar) == '"PRIVACY ON"'
+              and q("document.querySelector('#sy-priv-on').classList.contains('on')") and q(BOX_SMALL) == [])
+        check("... the Wi-Fi card's networks read \u2022\u2022\u2022 (saved and in range)",
+              settles(c, f"{wtext}.includes('\u2022\u2022\u2022') && !{wtext}.includes('HomeNetwork')", 10))
+        ipv4 = "/\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b/.test(document.body.textContent)"
+        check("... no Wi-Fi name and nothing shaped like an address anywhere on the page, header and Network tile included",
+              settles(c, "!document.body.textContent.includes('HomeNetwork')", 10)
+              and not any(a in q("document.body.textContent") for a in addrs) and not q(ipv4))
+        time.sleep(6)                                  # the 5 s repaint draws every tile again, with the values in it
+        check("... and still none after the repaint", "HomeNetwork" not in q("document.body.textContent")
+              and not any(a in q("document.body.textContent") for a in addrs) and not q(ipv4) and q(priv))
+        check("... the readings, the machines and the tabs stay", "\u2022" not in text("#m-value") and "\u2022" not in text("#nav")
+              and "METER" in text("#nav"))
+        q("(() => { const d = document.createElement('div'); d.id = 'pv-t';"
+          " d.textContent = 'from 192.0.2.7 (fe80::1c2:abff:fe00:1, dc:a6:32:01:02:03) to https://hub.example.com/api at 20:58:12, drive serial WD-WCAM9123456';"
+          " document.querySelector('#v-system').appendChild(d); return true; })()")
+        check("... a value that turns up in a message is caught by its shape: addresses, a web address, a serial; a time is not",
+              settles(c, "(document.querySelector('#pv-t') || {}).textContent === 'from \u2022\u2022\u2022 (\u2022\u2022\u2022, \u2022\u2022\u2022) to \u2022\u2022\u2022 at 20:58:12, drive serial \u2022\u2022\u2022'", 10))
+        q("document.querySelector('#pv-t').textContent = 'now 198.51.100.4'; true")
+        check("... and text written into it later is covered again", settles(c, "document.querySelector('#pv-t').textContent === 'now \u2022\u2022\u2022'", 10))
+        shot("21a-privacy-system")
+        click("#sy-priv-off")
+        check("OFF: everything comes back, and the mark goes", settles(c, "!" + priv, 10) and q(mark) == "none" and q(bar) == "none"
+              and settles(c, f"{wtext}.includes('HomeNetwork')", 10) and text("#pv-t") == "now 198.51.100.4"
+              and q("document.querySelectorAll('.pv-on').length") == 0 and api("GET", "/api/privacy")["on"] is False)
+        q("document.querySelector('#pv-t').remove(); true")
+        api("POST", "/api/privacy", {"on": True})
+        check("turned on from somewhere else (a phone): this page follows at once", settles(c, priv, 10)
+              and settles(c, "!document.body.textContent.includes('HomeNetwork')", 10))
+        api("POST", "/api/privacy", {"on": False})
+        check("... and off again", settles(c, "!" + priv, 10) and settles(c, "document.body.textContent.includes('HomeNetwork')", 10))
+
         print("several hubs (Phase 8):")
         # gatbox-sync's state for two hubs: ALPHA (the default, no capabilities) lists our machines, BRAVO takes jobs
         # and lists a customer machine known by model, plus one of ours, which makes that one a conflict.
@@ -2103,7 +2147,25 @@ def main():
             q("document.querySelector('#vw-next').click()")
             check("NEXT: the folder's other photo, and the title follows it",
                   settles(c, "document.querySelector('#vw-title').textContent === 'red.png' && document.querySelector('#vw-page').textContent === '2 / 2' && document.querySelector('#vw-img').complete", 40))
+            api("POST", "/api/privacy", {"on": True})
+            check("PRIVACY on: the photo out of the image is blurred and its name reads \u2022\u2022\u2022",
+                  settles(c, "document.documentElement.classList.contains('priv')", 10)
+                  and q("getComputedStyle(document.querySelector('#vw-img')).filter").startswith("blur(")
+                  and settles(c, "document.querySelector('#vw-title').textContent === '\u2022\u2022\u2022'", 10))
+            shot("27b-files-privacy-photo")
             q("document.querySelector('#vw-close').click()")
+            check("... the grid: each thumbnail blurred, each name \u2022\u2022\u2022, the volume and the folders in the breadcrumbs too (ALL IMAGES and the image's own label stay)",
+                  settles(c, f"{imgs_js}.length === 2", 15)
+                  and q(f"{imgs_js}.every(i => getComputedStyle(i).filter.startsWith('blur('))")
+                  and q("[...document.querySelectorAll('#dk-body .dk-cn')].every(n => n.textContent === '\u2022\u2022\u2022')")
+                  and "2019" not in text("#dk-body .dk-crumbs") and "Photos" not in text("#dk-body .dk-crumbs")
+                  and "ALL IMAGES" in text("#dk-body .dk-crumbs") and "BROWSE-EXT" in text("#dk-body .dk-crumbs"))
+            shot("27c-files-privacy-grid")
+            api("POST", "/api/privacy", {"on": False})
+            check("PRIVACY off: the names come back and the pictures are sharp",
+                  settles(c, "!document.documentElement.classList.contains('priv')", 10)
+                  and settles(c, "[...document.querySelectorAll('#dk-body .dk-cn')].map(n => n.textContent).sort().join() === 'IMG_0001.jpg,red.png'", 10)
+                  and q(f"{imgs_js}.every(i => getComputedStyle(i).filter === 'none')") and "2019" in text("#dk-body .dk-crumbs"))
             check("CLOSE: the grid again", settles(c, f"{imgs_js}.length === 2", 15))
             # The owner's card, 2026-11-16: thumbnails showed for a frame and left empty boxes. The store's free space moves with every
             # thumbnail written to it, the 5 s poll redrew the tab when it did, and every redraw made new blank <img> elements.

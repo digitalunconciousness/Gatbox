@@ -101,6 +101,10 @@ def main():
         r.read()
         c.close()
         check("POST /control from the phone's own page: Start/Stop still works (303)", r.status == 303)
+        check("POST /api/privacy (PRIVACY on or off: the owner, 2026-12-11, a phone may)",
+              phone("POST", "/api/privacy", {"on": True}) == 200 and phone("POST", "/api/privacy", {"on": False}) == 200)
+        check("... and from another site's page: 403", call("POST", "/api/privacy", {"on": True}, src="127.0.0.2",
+                                                            headers={"Origin": "http://evil.example"})[0] == 403)
 
         print("a change sent by another site's page (CSRF) is refused, even the phone's own")
         evil = {"Origin": "http://evil.example"}

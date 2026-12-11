@@ -21,8 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from . import (browse, captures, config, devices, disk, dump, games, hubgames, hubs, libconflicts, libsource, libsync_api, logic,
-               mame, mame_request, manual_request, manuals, meter, orders, phone, report, rom_check, romsync, roster,
-               sessions, system, titles, wifi, writelog)
+               mame, mame_request, manual_request, manuals, meter, orders, phone, privacy, report, rom_check, romsync,
+               roster, sessions, system, titles, wifi, writelog)
 from .live import LIVE
 from .meter import Bad
 
@@ -263,6 +263,8 @@ def get_dash(h, m, q):
         return h.not_found()
     ctype = {"html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8",
              "css": "text/css; charset=utf-8", "svg": "image/svg+xml"}[name.rsplit(".", 1)[1]]
+    if name == "index.html" and privacy.on():       # PRIVACY: the page starts covered, before any script has asked
+        body = body.replace(b'<html lang="en">', b'<html lang="en" class="priv">', 1)
     h.send(200, body, ctype, cache="no-cache")        # small files on a LAN: always check, so installs show at once
 
 
@@ -282,7 +284,19 @@ def dash_version():
 
 def api_system(h, m, q):
     h.json(200, dict(system.snapshot(), client={"local": h.is_local()},      # local = the Pi's own screen
-                     dash_version=dash_version()))
+                     dash_version=dash_version(), privacy=privacy.state()))
+
+
+def api_privacy_get(h, m, q):
+    h.json(200, privacy.state())
+
+
+def api_privacy_post(h, m, q):
+    """PRIVACY on or off. Every open page follows the event; it changes what they show, nothing else."""
+    s = privacy.set_request(h.body())
+    h.log_line(f"privacy: {'on' if s['on'] else 'off'}")
+    h.json(200, s)
+    LIVE.emit("privacy", s)
 
 
 def api_meter(h, m, q):
@@ -1218,7 +1232,7 @@ def api_live(h, m, q):
 PHONE_WRITES = {post_control, api_mark, api_session_new, api_session_stop, api_profile_put, api_alarm_put, api_machine_put,
                 api_captures_post, api_manuals_upload, api_disk_checklist_post,
                 api_logic_scan, api_logic_capture_post, api_logic_meta, api_logic_decode, api_logic_clipcheck,
-                api_logic_settings}
+                api_logic_settings, api_privacy_post}
 
 ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     # phone view
@@ -1282,6 +1296,8 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("POST", r"/api/logic/capture", api_logic_capture_post),
     ("POST", r"/api/logic/clipcheck", api_logic_clipcheck),
     ("POST", r"/api/logic/settings", api_logic_settings),
+    ("GET", r"/api/privacy", api_privacy_get),
+    ("POST", r"/api/privacy", api_privacy_post),
     ("GET", r"/api/logic/capture/(?P<id>[^/]+)", api_logic_capture),
     ("GET", r"/api/logic/view/(?P<id>[^/]+)", api_logic_view),
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", api_logic_meta),

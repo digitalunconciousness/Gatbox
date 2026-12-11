@@ -165,6 +165,7 @@ backend/gatboxweb/orders.py                     /usr/local/lib/gatbox/gatboxweb/
 backend/gatboxweb/hubs.py                       /usr/local/lib/gatbox/gatboxweb/hubs.py               644
 backend/gatboxweb/hubgames.py                   /usr/local/lib/gatbox/gatboxweb/hubgames.py           644
 backend/gatboxweb/writelog.py                   /usr/local/lib/gatbox/gatboxweb/writelog.py           644
+backend/gatboxweb/privacy.py                    /usr/local/lib/gatbox/gatboxweb/privacy.py            644
 web/dash/index.html                             /usr/local/share/gatbox-web/dash/index.html           644
 web/dash/dash.css                               /usr/local/share/gatbox-web/dash/dash.css             644
 web/dash/dash.js                                /usr/local/share/gatbox-web/dash/dash.js              644

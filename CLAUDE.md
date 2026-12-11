@@ -114,6 +114,11 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   pure half (what is due, the words), shared with the archive's own sweep. SWEEP NOW (SYSTEM, the Pi's own screen) leaves `now.json`
   in `/var/spool/gatbox-disk-sweep`. REFERENCES (`gatboxlib/refs.py`): a sidecar's `reference` mark (gatbox-disk's `reference` op)
   and the CHDs; CHECK AGAINST THE REFERENCES is gatbox-disk's `refcheck` op, a read. A reference the sweep distrusts is left out.
+- PRIVACY (`docs/plans/2026-12-11-privacy-mode.md`): SYSTEM → Privacy, for filming the screen. gatbox-web keeps the switch
+  (`gatboxweb/privacy.py`, `privacy.json` in its state directory, `/api/privacy`, `event: privacy`; a phone may switch it) and
+  serves `index.html` with `html.priv` while it is on. dash.js's PRIVACY block swaps private values for ••• (by place, `PV_SEL`
+  and `.pv`, and by shape, `PV_RULES`, through a MutationObserver that runs only while it is on) and the CSS blurs a disk image's
+  pictures. A new private value goes in a `pv()` span or under `PV_SEL`; the roster, machines, hub names and readings stay visible.
 - The original Phase 1 script and its payload are in `docs/history/`.
 - Installs need `sudo`, which asks for a password: the owner runs the install command herself.
 
@@ -221,11 +226,16 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
-**LOGIC v3, built 2026-12-10 on `logic-v3`, not merged.** The owner's ask that day: keep
+**PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), not installed yet.** SYSTEM → Privacy covers the dashboard's private values while the
+screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,
+a PRIVACY ON mark (at the header's right end). No system config. Still to do: the install (the bootstrap) and a look at it on
+the 7" and a phone, with a test recording.
+
+**LOGIC v3, built 2026-12-10 on `logic-v3`, merged 2026-12-11 (#117), not installed yet.** The owner's ask that day: keep
 working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the
 choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network
 only) were made overnight and are marked in the spec. No system config. Still to do: Task 0 A to C on the Pi (BRINGUP;
-nothing waits on them), the merge and the install (the bootstrap, and `archive/install.sh` on the archive),
+nothing waits on them), the install (the bootstrap, and `archive/install.sh` on the archive),
 then Task 0 D to F, which need v3 installed: TRIGGER, COMPARE and RECORD, and the archive send on real hardware.
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's

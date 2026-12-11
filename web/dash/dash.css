@@ -347,6 +347,16 @@ html.box table.cf-t{font-size:15px}
   border-radius:8px;background:var(--bg2);border:1px solid var(--cyan);color:var(--fg);font:16px var(--mono);
   box-shadow:0 0 14px rgba(125,250,255,.25)}
 #toast.warn{border-color:var(--warn)}#toast.bad{border-color:var(--bad)}
+/* PRIVACY (SYSTEM): a covered value reads ••• (dash.js swaps its text, so nothing is left to read back); the pictures
+   out of a disk image are blurred and clipped to their own box. PRIVACY ON sits at the right end of the header, and of a
+   sheet's or the viewer's title bar while one covers the header: in the row, so it never lies over a control. */
+.pv-on{color:var(--mut)!important;letter-spacing:.1em}
+html.priv .dk-files img,html.priv #viewer.vw-priv #vw-img{filter:blur(24px);clip-path:inset(0)}
+#h-priv{display:none}
+html.priv #h-priv{display:inline-block}
+html.priv .pane-head::after,html.priv .vw-top::after{content:"PRIVACY ON";flex:none;padding:2px 7px;border:1px solid var(--cyan);
+  border-radius:4px;color:var(--cyan);font:12px/1.3 var(--mono);box-shadow:0 0 8px var(--cyan)}
+#sy-priv p{margin:8px 0 0}
 /* SHUT DOWN's last screen, over everything */
 #kx-off{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;align-items:center;justify-content:center;
   text-align:center;padding:24px}
@@ -407,6 +417,7 @@ html.box nav button{min-height:56px}
 html.box nav button small,html.box .act small,html.box #m-saved,html.box .tag,html.box .sect pre,html.box .stat span,
 html.box .stat i,html.box table.t th,html.box .fld>span,html.box button.cite,html.box .quote{font-size:14px}
 html.box h3{font-size:15px}
+html.box .pane-head::after,html.box .vw-top::after{font-size:14px}
 html.box #toast{top:calc(var(--safe-y) + 4px);bottom:auto;max-width:calc(100% - 2 * var(--safe-x) - 40px);
   pointer-events:none;font-size:17px}
 /* One keyboard, one size, wherever it opens: a fixed block (5 rows of 50 px; the number pad's 4 rows share the same

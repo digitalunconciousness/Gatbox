@@ -48,6 +48,128 @@
   }
   const fail = e => toast(String(e.message || e), "bad", 6000);
 
+  // --- PRIVACY (the owner, 2026-12-11) ------------------------------------------------------------------------------
+  // SYSTEM's switch for filming the screen. While it is on, every open page (the 7" and a phone alike) covers what would
+  // give away a network or someone's data, and shows PRIVACY ON at the right end of the header. Covered: IP and MAC addresses, web and email
+  // addresses, host names, Wi-Fi network names (this Pi's and the ones in range), drive serials, the names, text and
+  // pictures inside a disk image (FILES), and people's names on records. Left as they are (her answer): the roster, the
+  // machines, the hub names, every reading. gatbox-web keeps the switch (rule 10): index.html arrives with html.priv set.
+  //
+  // Text is swapped for DOTS, not blurred, because blurred short text can be read back; pictures are blurred. A value is
+  // covered by where it is (PV_SEL: .pv, or a FILES name) or by what it looks like (pvRules), so one that turns up in a
+  // message or a toast is caught too. The text comes back when the switch goes off. Printing prints what is on screen.
+  const DOTS = "•••";
+  const PV_SEL = [".pv", ".dk-files .dk-fn > b", ".dk-files .dk-path", ".dk-files .dk-cn", ".dk-files .dk-snip", ".dk-files .dk-text",
+                  ".dk-files .dk-crumbs > button:nth-child(n+3)", "#viewer.vw-priv #vw-title"].join(", ");
+  const PV = {on: document.documentElement.classList.contains("priv"), ssids: new Set(), ssidRe: null, mo: null};
+  const txt = s => document.createTextNode(s);
+  const pv = v => el("span", "pv", v == null ? "" : String(v));     // one private value inside a line of text
+  // [regex, the value is group 2 after a prefix in group 1, a check on the match]. No lookbehind: an older phone's
+  // Safari can't parse it, and a parse error would stop the whole dashboard.
+  const PV_TLD = "com|net|org|io|dev|app|me|co|us|uk|de|ca|au|nz|info|xyz|cloud|tech|site|online|local|lan|home|internal|arpa";
+  const PV_RULES = [
+    [/\b(?:https?|wss?|ftp):\/\/[^\s"'<>]+/gi],
+    [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g],
+    [/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}(?:\/\d{1,2})?\b/g],
+    [/\b[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}\b/g],
+    // IPv6: two colons or more, and "::", a hex letter or four colons, so a time (20:58:12) is never one
+    [/(^|[^\w:.])([0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:\/\d{1,3})?)(?![\w:.])/g, true,
+     m => /[0-9a-f]/i.test(m) && (m.includes("::") || /[a-f]/i.test(m) || (m.match(/:/g) || []).length >= 4)],
+    [new RegExp(`\\b[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.(?:${PV_TLD})\\b`, "gi")],
+    [/(\bserial\s+)(\S*\d\S*)/gi, true],                         // a drive's "serial WD-WCC4…" in a record or a message
+  ];
+  function pvRanges(s) {
+    const r = [];
+    for (const [re, pre, ok] of PV.ssidRe ? PV_RULES.concat([[PV.ssidRe, true]]) : PV_RULES) {
+      re.lastIndex = 0;
+      for (let m; (m = re.exec(s));) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        const v = pre ? m[2] : m[0], at = m.index + (pre ? m[1].length : 0);
+        if (!ok || ok(v)) r.push([at, at + v.length]);
+      }
+    }
+    r.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const x of r) { const l = out[out.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else out.push(x); }
+    return out;
+  }
+  // Swap E's content for DOTS, keeping what it held. Code that writes into a covered value (a header that redraws) puts
+  // real text back, and the observer covers it again before the screen is drawn.
+  function pvCover(e) {
+    const kids = Array.from(e.childNodes);
+    if (e._pvDot && kids.length === 1 && kids[0] === e._pvDot) return;
+    const had = e._pvDot && kids.includes(e._pvDot) ? e._pvKids : [];
+    e._pvKids = had.concat(kids.filter(n => n !== e._pvDot));
+    e._pvDot = e._pvDot || txt(DOTS);
+    e.replaceChildren(e._pvDot);
+    e.classList.add("pv-on");
+  }
+  function pvUncover(e) {
+    if (e._pvDot && e.childNodes.length === 1 && e.firstChild === e._pvDot) e.replaceChildren(...e._pvKids);
+    e._pvKids = e._pvDot = null;
+    e.classList.remove("pv-on");
+  }
+  function pvText(t) {
+    const p = t.parentElement;
+    if (!p || p.namespaceURI !== "http://www.w3.org/1999/xhtml" || p.closest("script, style, #h-priv")) return;
+    const host = p.closest(PV_SEL);
+    if (host) return pvCover(host);
+    const s = t.nodeValue, rs = s ? pvRanges(s) : [];
+    if (!rs.length) return;
+    const f = document.createDocumentFragment();
+    let at = 0;
+    for (const [a, b] of rs) {
+      if (a > at) f.appendChild(txt(s.slice(at, a)));
+      const sp = pv(s.slice(a, b));
+      f.appendChild(sp);
+      pvCover(sp);
+      at = b;
+    }
+    if (at < s.length) f.appendChild(txt(s.slice(at)));
+    t.replaceWith(f);
+  }
+  function pvWalk(root) {
+    if (root.nodeType === 3) return pvText(root);
+    if (root.nodeType !== 1) return;
+    const host = root.closest(PV_SEL);
+    if (host) return pvCover(host);
+    root.querySelectorAll(PV_SEL).forEach(pvCover);
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), ts = [];
+    for (let n; (n = w.nextNode());) ts.push(n);
+    ts.forEach(pvText);
+  }
+  function pvSeen(recs) {
+    for (const r of recs) {
+      if (r.type === "characterData") pvText(r.target);
+      else r.addedNodes.forEach(n => { if (n.isConnected) pvWalk(n); });
+    }
+  }
+  function pvSet(on) {
+    PV.on = !!on;
+    document.documentElement.classList.toggle("priv", PV.on);
+    if (PV.on) {
+      pvWalk(document.body);
+      if (!PV.mo) {
+        PV.mo = new MutationObserver(pvSeen);
+        PV.mo.observe(document.body, {childList: true, subtree: true, characterData: true});
+      }
+    } else {
+      if (PV.mo) { PV.mo.disconnect(); PV.mo = null; }
+      document.querySelectorAll(".pv-on").forEach(pvUncover);
+    }
+    const b = $("#sy-priv-on"), o = $("#sy-priv-off");
+    if (b) { b.classList.toggle("on", PV.on); o.classList.toggle("on", !PV.on); }
+  }
+  // The Wi-Fi network names this page has seen. GATBOX is the box's own hotspot, its name printed everywhere.
+  function pvSsids(names) {
+    let added = false;
+    for (const n of names) if (n && n.length >= 3 && n !== "GATBOX" && !PV.ssids.has(n)) { PV.ssids.add(n); added = true; }
+    if (!added) return;
+    const esc = [...PV.ssids].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    PV.ssidRe = new RegExp(`(^|[^\\w])(${esc.join("|")})(?![\\w])`, "g");
+    if (PV.on) pvWalk(document.body);
+  }
+
   // --- helpers ------------------------------------------------------------------------------
   const logging = () => !!S.file && S.last && (Date.now() - S.lastAt) / 1000 < LIVE_S;
   const prof = () => (S.st && S.st.profile) || {};
@@ -122,6 +244,7 @@
     on("manuals", x => { if (S.view === "library" && x.slug === mnSlug()) loadManuals(); });
     on("library", () => { LB.data = null; if (S.view === "library") loadManuals(); });
     on("state", st => onState(st));
+    on("privacy", p => pvSet(p.on));
     on("heartbeat", () => { S.connected = true; renderHeader(); });
     es.addEventListener("resync", () => { es.close(); setTimeout(connect, 300); });
     es.onopen = () => { S.connected = true; renderHeader(); };
@@ -237,11 +360,12 @@
       b.textContent = {ntp: "NTP", rtc: "RTC", unverified: "UNVERIFIED"}[src] || src.toUpperCase();
       b.className = "badge " + ({ntp: "ok", rtc: "cy", unverified: "warn"}[src] || "mut");
       const n = sys.network || {}, net = $("#h-net");
-      if (n.hotspot && n.hotspot.active) { net.textContent = `HOTSPOT ${n.hotspot.ssid || "GATBOX"} ${n.hotspot.address || ""}`; net.className = "cy"; }
-      else if (n.wifi) { net.textContent = `WIFI ${n.wifi.ssid} ${(n.wifi.ipv4 || [])[0] || ""}`; net.className = "mut"; }
+      if (n.hotspot && n.hotspot.active) { net.replaceChildren(txt("HOTSPOT " + (n.hotspot.ssid || "GATBOX") + " "), pv(n.hotspot.address || "")); net.className = "cy"; }
+      else if (n.wifi) { net.replaceChildren(txt("WIFI "), pv(n.wifi.ssid), txt(" "), pv((n.wifi.ipv4 || [])[0] || "")); net.className = "mut"; }
       else {
         const eth = (n.interfaces || []).find(i => i.ipv4 && i.ipv4.length);
-        net.textContent = eth ? `${eth.name.toUpperCase()} ${eth.ipv4[0]}` : "OFFLINE"; net.className = eth ? "mut" : "warn";
+        if (eth) net.replaceChildren(txt(eth.name.toUpperCase() + " "), pv(eth.ipv4[0])); else net.textContent = "OFFLINE";
+        net.className = eth ? "mut" : "warn";
       }
     }
   }
@@ -447,14 +571,14 @@
     return keys;
   }
 
-  function keypad({title, max, number, value, keep}) {
+  function keypad({title, max, number, value, keep, secret}) {
     return sheet(title, (pane, done) => {
       let txt = value || "";
       // A long text (a complaint, a note) gets two lines; either way the field follows the cursor, so the end of what
       // is being typed is always the part on screen.
       const field = el("div", "kp-field" + ((max || 40) > 80 ? " long" : ""));
       const show = () => {
-        field.textContent = txt; field.appendChild(el("span", "cur"));
+        field.textContent = secret && PV.on ? "\u2022".repeat(txt.length) : txt; field.appendChild(el("span", "cur"));
         field.scrollLeft = field.scrollWidth; field.scrollTop = field.scrollHeight;
       };
       pane.appendChild(field);
@@ -1366,6 +1490,9 @@
       const d = await api("GET", "/api/system");
       const wasLocal = S.local;
       S.sys = d; S.local = !!(d.client && d.client.local);
+      const nw = d.network || {};
+      pvSsids([nw.wifi && nw.wifi.ssid, nw.hotspot && nw.hotspot.ssid]);
+      if (d.privacy && d.privacy.on !== PV.on) pvSet(d.privacy.on);
       if (wasLocal !== S.local) {            // the controls are the Pi's own screen's: a view drawn before this answer redraws
         if (S.view === "disk") renderDisk();
         else if (S.view === "library") loadManuals();
@@ -1389,7 +1516,7 @@
       const c = el("div", "card " + (cls || ""));
       c.appendChild(el("h2", null, title));
       const dl = el("dl", "kv");
-      for (const [k, v, vc] of rows) if (v != null) add(dl, el("dt", null, k), el("dd", vc || null, String(v)));
+      for (const [k, v, vc] of rows) if (v != null) add(dl, el("dt", null, k), v instanceof Node ? add(el("dd", vc || null), v) : el("dd", vc || null, String(v)));
       c.appendChild(dl);
       G.appendChild(c);
       return c;
@@ -1413,9 +1540,9 @@
       ["charging", r.charging || "?", r.charging === "off" ? "ok" : "bad"]]);
     const n = d.network || {};
     tile("Network", [
-      ["Wi-Fi", n.wifi ? `${n.wifi.ssid} (${n.wifi.device})` : "not connected"],
-      ["hotspot", n.hotspot && n.hotspot.active ? `${n.hotspot.ssid || "GATBOX"} ${n.hotspot.address || ""}` : "off (comes up when no known Wi-Fi)"],
-      ...(n.interfaces || []).map(i => [i.name, i.ipv4.length ? i.ipv4.join(", ") : (i.up ? "up, no address" : "down")])]);
+      ["Wi-Fi", n.wifi ? add(el("span"), pv(n.wifi.ssid), txt(` (${n.wifi.device})`)) : "not connected"],
+      ["hotspot", n.hotspot && n.hotspot.active ? add(el("span"), txt(`${n.hotspot.ssid || "GATBOX"} `), pv(n.hotspot.address || "")) : "off (comes up when no known Wi-Fi)"],
+      ...(n.interfaces || []).map(i => [i.name, i.ipv4.length ? pv(i.ipv4.join(", ")) : (i.up ? "up, no address" : "down")])]);
     tile("Storage", Object.entries(d.disk || {}).map(([k, v]) =>
       [k, v ? `${v.used_pct}% used · ${(v.free / 1e9).toFixed(1)} GB free` : "no folder yet: made with the first one", v && v.used_pct > 90 ? "bad" : null]));
     const lb = d.library || {}, sz = n => n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${Math.round(n / 1e3)} KB` : `${n || 0} B`;
@@ -1448,7 +1575,7 @@
     const hb = d.hub;
     const ago = t => t ? `${Math.max(0, Math.round(Date.now() / 1000 - t) / 60).toFixed(0)} min ago` : "never";
     const hubRows = h => [
-      ["reachable", h.ok ? (h.url || "yes") : (h.error || "no"), h.ok ? "ok" : "bad"],
+      ["reachable", h.ok ? (h.url ? pv(h.url) : "yes") : (h.error || "no"), h.ok ? "ok" : "bad"],
       ["queued", h.queued === 0 ? "nothing waiting" : `${h.queued} session${h.queued === 1 ? "" : "s"}`,
        h.queued ? "warn" : null],
       ["last run", ago(h.at)],
@@ -1475,7 +1602,7 @@
     // readable from the network and these are not: a join needs someone at the box, and the
     // saved list goes with it. On anything but the Pi's own screen the card says why.
     const wcard = tile("Wi-Fi", [["on", (d.network && d.network.wifi)
-      ? `${d.network.wifi.ssid} (${d.network.wifi.device})`
+      ? add(el("span"), pv(d.network.wifi.ssid), txt(` (${d.network.wifi.device})`))
       : ((d.network && d.network.hotspot && d.network.hotspot.active)
          ? "the GATBOX hotspot" : "nothing"),
       (d.network && d.network.wifi) ? "ok" : "warn"]]);
@@ -1488,6 +1615,7 @@
       const paint = w => {
         clear(body);
         const p = w.pending;
+        pvSsids([...(w.saved || []), ...((w.in_range && w.in_range.ssids) || []), p && p.ssid, w.last && w.last.ssid, w.last && w.last.where]);
         if (p && p.stale) wifiStuck = p;
         const working = p && !p.stale;
         if (working) {
@@ -1525,7 +1653,7 @@
           body.appendChild(el("h3", null, "Saved"));
           for (const ssid of saved) {
             const row = el("div", "btnrow");
-            row.appendChild(el("span", null, ssid));
+            row.appendChild(pv(ssid));
             const f = el("button", null, "FORGET");
             f.addEventListener("click", async () => {
               if (await confirmBox("FORGET " + ssid + "?",
@@ -1541,13 +1669,13 @@
         if (!range.length) body.appendChild(el("div", "mut", "nothing seen yet — SCAN looks"));
         for (const ssid of range) {
           const row = el("div", "btnrow");
-          row.appendChild(el("span", null, ssid));
+          row.appendChild(pv(ssid));
           const j = el("button", null, "JOIN");
           j.addEventListener("click", async () => {
             // keypad() is a sheet() overlay, not a tile. loadSystem() rebuilds #sy-grid
             // every 5 s, so a field inside this card was wiped mid-entry -- and the kiosk
             // has no on-screen keyboard to type into one with anyway.
-            const psk = await keypad({ title: "KEY FOR " + ssid, max: 63, keep: true });
+            const psk = await keypad({ title: "KEY FOR " + ssid, max: 63, keep: true, secret: true });
             if (psk === null) return;        // CANCEL; "" is a legitimate open network
             api("POST", "/api/wifi", { ssid: ssid, psk: psk }).then(asked).catch(fail);
           });
@@ -2020,7 +2148,13 @@
     return b;
   };
   const keepWord = k => k === "deck" ? "THIS DECK'S" : "THE ARCHIVE'S";
-  const whoWhen = side => !side ? "nothing" : side.deleted ? "REMOVED" : [side.by, side.at ? new Date(side.at * 1000).toISOString().slice(0, 10) : ""].filter(Boolean).join(" · ") || "changed";
+  const whoWhen = side => {
+    if (!side) return txt("nothing");
+    if (side.deleted) return txt("REMOVED");
+    const at = side.at ? new Date(side.at * 1000).toISOString().slice(0, 10) : "";
+    if (!side.by) return txt(at || "changed");
+    return add(el("span"), pv(side.by), at ? txt(" · " + at) : null);       // a person's name: PRIVACY covers it
+  };
   function conflictSummary(c) {
     if (c.deck && c.deck.deleted) return "this deck removed it; the archive changed it";
     if (c.archive && c.archive.deleted) return "the archive removed it; this deck changed it";
@@ -2069,7 +2203,7 @@
       for (const h of ["", c.base ? "BEFORE" : "BEFORE (not known)", "THIS DECK", "THE ARCHIVE"]) hr.appendChild(el("th", null, h));
       t.appendChild(hr);
       const who = el("tr", "cf-who");
-      add(who, el("td"), el("td", "mut", c.base ? "what both held" : "no earlier agreement"), el("td", "mut", whoWhen(c.deck)), el("td", "mut", whoWhen(c.archive)));
+      add(who, el("td"), el("td", "mut", c.base ? "what both held" : "no earlier agreement"), add(el("td", "mut"), whoWhen(c.deck)), add(el("td", "mut"), whoWhen(c.archive)));
       t.appendChild(who);
       for (const f of c.fields) {
         const tr = el("tr"), cell = (v, lit, changed) => {
@@ -2443,6 +2577,7 @@
     if (!doc) return toast("That document isn't on the Pi yet", "warn");
     Object.assign(V, {slug, doc, page: Math.max(1, Math.min(page || 1, doc.pages || 1)), z: 1, tx: 0, ty: 0, w: 0, url: null, titles: null, notes: null, copy: null});
     $("#vw-search").classList.remove("hide");
+    $("#viewer").classList.remove("vw-priv");
     $("#vw-title").textContent = doc.title;
     const a = $("#vw-pdf");
     a.href = `/manual/${encodeURIComponent(slug)}/${encodeURIComponent(doc.file)}`;
@@ -2459,6 +2594,7 @@
     V.copy = o.copy || null;                                           // FILES: the item to copy for a page (or null)
     Object.assign(V, {slug: null, doc: {title, pages}, page: o.start || 1, z: 1, tx: 0, ty: 0, w: 0, url: urlFn, titles: o.titles || null,
                       notes: o.notes || null});
+    $("#viewer").classList.add("vw-priv");                              // PRIVACY: its pictures and names are covered
     $("#vw-title").textContent = o.titles ? o.titles[V.page - 1] : title;
     $("#vw-pdf").classList.add("hide");
     $("#vw-search").classList.add("hide");
@@ -3879,7 +4015,7 @@
     const i = d.identity, n = d.info || {}, rows = [], sw = swappedName(i);
     const feat = (n.features || []).map(f => f.name + (f.enabled === null ? "" : f.enabled ? " (on)" : " (off)")).join(", ");
     if (sw) rows.push(["Reported as", `${sw.raw}: the dock hands over each pair of bytes swapped, so the name above is that, turned back`]);
-    rows.push(["Serial", i.serial || "none the drive reported"], ["Firmware", n.firmware || "not reported"],
+    rows.push(["Serial", i.serial ? pv(i.serial) : "none the drive reported"], ["Firmware", n.firmware || "not reported"],
               ["Size", `${exact(i.bytes)} (${(n.sectors || 0).toLocaleString("en-US")} × 512)`],
               ["Sector size", `${i.logical} logical, ${n.physical ? n.physical + " physical" : "physical not reported"}`],
               ["Spin", n.rpm > 0 ? `${n.rpm.toLocaleString("en-US")} rpm` : n.rpm === 0 ? "not a spinning disk"
@@ -3902,7 +4038,7 @@
     for (const d of ds) {
       const c = el("div", "dk-infocard"), list = el("dl", "dk-info"), role = DISK_ROLE[d.role];
       add(c, el("b", null, `${d.name} · ${driveName(d.identity)}`), role ? el("span", "badge " + role[1], role[0]) : null);
-      for (const [k, v] of driveInfoRows(d)) add(list, el("dt", null, k), el("dd", null, v));
+      for (const [k, v] of driveInfoRows(d)) add(list, el("dt", null, k), v instanceof Node ? add(el("dd"), v) : el("dd", null, v));
       c.appendChild(list);
       c.appendChild(el("div", "dk-note", (d.info || {}).identify
         ? "From the drive's own IDENTIFY, which udev read when it was plugged in."
@@ -4019,7 +4155,7 @@
       for (const r of sec.rows) {
         const v = el("td", r.ok === false ? "bad" : r.ok === true ? "ok" : null);
         if (r.value == null) v.appendChild(el("span", "dk-blank", "not recorded"));
-        else v.appendChild(document.createTextNode(r.value));
+        else v.appendChild(r.label === "Tech" ? pv(r.value) : txt(r.value));
         if (r.at) v.appendChild(el("div", "mut", stamp(r.at)));
         add(t, add(el("tr"), el("th", null, r.label), v));
       }
@@ -4264,7 +4400,7 @@
     go.addEventListener("click", fbCopyGo);
     no.addEventListener("click", () => { FB.ask = null; renderDisk(); });
     add(row, go, no);
-    add(card, el("b", null, it.kind === "folder" ? `Copy the folder "${it.name}" to the store?` : `Copy "${it.name}" to the store?`),
+    add(card, add(el("b"), txt(it.kind === "folder" ? "Copy the folder \"" : "Copy \""), pv(it.name), txt("\" to the store?")),
         el("div", "mut", `From ${a.label}, into the store's _exports folder, as a new folder: nothing already there is overwritten. `
                          + (it.kind === "folder" ? "Every live file in it is copied, with its sub-folders. " : "")
                          + "Each file is read back from the store and its SHA-1 is written down beside it."));
@@ -4276,17 +4412,18 @@
     const x = FB.exp;
     if (!x || x.state === "idle") return;
     const live = FB_LIVE.includes(x.state), box = el("div", "dk-exp");
-    if (x.state === "queued" || x.state === "planning") box.appendChild(el("div", "cy", `Getting ready to copy "${x.name}"…`));
+    if (x.state === "queued" || x.state === "planning") box.appendChild(add(el("div", "cy"), txt("Getting ready to copy \""), pv(x.name), txt("\"…")));
     else if (live) {
-      box.appendChild(el("div", x.state === "waiting" ? "warn" : "cy", x.state === "waiting"
-        ? `The copy of "${x.name}" is standing still: a disk job is running. It carries on when that is over.`
-        : `COPYING "${x.name}": ${num(x.files_done)} of ${num(x.files_total)} file${x.files_total === 1 ? "" : "s"} · ${GB(x.bytes_done)} of ${GB(x.bytes_total)}`));
+      box.appendChild(x.state === "waiting"
+        ? add(el("div", "warn"), txt("The copy of \""), pv(x.name), txt("\" is standing still: a disk job is running. It carries on when that is over."))
+        : add(el("div", "cy"), txt("COPYING \""), pv(x.name),
+              txt(`": ${num(x.files_done)} of ${num(x.files_total)} file${x.files_total === 1 ? "" : "s"} · ${GB(x.bytes_done)} of ${GB(x.bytes_total)}`)));
       const bar = el("div", "dk-bar"), fill = el("div");
       fill.style.width = (x.bytes_total ? Math.min(100, 100 * x.bytes_done / x.bytes_total) : 0) + "%";
       add(bar, fill);
       add(box, bar, x.current ? el("div", "mut dk-path", x.current) : null);
     } else if (x.state === "done") {
-      add(box, el("div", "ok", `COPIED "${x.name}": ${num(x.files_done)} file${x.files_done === 1 ? "" : "s"}, ${GB(x.bytes_done)}, each read back from the store and checked.`),
+      add(box, add(el("div", "ok"), txt("COPIED \""), pv(x.name), txt(`": ${num(x.files_done)} file${x.files_done === 1 ? "" : "s"}, ${GB(x.bytes_done)}, each read back from the store and checked.`)),
           el("div", "mut dk-path", `In the store's _exports folder, as ${x.dest}. The SHA-1 of every file is in its _export.json.`),
           x.failed ? el("div", "warn", `${num(x.failed)} file${x.failed === 1 ? "" : "s"} could not be read out of the image and ${x.failed === 1 ? "is" : "are"} listed as failed.`) : null,
           x.deleted ? el("div", "warn", "A copy of a deleted file: marked as a recovery. It may be incomplete, damaged or another file's data.") : null);
@@ -4314,7 +4451,7 @@
           add(line, el("b", null, "UNFINISHED COPY"), el("div", "mut dk-path", `${e.dir}${when ? " · last written " + when : ""}`),
               el("div", "warn", "A copy that was stopped or cut off. What is in it is partial."));
         } else {
-          add(line, el("b", null, `${e.name || e.dir}`), el("div", "mut", `${when ? when + " · " : ""}${num(e.files)} file${e.files === 1 ? "" : "s"} · ${GB(e.bytes)}`),
+          add(line, add(el("b"), pv(e.name || e.dir)), el("div", "mut", `${when ? when + " · " : ""}${num(e.files)} file${e.files === 1 ? "" : "s"} · ${GB(e.bytes)}`),
               el("div", "mut dk-path", `_exports/${e.dir}`),
               e.failed ? el("div", "warn", `${num(e.failed)} file${e.failed === 1 ? "" : "s"} could not be read out of the image.`) : null);
         }
@@ -4495,7 +4632,7 @@
     fbEarlier(c);
     fbAskCard(c);
     if (FB.err) {
-      if (FB.view === "file" && FB.file) c.appendChild(el("h2", null, FB.file.name));           // which file the refusal is about
+      if (FB.view === "file" && FB.file) c.appendChild(el("h2", "pv", FB.file.name));           // which file the refusal is about
       c.appendChild(el("div", "bad dk-err", FB.err));
       const row = el("div", "btnrow");
       const inFile = FB.view === "file", fromSearch = FB.from === "search";
@@ -4613,7 +4750,7 @@
       if (g.members.length > 1 && g.members.every(m => m.image)) fbHashStrip(c, g, mine);
       for (const m of g.members) {
         const r = el("button", "row dk-frow dk-mem");
-        add(r, el("div", "dk-path", m.path), el("div", "mut", `${m.label} · ${m.volume}${m.mtime ? " · " + stamp(m.mtime) : ""}`), mine ? fbHashMember(mine, m) : null);
+        add(r, el("div", "dk-path", m.path), add(el("div", "mut"), txt(m.label + " · "), pv(m.volume), txt(m.mtime ? " · " + stamp(m.mtime) : "")), mine ? fbHashMember(mine, m) : null);
         if (m.image) r.addEventListener("click", () => fbShow(m));
         else { r.disabled = true; r.appendChild(el("div", "warn", "this image is not in the store any more")); }
         c.appendChild(r);
@@ -4639,7 +4776,7 @@
     return d;
   }
   function fbSearchView(c) {
-    const qb = el("button", "dk-q", FB.q ? "FIND: " + FB.q : "TYPE WHAT TO FIND");
+    const qb = FB.q ? add(el("button", "dk-q"), txt("FIND: "), pv(FB.q)) : el("button", "dk-q", "TYPE WHAT TO FIND");
     qb.addEventListener("click", fbSearchType);
     c.appendChild(add(el("div", "btnrow dk-find"), fbBack("ALL IMAGES", fbImages), qb));
     const scope = el("div", "seg");
@@ -4693,7 +4830,7 @@
       add(main, add(el("div", "dk-fn"), el("b", null, h.name), tag ? el("span", "tag " + tag[1], tag[0]) : null),
           h.snippet ? fbSnippet(h.snippet) : null,
           el("div", "mut dk-path", h.folder ? h.folder + "/" : "top of the volume"),
-          el("div", "mut", `${h.kind === "folder" ? "folder" : GB(h.size)}${h.mtime ? " · " + stamp(h.mtime) : ""} · ${h.label} · ${h.volume}`));
+          add(el("div", "mut"), txt(`${h.kind === "folder" ? "folder" : GB(h.size)}${h.mtime ? " · " + stamp(h.mtime) : ""} · ${h.label} · `), pv(h.volume)));
       const where = el("button", "dk-where", "SHOW IN FOLDER");
       if (h.image) { main.addEventListener("click", () => fbOpenHit(h)); where.addEventListener("click", () => fbShow(h)); }
       else { main.disabled = where.disabled = true; main.appendChild(el("div", "warn", "this image is not in the store any more")); }
@@ -4720,8 +4857,9 @@
       add(d, el("b", null, `${v.slot} · ${v.desc}`), v.length ? el("span", "mut", ` ${GB(v.length * 512)}`) : null);
       if (fs) {
         const pct = fs.size_bytes && fs.used_bytes != null ? Math.round(100 * fs.used_bytes / fs.size_bytes) : null;
-        add(d, el("div", null, `${fs.type}${fs.label ? " · '" + fs.label + "'" : ""} · ${fs.size_bytes ? GB(fs.size_bytes) : "size not reported"}`
-                              + (pct != null ? ` · ${GB(fs.used_bytes)} used, ${GB(fs.free_bytes)} free (${pct}%)` : "")));
+        add(d, add(el("div"), txt(fs.type + (fs.label ? " · '" : "")), fs.label ? pv(fs.label) : null,
+                   txt(`${fs.label ? "'" : ""} · ${fs.size_bytes ? GB(fs.size_bytes) : "size not reported"}`
+                       + (pct != null ? ` · ${GB(fs.used_bytes)} used, ${GB(fs.free_bytes)} free (${pct}%)` : ""))));
         const s = FB.stats[v.start];
         if (!s || s.state === "none") {
           const b = el("button", null, "COUNT WHAT'S ON IT");
@@ -4849,7 +4987,7 @@
     if (fromSearch && FB.hitRow) top.appendChild(fbBack("SHOW IN FOLDER", () => fbShow(FB.hitRow)));
     if (!e.reused) top.appendChild(fbBack("COPY TO THE STORE", () => fbCopyAsk(fbCopyFile(e))));
     c.appendChild(top);
-    add(c, el("h2", null, e.name || "file"), el("div", "mut", `${GB(e.size)}${e.mtime ? " · modified " + stamp(e.mtime) : ""}`));
+    add(c, el("h2", e.name ? "pv" : null, e.name || "file"), el("div", "mut", `${GB(e.size)}${e.mtime ? " · modified " + stamp(e.mtime) : ""}`));
     if (e.deleted) c.appendChild(el("div", "warn dk-gonenote", FB_GONE));
     const i = FB.info;
     if (!i) return;
@@ -4922,6 +5060,9 @@
   }
 
   // --- start ----------------------------------------------------------------------------------
+  pvSet(PV.on);                     // PRIVACY: gatbox-web sent the page with html.priv when it is on
+  $("#sy-priv-on").addEventListener("click", () => api("POST", "/api/privacy", {on: true}).then(p => pvSet(p.on)).catch(fail));
+  $("#sy-priv-off").addEventListener("click", () => api("POST", "/api/privacy", {on: false}).then(p => pvSet(p.on)).catch(fail));
   tick();
   loadProfiles().then(() => { renderMeter(); }).catch(fail);
   loadSystem(); loadDevices();

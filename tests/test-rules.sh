@@ -16,9 +16,9 @@ check "CHECKSUMS covers every file present" \
   '[ "$(cd "$A" && find . -type f ! -name CHECKSUMS | wc -l)" = "$(grep -cv "^#\|^$" "$A/CHECKSUMS")" ]'
 check "CLAUDE.md sends a session to the rules first" 'grep -q "docs/agents/RULES.md" "$REPO/CLAUDE.md"'
 
-echo "the hubs' copies, in sibling checkouts (each found one must be byte-identical):"
+echo "the siblings' copies (the hubs, gdd-site; each found one must be byte-identical):"
 P=$(cd "$REPO/.." && pwd)
-siblings=${CONTRACT_SIBLINGS:-"$P/cabcrawl $P/arcade-tracker $P/arcadetech-tracker $P/ArcadeTech-Tracker $P/shop-hub /opt/refs/arcade-tracker /opt/refs/shop-hub"}
+siblings=${CONTRACT_SIBLINGS:-"$P/cabcrawl $P/arcade-tracker $P/arcadetech-tracker $P/ArcadeTech-Tracker $P/shop-hub $P/gdd-site /opt/refs/arcade-tracker /opt/refs/shop-hub /opt/refs/gdd-site"}
 found=0
 for sib in $siblings; do
   [ -f "$sib/docs/agents/CHECKSUMS" ] || continue

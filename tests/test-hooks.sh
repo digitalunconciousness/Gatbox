@@ -141,10 +141,10 @@ out=$(GATBOX_HOOK_PATTERNS="$T/nope" run_hook); rc=$?
 check "no patterns file: the push is refused"     '[ $rc = 1 ] && [[ $out == *MISSING* ]] && [[ $out == *REFUSED* ]]'
 git reset -q --hard "$base"
 
-# The same script, byte for byte, in the hubs' sibling checkouts when they're here.
+# The same script, byte for byte, in the siblings' checkouts (the hubs, gdd-site) when they're here.
 R=$(cd "$(dirname "$HOOK")/.." && pwd)
 P=$(dirname "$R")
-for sib in "$P/cabcrawl" "$P/arcadetech-tracker" "$P/ArcadeTech-Tracker" "$P/shop-hub" "$P/arcade-tracker"; do
+for sib in "$P/cabcrawl" "$P/arcadetech-tracker" "$P/ArcadeTech-Tracker" "$P/shop-hub" "$P/arcade-tracker" "$P/gdd-site"; do
   [ -f "$sib/scripts/privacy_check.sh" ] && [ -f "$sib/.githooks/pre-push" ] || continue
   check "$sib has the same check and hook" \
     'cmp -s "$sib/scripts/privacy_check.sh" "$R/scripts/privacy_check.sh" && cmp -s "$sib/.githooks/pre-push" "$HOOK"'

@@ -22,11 +22,12 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    # The repository is checked out as Gatbox/, with cabcrawl/ and ArcadeTech-Tracker/
-    # beside it: test-contract, test-rules, test-antislop and test-hooks then compare every
-    # vendored copy (contract v1, the library's read side, RULES.md, the antislop skills,
-    # the privacy check and its hook) with the hubs' copies on their default branches.
-    # GATBOX owns them, so a hub that is behind fails here until it is brought up to date.
+    # The repository is checked out as Gatbox/, with cabcrawl/, ArcadeTech-Tracker/ and
+    # gdd-site/ beside it: test-contract, test-rules, test-antislop and test-hooks then compare
+    # every vendored copy (contract v1, the library's read side, RULES.md, the antislop skills,
+    # the privacy check and its hook) with the siblings' copies on their default branches.
+    # gdd-site carries all but the contract. GATBOX owns them, so a sibling that is behind
+    # fails here until it is brought up to date.
     defaults:
       run:
         working-directory: Gatbox
@@ -43,6 +44,11 @@ jobs:
         with:
           repository: digitalunconciousness/ArcadeTech-Tracker
           path: ArcadeTech-Tracker
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: digitalunconciousness/gdd-site
+          path: gdd-site
           persist-credentials: false
 
       # The Pi runs Trixie's Python 3.13. Nothing newer: the code must not rely on
@@ -72,7 +78,7 @@ jobs:
         run: |
           python -VV
           python -c "import matplotlib, qrcode, PIL; print('matplotlib', matplotlib.__version__, 'pillow', PIL.__version__)"
-          for r in cabcrawl ArcadeTech-Tracker; do echo "$r at $(git -C ../$r log -1 --format='%h %s')"; done
+          for r in cabcrawl ArcadeTech-Tracker gdd-site; do echo "$r at $(git -C ../$r log -1 --format='%h %s')"; done
 
       - name: Run the test suite
         run: |

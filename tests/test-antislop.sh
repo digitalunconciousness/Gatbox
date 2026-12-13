@@ -30,9 +30,9 @@ check "CLAUDE.md sends a session to DESIGN.md and the skills" \
   'grep -q "DESIGN.md" "$REPO/CLAUDE.md" && grep -q ".claude/skills" "$REPO/CLAUDE.md"'
 check "RULES.md sets the mode to during" 'grep -q "The mode is \*\*during\*\*" "$REPO/docs/agents/RULES.md"'
 
-echo "the hubs' copies, in sibling checkouts (each found one must be byte-identical):"
+echo "the siblings' copies (the hubs, gdd-site; each found one must be byte-identical):"
 P=$(cd "$REPO/.." && pwd)
-siblings=${CONTRACT_SIBLINGS:-"$P/cabcrawl $P/arcade-tracker $P/arcadetech-tracker $P/ArcadeTech-Tracker $P/shop-hub /opt/refs/arcade-tracker /opt/refs/shop-hub"}
+siblings=${CONTRACT_SIBLINGS:-"$P/cabcrawl $P/arcade-tracker $P/arcadetech-tracker $P/ArcadeTech-Tracker $P/shop-hub $P/gdd-site /opt/refs/arcade-tracker /opt/refs/shop-hub /opt/refs/gdd-site"}
 found=0
 for sib in $siblings; do
   [ -f "$sib/docs/antislop/CHECKSUMS" ] || continue

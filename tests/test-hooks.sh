@@ -134,6 +134,48 @@ out=$(printf 'refs/heads/leaky %s refs/heads/leaky %s\n' "$ZERO" "$(git rev-pars
 check "a branch deletion is allowed"              '[ $rc = 0 ]'
 git checkout -q main; git reset -q --hard "$base"
 
+# allow= (GATBOX docs/plans/2026-12-13-privacy-allow.md): a hostname one repository publishes on
+# purpose is cut out before the owner's patterns run, only where it stands as a whole hostname. The
+# script reads privacy.conf beside its own checkout, so a copy runs here with a test conf; the
+# names are invented (widgetcorp.test).
+F="$T/family"; mkdir -p "$F/scripts" "$F/.githooks"
+cp "$(dirname "$HOOK")/../scripts/privacy_check.sh" "$F/scripts/"
+printf '%s\n' 'widgetcorp\.test' > "$T/patterns-allow"
+allowcheck() {      # allowcheck CONF-LINE TEXT: run the copy over one commit holding TEXT
+  printf '%s\n' "$1" > "$F/.githooks/privacy.conf"
+  printf '%s\n' "$2" > site.md; git add site.md; commit -m "site address"
+  out=$(GATBOX_HOOK_PATTERNS="$T/patterns-allow" bash "$F/scripts/privacy_check.sh" "$base..HEAD" 2>&1); rc=$?
+  git reset -q --hard "$base"
+}
+A='allow=wars\.widgetcorp\.test'
+allowcheck "$A" "see wars.widgetcorp.test"
+check "allow=: the allowed hostname passes"             '[ $rc = 0 ] && [[ $out == *"(1 allow= setting(s)"* ]]'
+allowcheck "$A" "https://wars.widgetcorp.test/log/ and (wars.widgetcorp.test)"
+check "allow=: in a URL and in brackets"                '[ $rc = 0 ]'
+allowcheck "$A" "it lives at wars.widgetcorp.test."
+check "allow=: a sentence's full stop ends the name"    '[ $rc = 0 ]'
+for t in files.widgetcorp.test xwars.widgetcorp.test wars.widgetcorp.test.example a-wars.widgetcorp.test; do
+  allowcheck "$A" "see $t"
+  check "allow=: $t is still refused"                   '[ $rc = 1 ] && [[ $out == *"pattern #1 in site.md:1"* ]]'
+done
+allowcheck "$A" "wars.widgetcorp.test and files.widgetcorp.test"
+check "allow=: the rest of the line is still checked"   '[ $rc = 1 ]'
+allowcheck 'allow=.*' "wars.widgetcorp.test files.widgetcorp.test"
+check "allow=: a too-wide regex never clears a line"    '[ $rc = 1 ]'
+allowcheck '# no allow line' "see wars.widgetcorp.test"
+check "allow=: without the setting the name is refused" '[ $rc = 1 ] && [[ $out != *"allow= setting"* ]]'
+allowcheck "$A" "see files.widgetcorp.test"
+check "allow=: a refusal shows neither the pattern nor the text" \
+  '[[ $out != *"files.widgetcorp"* ]] && [[ $out != *"widgetcorp\\.test"* ]]'
+printf '%s\n' "$A" > "$F/.githooks/privacy.conf"
+echo x > notes.txt; git add notes.txt; commit -m "published at wars.widgetcorp.test"
+out=$(GATBOX_HOOK_PATTERNS="$T/patterns-allow" bash "$F/scripts/privacy_check.sh" "$base..HEAD" 2>&1); rc=$?
+check "allow=: commit messages get the same cut"        '[ $rc = 0 ]'
+git commit -q --amend -m "published at files.widgetcorp.test"
+out=$(GATBOX_HOOK_PATTERNS="$T/patterns-allow" bash "$F/scripts/privacy_check.sh" "$base..HEAD" 2>&1); rc=$?
+check "allow=: and a message naming another host is refused" '[ $rc = 1 ] && [[ $out == *"in a commit message"* ]]'
+git reset -q --hard "$base"
+
 # Without a patterns file nothing is pushed (the shared rule since 2026-10-28; until then this hook
 # only warned and ran the generic checks).
 echo "Widget Wars needs a belt" > notes.txt; git add notes.txt; commit -m "a clean note"

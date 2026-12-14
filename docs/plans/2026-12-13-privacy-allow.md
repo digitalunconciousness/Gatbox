@@ -1,6 +1,6 @@
 # The privacy check: an allow= setting
 
-**GDD · 2026-12-13 · a design note, waiting for the owner's OK. Nothing is built yet.**
+**GDD · 2026-12-13 · a design note; the owner OK'd it on 2026-12-14, and it is built in the same PRs.**
 
 ## Why
 
@@ -34,7 +34,9 @@ allow=<extended regex>   a hostname the owner's patterns ignore in this reposito
 - **An `allow=` line in privacy.conf is checked like any other line.** Nothing is exempted by path. The
   escaped form of the site's name in that file doesn't trip today's patterns (checked 2026-12-13). If a
   later pattern catches it, the push is refused and the line is rewritten (`\.` becomes `[.]`).
-- **The output counts the settings without printing them:** `(1 pattern(s) loaded, 1 allow= setting(s))`.
+- **The output counts the settings without printing them,** on a line of its own after the pattern
+  count (`(1 allow= setting(s) from .githooks/privacy.conf)`), so the existing `(N pattern(s) loaded)`
+  line and the siblings' tests that read it don't change.
 - **Only gdd-site's privacy.conf gets an `allow=` line.** GATBOX, cabcrawl and the tracker carry the new
   script with none, so their checks behave exactly as before.
 - **gdd-site's `tools/check_content.py` reads the same `allow=` lines** with the same edges, so the

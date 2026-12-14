@@ -764,12 +764,12 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
 ### What ran
 1. Read all of `~/Downloads/gatbox-bootstrap.sh` (700 lines, sha256 `25d47335…6bff860`).
    Unmodified copy: `~/gatbox/gatbox-bootstrap.orig.sh`. Payload extracted to `~/gatbox/payload/`.
-2. Wi-Fi: I briefly saved a `barcade` client profile with SSID WalkinAround, then deleted it after
-   the user said WalkinAround was the name for the **hotspot**, not the barcade Wi-Fi. **No barcade profile exists yet**
+2. Wi-Fi: I briefly saved a `barcade` client profile with SSID ‹ssid›, then deleted it after
+   the user said ‹ssid› was the name for the **hotspot**, not the barcade Wi-Fi. **No barcade profile exists yet**
    (the user doesn't know the barcade credentials yet).
 3. `sudo GATBOX_AP_PSK=… bash ~/Downloads/gatbox-bootstrap.sh` exited 0 (full output in `bootstrap.log`).
    `GATBOX_RTC_BATTERY` was not set.
-4. After the script: `nmcli connection modify gatbox-ap 802-11-wireless.ssid WalkinAround` (**renamed back to
+4. After the script: `nmcli connection modify gatbox-ap 802-11-wireless.ssid ‹ssid›` (**renamed back to
    GATBOX on 2026-09-24**, to match the script and the project docs),
    because the script hard-codes the SSID `GATBOX`. Re-running the script with GATBOX_AP_PSK set recreates
    the profile as `GATBOX`, so the rename has to be done again after any re-run.
@@ -783,7 +783,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
 | gatbox-raillog | enabled + active ✅, "waiting for /dev/gatbox-dmm" |
 | udev rule | `/etc/udev/rules.d/99-gatbox-dmm.rules` ✅ (any VID 067b → `/dev/gatbox-dmm`, dialout 0660) |
 | groups | dialout plugdev gpio i2c spi video ✅ (these were already present on this fresh image) |
-| Hotspot | `gatbox-ap`, SSID WalkinAround (GATBOX since 09-24), AP mode, autoconnect no; `gatbox-ap-fallback.service` enabled ✅ |
+| Hotspot | `gatbox-ap`, SSID ‹ssid› (GATBOX since 09-24), AP mode, autoconnect no; `gatbox-ap-fallback.service` enabled ✅ |
 | Installed files | all 9 are byte-identical to the extracted payload ✅ |
 | ModemManager / brltty | neither was installed, so nothing was removed |
 
@@ -1643,7 +1643,7 @@ The installed raillog and rail-report now differ from `payload/` on purpose.
 - Pages: sessions list with live reading + in/left-window tag (refresh 30 s); per session the report + plot,
   a From/To range (Pi wall-clock) and "PDF of this view" (letter size, header + plot + report, multi-page).
   CSV download. The analysis is `gatbox-rail-report`, so the numbers match the CLI.
-- Tested: phone on home Wi-Fi (http://<home-lan-ip>) ✅, **hotspot** (then named WalkinAround) brought up by hand with
+- Tested: phone on home Wi-Fi (http://<home-lan-ip>) ✅, **hotspot** (then named ‹ssid›) brought up by hand with
   `nmcli con up gatbox-ap`, phone got 10.42.0.198 and loaded http://10.42.0.1 ✅, PDF open + share on phone ✅,
   fake 8 h / 144-dip log → 3-page PDF in 3 s ✅.
 - In `gatbox-bootstrap.sh` since 2026-09-24 (payload heredocs + `systemctl enable`); before that it was hand-installed.

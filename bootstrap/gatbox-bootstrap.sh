@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gatbox-bootstrap.sh — GDD-GAT/01 · Greybard Diagnostics and Design
+# gatbox-bootstrap.sh — GDD-GAT/01 · Greybard Diagnostic and Design
 #
 # Fresh Raspberry Pi OS Trixie (64-bit, Desktop) on a Pi 5  ->  GATBOX, installed straight from this git checkout:
 #

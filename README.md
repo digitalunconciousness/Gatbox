@@ -1,6 +1,6 @@
 # GATBOX (GDD-GAT/01)
 
-Greybard Diagnostics and Design's arcade-repair deck. A Raspberry Pi 5 that logs a board's supply rail overnight
+Greybard Diagnostic and Design's arcade-repair deck. A Raspberry Pi 5 that logs a board's supply rail overnight
 (UNI-T UT61E → UT-D02 optical cable → PL-2303 → sigrok), serves a phone-friendly web view of the logs, and is
 growing into the bench brain: a 7" touch dashboard, T48 EPROM dumps checked against MAME, and a barcode scanner that
 ties sessions to machines.

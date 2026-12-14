@@ -8,7 +8,7 @@ repository's own facts and the hard rules below. The integration plan it serves 
 **Then read `PHILOSOPHY.md`** (the owner's, 2026-12-10): "Simple enough for beginners, powerful enough for a power
 user." Every feature, module, doc and design decision follows it, and its checklist is the definition of done.
 
-Portable arcade-board diagnostic box (Greybard Diagnostics and Design). This Raspberry Pi 5 (4 GB + Active Cooler,
+Portable arcade-board diagnostic box (Greybard Diagnostic and Design). This Raspberry Pi 5 (4 GB + Active Cooler,
 Raspberry Pi OS Trixie 64-bit **Desktop**, labwc, hostname `gatbox`, user `<user>`) is a self-starting **rail
 logger** that gets left inside an arcade cabinet overnight, and is becoming the bench brain: 7" touch dashboard,
 T48 EPROM dumps, scanner → roster. No enclosure yet, so the Pi sits bare in the cabinet.

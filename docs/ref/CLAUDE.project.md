@@ -1,6 +1,6 @@
 # GATBOX — Project Memory
 
-Arcade-repair + homelab cyberdeck (unit **GDD-GAT/01**, Greybard Diagnostics and
+Arcade-repair + homelab cyberdeck (unit **GDD-GAT/01**, Greybard Diagnostic and
 Design). A Raspberry Pi 5 drives a touch dashboard, a rail logger, an EPROM
 programmer, a logic analyzer and a disk imager today; a scope and a JAMMA supergun
 are planned. It also doubles as a Proxmox crash cart. This file is context for the

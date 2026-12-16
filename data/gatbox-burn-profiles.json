@@ -1,0 +1,18 @@
+{
+  "meta": {
+    "title": "GATBOX burn profiles: the T48's write allowlist",
+    "updated": "2026-12-16",
+    "note": "A burn needs a complete profile for its part (gatboxlib/burnprofiles.py says what complete means). A null field is one the owner hasn't confirmed: until it is set, every burn of that part is refused. Fill adapter from how the chip sits on the T48, and byte_order from a dump of the original chip (its record's byte order line)."
+  },
+  "profiles": {
+    "segasonic-ic17": {
+      "label": "SegaSonic main board IC17 (EPR-15787C)",
+      "part": "AM27C1024@DIP40",
+      "package": "DIP40",
+      "adapter": null,
+      "byte_order": null,
+      "expect": {"mame": "sonic", "rom": "epr-15787c.ic17"},
+      "why": "The IC17 repair (2026-12-16). The part name is from minipro -L on the Pi (BRINGUP M7). The image is MAME's sonic set, epr-15787c.ic17, checked against MAME's own list when the burn runs."
+    }
+  }
+}

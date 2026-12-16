@@ -73,6 +73,18 @@ def _side(key):
     return side
 
 
+def _run(rid):
+    """A T48 job's run folder ({id, run, events}), or None: an old dump or burn has none, and a run that can't be read
+    costs the record its run rows, not the record."""
+    if not rid:
+        return None
+    from . import dump
+    try:
+        return dump.run(rid)
+    except Bad:
+        return None
+
+
 def record(kind, key):
     """GET /api/record?kind=&id=: one procedure's record, as sections of rows (the DISK job record's shape)."""
     if kind not in RECORD_KINDS:
@@ -97,7 +109,7 @@ def record(kind, key):
                          labels=LG.settings()["labels"], preset_name=pname, archived=None if arc is None else bool(arc.get(key)))
     if kind == "dump":
         side = _side(key)
-        return R.dump(side, key, _names({side.get("machine") or key[5:].split("/", 1)[0]}))
+        return R.dump(side, key, _names({side.get("machine") or key[5:].split("/", 1)[0]}), _run(side.get("run")))
     if kind == "burn":
         burns = _burns()
         hit = W.find(burns, None, "burn", key)
@@ -107,7 +119,7 @@ def record(kind, key):
         root = os.path.realpath(config.ROMS)
         real = os.path.realpath(str(line.get("image") or "")) if line.get("image") else None
         image = os.path.relpath(real, root) if real and real.startswith(root + os.sep) and os.path.isfile(real) else None
-        return R.burn(line, key, image, _names({line.get("machine")}))
+        return R.burn(line, key, image, _names({line.get("machine")}), _run(line.get("run")))
     store = _store()
     if store is None:
         raise Bad(409, "IMAGE STORE NOT CONNECTED: the disk writes are logged on it")

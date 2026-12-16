@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A stand-in for MAME in the tests.
 #   -romident FILE   FAKE_MAME_MATCH="rom set description" = one match, printed the way MAME 0.276 prints it (seen
-#                    2026-09-28 on the SegaSonic dump); unset = NO MATCH.
+#                    2026-09-28 on the SegaSonic dump); unset = NO MATCH. FAKE_MAME_SHA1: the match only for the file
+#                    with that SHA-1 (the byte-order tests: as read, or each word's bytes swapped).
 #   -version         FAKE_MAME_VERSION, else "0.276 (mame0276)"
 #   -listxml         FAKE_MAME_XML, else tests/mame-listxml.xml (a cut-down driver list)
 case "${1:-}" in
@@ -10,7 +11,7 @@ case "${1:-}" in
 esac
 f=${2:?}
 echo "Identifying $f...."
-if [ -n "${FAKE_MAME_MATCH:-}" ]; then
+if [ -n "${FAKE_MAME_MATCH:-}" ] && { [ -z "${FAKE_MAME_SHA1:-}" ] || [ "$(sha1sum "$f" | cut -d' ' -f1)" = "$FAKE_MAME_SHA1" ]; }; then
     read -r rom set desc <<<"$FAKE_MAME_MATCH"
     printf '%-20s = %-20s  %-10s  %s\n' "$(basename "$f")" "$rom" "$set" "$desc"
 else

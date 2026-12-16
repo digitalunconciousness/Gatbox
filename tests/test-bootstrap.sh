@@ -347,6 +347,11 @@ for f in "tools/gatbox-logic +/usr/local/bin/gatbox-logic +755" "backend/gatbox-
          "data/gatbox-logic-presets.json +/usr/local/share/gatbox/gatbox-logic-presets.json +644"; do
     check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
 done
+# The IC17 burn rules (docs/plans/2026-12-16-ic17-burn-safety.md): the burn allowlist and its rules, shared by the job and gatbox-web.
+for f in "backend/gatboxlib/burnprofiles.py +/usr/local/lib/gatbox/gatboxlib/burnprofiles.py +644" \
+         "data/gatbox-burn-profiles.json +/usr/local/share/gatbox/gatbox-burn-profiles.json +644"; do
+    check "MANIFEST installs ${f%% *}" 'grep -qE "^$f" "$BOOT"'
+done
 check "apt: the fx2lafw firmware (sigrok loads it into the analyzer's RAM; without it every capture fails, Task 0)" \
     'grep -qE "^ +sigrok-firmware-fx2lafw +#" "$BOOT" && grep -qE "^PKGS=\(sigrok-cli " "$BOOT"'
 check "the LOGIC path unit is enabled by svc, restarted with the tool or the library, and listed by --check" \

@@ -15,16 +15,29 @@ The read, in order (M7 spec):
      --keep-blank.
   6. A chip-ID complaint stops the read and shows minipro's message (it usually names the right part). minipro's
      -y (ignore the ID) is passed only with --ignore-id, and the sidecar says so.
-  7. SHA-1 + CRC32, then `mame -romident` → MATCH <set>/<rom> (every match listed) or NO MATCH.
-  8. Archive: <roms>/<machine>/<label>_<sha1:8>.bin + .json sidecar. Never overwrites; a dump with the same SHA-1
-     already in that machine's folder is reported as already archived.
+  7. SHA-256, SHA-1 + CRC32, then `mame -romident` → MATCH <set>/<rom> (every match listed) or NO MATCH. A 16-bit part
+     MAME doesn't know as read is tried with each word's bytes swapped, and the sidecar says which order matched.
+  8. Archive: <roms>/<machine>/<label>_<sha1:8>.bin + .json sidecar, both read-only (0444). Never overwrites; a dump
+     with the same SHA-1 already in that machine's folder is reported as already archived.
+
+Every job, a dump, a blank check or a burn, stopped or done, leaves a run folder: <roms>/_runs/<UTC time>_<op>/run.json
+(written once, read-only), with the operator, the board revision, the video time and notes when they're given. What
+happens to the board afterwards goes in the same folder's events.jsonl, one line per event, appended:
+    gatbox-dump --note RUN --event power-on|warm-reset|note [--result works|fails] [--video-at T] [--notes TEXT]
+
+The T48 (2026-12-16, the owner): its firmware is pinned (T48_FIRMWARE); a job stops when minipro reports another one, or
+doesn't name one. gatbox-dump passes minipro only the options in MINIPRO_FLAGS: a firmware update (-F) or an erase (-E)
+never starts from here.
 
 Burning (2026-09-29, the owner's decision): gatbox-dump --burn IMAGE -p PART writes an image into a blank chip, the
 part name typed to confirm (see class Burn: size check, blank check, write + minipro's verify, 2 read-backs). The
-dashboard's BURN runs the same steps through gatbox-dump.service, armed by a hold on the Pi's own screen.
+dashboard's BURN runs the same steps through gatbox-dump.service, armed by a hold on the Pi's own screen. Since
+2026-12-16 a burn also needs a burn profile for its part (data/gatbox-burn-profiles.json: the write allowlist), an image
+that matches the profile's expected hash, and a chip whose own read before the write is all 0xFF.
 
 Environment: GATBOX_ROMS (archive, default /srv/gatbox/roms), GATBOX_API (gatbox-web, for the current machine and
-the clock source; default http://127.0.0.1), GATBOX_MINIPRO / GATBOX_MAME (tests: stand-ins for the real programs).
+the clock source; default http://127.0.0.1), GATBOX_BURN_PROFILES (the profiles file; default: the repo's data/, else
+/usr/local/share/gatbox), GATBOX_MINIPRO / GATBOX_MAME (tests: stand-ins for the real programs).
 """
 import argparse
 import datetime
@@ -39,7 +52,20 @@ import sys
 import tempfile
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 import zlib
+
+
+def lib_path():
+    env = os.environ.get("GATBOX_LIB")
+    if env:
+        return env
+    repo = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "backend")
+    return repo if os.path.isdir(os.path.join(repo, "gatboxlib")) else "/usr/local/lib/gatbox"
+
+
+sys.path.insert(0, lib_path())
+from gatboxlib import burnprofiles  # noqa: E402
 
 MINIPRO = os.environ.get("GATBOX_MINIPRO", "minipro")
 # Debian installs MAME as /usr/games/mame, and a systemd service's PATH has no /usr/games (2026-09-29: the first
@@ -53,6 +79,22 @@ LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")       # a chip label, s
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 NON_JEDEC = ("27C1000", "27C301")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The T48's firmware, pinned (2026-12-16, the owner). The owner updated it from 00.1.03 to 00.1.32 (0x120, the version
+# minipro 0.7.4 expects) on 2026-09-28 (BRINGUP, M7 notes). minipro prints it on every chip operation: "Found T48
+# 00.1.32 (0x120)". Another version, or none, stops the job. Changing it is a decision: this line, BRINGUP, reinstall.
+T48_FIRMWARE = "00.1.32"
+FOUND_T48 = re.compile(r"^Found T48 (\S+)")
+# The only minipro options gatbox-dump passes. Anything else is refused before minipro starts: -F (a firmware update),
+# -E (an erase), -u, -P, -T, … never run from here, and a value can't smuggle one in.
+MINIPRO_FLAGS = frozenset({"-q", "-p", "-r", "-w", "-b", "-z", "-d", "-L", "-l", "-y", "--version"})
+CHIP_OPS = ("-r", "-w", "-b", "-z")                    # the ones that open the T48 (and print its firmware)
+HERE = os.path.dirname(os.path.realpath(__file__))
+RUNS = "_runs"
+RUN_ID = re.compile(r"^\d{8}T\d{6}Z_(dump|blank|burn)(_\d{1,2})?$")
+EVENTS = ("power-on", "warm-reset", "note")
+RESULTS = ("works", "fails")
+# what a run may carry from the person at the bench: name → longest
+RUN_FIELDS = {"operator": 60, "board_rev": 40, "video_at": 40, "notes": 500}
 
 
 class Stop(Exception):
@@ -72,9 +114,32 @@ def clean(text):
     return lines
 
 
-def run(args, timeout=600):
+class FirmwareStop(Stop):
+    pass
+
+
+def run(args, timeout=600, firmware=None, pin=True):
+    """minipro ARGS → (exit code, its output's lines). Only MINIPRO_FLAGS pass. A chip operation (CHIP_OPS) must name the
+    T48's firmware, and it must be T48_FIRMWARE: otherwise the job stops here, before the next step. FIRMWARE (a dict)
+    gets the version seen. PIN=False: only the record's `minipro --version`, which writes nothing and must not stop a log."""
+    bad = [a for a in args if isinstance(a, str) and a.startswith("-") and a not in MINIPRO_FLAGS]
+    if bad:
+        raise Stop(f"refused: minipro {' '.join(bad)} (gatbox-dump never passes it: no firmware update, no erase)",
+                   "a firmware update or an erase is never run from GATBOX")
     r = subprocess.run([MINIPRO] + args, capture_output=True, text=True, timeout=timeout)
-    return r.returncode, clean(r.stdout + "\n" + r.stderr)
+    out = clean(r.stdout + "\n" + r.stderr)
+    seen = next((m.group(1) for l in out for m in [FOUND_T48.match(l)] if m), None)
+    if seen is not None and firmware is not None:
+        firmware["t48"] = seen
+    if pin and seen is not None and seen != T48_FIRMWARE:
+        raise FirmwareStop(f"the T48 reports firmware {seen}; GATBOX is pinned to {T48_FIRMWARE}",
+                           "don't update or downgrade the T48. If it was changed on purpose, change T48_FIRMWARE in "
+                           "tools/gatbox-dump and BRINGUP's record, then re-run the bootstrap")
+    if pin and seen is None and any(a in CHIP_OPS for a in args):
+        raise FirmwareStop("minipro didn't name the T48's firmware, so it can't be checked against the pin "
+                           f"({T48_FIRMWARE})" + (": " + " / ".join(out[-2:]) if out else ""),
+                           "check the T48 is plugged in (and nothing else is using it), then try again")
+    return r.returncode, out
 
 
 def parts(search=None):
@@ -98,7 +163,15 @@ class Dump:
     def __init__(self, part, label, machine, ignore_id=False, keep_blank=False, status=None, say=print):
         self.part, self.label, self.machine = part, label, machine
         self.ignore_id, self.keep_blank, self.status_file, self.say = ignore_id, keep_blank, status, say
-        self.info = {"part": part, "label": label, "machine": machine, "steps": []}
+        self.info = {"part": part, "label": label, "machine": machine, "steps": [], "started_at": round(time.time(), 3)}
+        self.fw = {}
+
+    def mp(self, args, timeout=600):
+        """minipro for this job: the firmware it reports goes in the record."""
+        code, out = run(args, timeout, firmware=self.fw)
+        if self.fw.get("t48"):
+            self.info["firmware"] = self.fw["t48"]
+        return code, out
 
     def step(self, name, detail="", progress=None):
         self.info["steps"].append({"step": name, "detail": detail, "at": round(time.time(), 3)})
@@ -111,7 +184,7 @@ class Dump:
 
     def read(self, path, n):
         args = ["-p", self.part, "-r", path] + (["-y"] if self.ignore_id else [])
-        code, out = run(args)
+        code, out = self.mp(args)
         # 2026-09-28 (M2): "Invalid Chip ID: expected 0x8934, got 0x9732 (TMS27C020@DIP32)", and minipro exits non-zero
         bad_id = next((l for l in out if "chip id" in l.lower() and ("invalid" in l.lower() or "mismatch" in l.lower())), None)
         if bad_id and not self.ignore_id:
@@ -148,7 +221,7 @@ class Dump:
         if any(x in base for x in NON_JEDEC) and not self.info.get("non_jedec_ok"):
             raise Stop(f"{self.part}: non-JEDEC pinout variants exist for this part (address lines A5/A7)",
                        "check the chip's datasheet against the board, then run again with --yes")
-        code, out = run(["-p", self.part, "-z"], timeout=120)
+        code, out = self.mp(["-p", self.part, "-z"], timeout=120)
         joined = " ".join(out)
         if "not supported" in joined.lower():
             self.info["pin_check"] = "not supported for this part"
@@ -174,11 +247,33 @@ class Dump:
             self.step("blank check", blank)
             if not self.keep_blank:
                 raise Stop(f"the chip reads {blank}", "check the seating and the part; --keep-blank archives it anyway")
-        sha1, crc = hashlib.sha1(a).hexdigest(), f"{zlib.crc32(a) & 0xFFFFFFFF:08x}"
-        self.info.update(sha1=sha1, crc32=crc)
-        self.step("identify", f"SHA-1 {sha1[:12]}… CRC32 {crc}", progress=0.8)
+        sha256, sha1, crc = hashlib.sha256(a).hexdigest(), hashlib.sha1(a).hexdigest(), f"{zlib.crc32(a) & 0xFFFFFFFF:08x}"
+        self.info.update(sha256=sha256, sha1=sha1, crc32=crc)
+        self.step("identify", f"SHA-256 {sha256[:12]}… SHA-1 {sha1[:12]}… CRC32 {crc}", progress=0.8)
         self.info["romident"] = romident(a)
+        self.byte_order(a)
         return a
+
+    def byte_order(self, a):
+        """A 16-bit part's file holds each word as minipro reads it. MAME may list the chip with each word's bytes the
+        other way round; a burn profile pins which (byte_order). The dump is the evidence: as read, or swapped."""
+        ri = self.info["romident"]
+        if ri.get("match") is None or len(a) % 2:
+            return
+        try:
+            words = device(self.part)[2]
+        except Stop:
+            return
+        if not words:
+            return
+        if ri.get("match"):
+            self.info["byte_order_seen"] = "as-read"
+            return
+        sw = romident(swap16(a))
+        if sw.get("match"):
+            self.info.update(byte_order_seen="swapped", romident_swapped=sw)
+            self.step("byte order", "MAME knows this chip with each word's bytes swapped: "
+                      + "; ".join(f"{m['set']}/{m['rom']}" for m in sw["matches"]) + ". A burn profile for it says swapped")
 
     def archive(self, data, roms):
         folder = os.path.join(roms, self.machine)
@@ -201,6 +296,7 @@ class Dump:
                         tmp = side + ".tmp"
                         with open(tmp, "w") as f:
                             json.dump(old, f, indent=1)
+                        os.chmod(tmp, 0o444)
                         os.replace(tmp, side)
                         self.step("archive", "identified now: the sidecar was updated")
                     return
@@ -208,33 +304,37 @@ class Dump:
                 continue
         path = os.path.join(folder, f"{self.label}_{self.info['sha1'][:8]}.bin")
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)       # never overwrite
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)       # never overwrite; read-only
         except FileExistsError:
             raise Stop(f"{path} already exists with different contents", "use another label")
         with open(fd, "wb") as f:
             f.write(data)
         self.info["archived"] = {"path": path, "new": True}
-        with open(os.open(path[:-4] + ".json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "w") as f:
+        with open(os.open(path[:-4] + ".json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444), "w") as f:
             json.dump(self.sidecar(), f, indent=1)
         self.step("archive", path)
 
     def sidecar(self):
         i = self.info
         side = {"part": i["part"], "label": i["label"], "machine": i["machine"], "size": i["size"], "sha1": i["sha1"],
-                "crc32": i["crc32"], "romident": i["romident"], "reads_compared": i["reads_compared"],
+                "sha256": i["sha256"], "crc32": i["crc32"], "romident": i["romident"], "reads_compared": i["reads_compared"],
                 "identical": i["identical"], "blank": i["blank"], "pin_check": i.get("pin_check"),
                 "id_check": i.get("id_check"), "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
                 "epoch": round(time.time(), 3), "clock": clock_source(), "programmer": programmer(),
                 "tool": "gatbox-dump"}
+        for k in ("byte_order_seen", "romident_swapped", "firmware", "run"):
+            if i.get(k) is not None:
+                side[k] = i[k]
         if i.get("order") is not None:                       # the order it was made for (the dashboard's FOR ORDER)
             side["order"] = i["order"]
         return side
 
 
 def device(part):
-    """minipro -d PART: the part's size in bytes and its programming voltage ("Memory: 262144 Bytes", "VPP programming
-    voltage: 13V", minipro 0.7.4 on this Pi, 2026-09-29). A 16-bit part's size comes in words ("Memory: 262144 Words"
-    for AM27C4096@DIP40: 2 bytes each, as its image file holds them); a part sized in bits (a PLD) isn't an EPROM."""
+    """minipro -d PART: the part's size in bytes, its programming voltage ("Memory: 262144 Bytes", "VPP programming
+    voltage: 13V", minipro 0.7.4 on this Pi, 2026-09-29), and whether it is word-wide. A 16-bit part's size comes in words
+    ("Memory: 262144 Words" for AM27C4096@DIP40: 2 bytes each, as its image file holds them); a part sized in bits (a PLD)
+    isn't an EPROM."""
     _, out = run(["-q", PROGRAMMER, "-d", part], timeout=60)
     m = next((m for l in out for m in [re.match(r"Memory:\s*(\d+)\s*(Bytes|Words|Bits)", l)] if m), None)
     if m and m.group(2) == "Bits":
@@ -242,7 +342,57 @@ def device(part):
                    "burning is for byte- or word-wide EPROMs: pick the part printed on the chip")
     size = int(m.group(1)) * (2 if m.group(2) == "Words" else 1) if m else None
     vpp = next((l.split(":", 1)[1].strip() for l in out if l.lower().startswith("vpp programming voltage")), None)
-    return size, vpp
+    return size, vpp, bool(m and m.group(2) == "Words")
+
+
+def swap16(data):
+    """Each 16-bit word's two bytes the other way round."""
+    b = bytearray(data)
+    b[0::2], b[1::2] = data[1::2], data[0::2]
+    return bytes(b)
+
+
+def profiles_path():
+    env = os.environ.get("GATBOX_BURN_PROFILES")
+    if env:
+        return env
+    repo = os.path.normpath(os.path.join(HERE, "..", "data", burnprofiles.FILE))
+    return repo if os.path.isfile(repo) else os.path.join("/usr/local/share/gatbox", burnprofiles.FILE)
+
+
+def pick_profile(part, wanted=None):
+    """(id, profile) for a burn of PART (gatboxlib/burnprofiles.py: the allowlist's rules, shared with gatbox-web)."""
+    try:
+        return burnprofiles.pick(burnprofiles.load(profiles_path()), part, wanted)
+    except burnprofiles.ProfileError as e:
+        raise Stop(e.what, e.hint)
+
+
+def profile_gaps(part, p, words):
+    try:
+        return burnprofiles.gaps(part, p, words)
+    except burnprofiles.ProfileError as e:
+        raise Stop(e.what, e.hint)
+
+
+HEX = burnprofiles.HEX
+
+
+def mame_rom(mset, rom):
+    """MAME's own entry for ROM in set MSET ({name, size, crc, sha1}), from `mame -listxml MSET`."""
+    if not burnprofiles.MAME_SET.match(mset):
+        raise Stop(f"not a MAME set name: {mset!r}", "fix the profile's expect.mame")
+    try:
+        out = subprocess.run([MAME, "-listxml", mset], capture_output=True, text=True, timeout=180, cwd=tempfile.gettempdir())
+        root = ET.fromstring(out.stdout)
+    except (OSError, subprocess.SubprocessError, ET.ParseError) as e:
+        raise Stop(f"MAME couldn't list {mset} to check the expected image: {e!r}", "check MAME runs (mame -version)")
+    m = next((x for x in root.iter("machine") if x.get("name") == mset), None)
+    entry = next((x for x in m.iter("rom") if x.get("name") == rom), None) if m is not None else None
+    if entry is None or not entry.get("sha1"):
+        raise Stop(f"MAME has no hash for {mset}/{rom}" + ("" if m is not None else f" (no set {mset})"),
+                   "check the chip's label against MAME's list (MACHINE → ROM chips), then the profile's expect")
+    return {k: entry.get(k) for k in ("name", "size", "crc", "sha1")}
 
 
 class Burn(Dump):
@@ -256,15 +406,62 @@ class Burn(Dump):
          part name typed after the blank check;
       5. minipro -w: it programs, then verifies against the image itself ("Verification OK");
       6. two reads, each compared with the image: VERIFIED only if both are identical to it.
-    Every burn, stopped or verified, is a line in <roms>/burns.jsonl."""
+    Every burn, stopped or verified, is a line in <roms>/burns.jsonl.
+    Since 2026-12-16 (the owner, for the SegaSonic IC17), before step 2: the burn profile for the part (the allowlist:
+    part, package, adapter, byte order, the expected image), and the image checked against the expected hash, a
+    mismatch refused. After step 3: one read of the chip as it is, whose SHA-256 must be the all-0xFF one (the only
+    image a write may start from). SHA-256 for the image and both read-backs."""
 
-    def __init__(self, image, part, machine, arm=None, confirm=None, status=None, say=print):
+    def __init__(self, image, part, machine, arm=None, confirm=None, status=None, say=print, profile=None):
         super().__init__(part, "burn", machine, status=status, say=say)
-        self.image, self.arm, self.confirm = image, arm, confirm
+        self.image, self.arm, self.confirm, self.want_profile = image, arm, confirm, profile
         self.info.update(op="burn", image=image)
 
+    def check_profile(self, data, words):
+        """The allowlist and the expected image. Every check is recorded, and any failure stops the burn."""
+        pid, p = pick_profile(self.part, self.want_profile)
+        gaps = profile_gaps(self.part, p, words)
+        self.info["profile"] = {"id": pid, **{k: p.get(k) for k in ("label", "part", "package", "adapter", "byte_order", "expect")}}
+        if gaps:
+            raise Stop(f"burn profile {pid} isn't complete: it needs " + "; ".join(gaps),
+                       "fill it in data/gatbox-burn-profiles.json, then re-run the bootstrap")
+        self.step("profile", f"{pid} · {p['package']} · adapter: {p['adapter']} · bytes {p['byte_order']}", progress=0.06)
+        e, checks = p["expect"], []
+        for k in ("sha256", "sha1"):
+            if isinstance(e.get(k), str) and HEX[k].match(e[k].lower()):
+                got = self.info[k]
+                checks.append({"what": k, "expected": e[k].lower(), "image": got, "ok": got == e[k].lower()})
+        if isinstance(e.get("mame"), str) and isinstance(e.get("rom"), str):
+            m = mame_rom(e["mame"], e["rom"])
+            mine = swap16(data) if p["byte_order"] == "swapped" else data
+            got = hashlib.sha1(mine).hexdigest()
+            checks.append({"what": f"MAME {e['mame']}/{e['rom']} (SHA-1" + (", the image byte-swapped)" if p["byte_order"] == "swapped" else ")"),
+                           "expected": m["sha1"], "image": got, "ok": got == m["sha1"]})
+            if got != m["sha1"] and words and hashlib.sha1(data if p["byte_order"] == "swapped" else swap16(data)).hexdigest() == m["sha1"]:
+                checks[-1]["note"] = "the image matches with its bytes in the other order"
+        self.info["expected"] = checks
+        bad = next((c for c in checks if not c["ok"]), None)
+        if bad:
+            raise Stop(f"the image isn't the one profile {pid} expects: {bad['what']} {bad['expected'][:16]}…, "
+                       f"the image {bad['image'][:16]}…" + (f" ({bad['note']})" if bad.get("note") else ""),
+                       "check the profile's byte_order against the dump of the original" if bad.get("note") else
+                       "pick the image the profile names (or fix the profile, if it names the wrong one)")
+        self.step("expected image", "matches: " + ", ".join(c["what"] for c in checks), progress=0.08)
+
+    def preimage(self, size):
+        """One read of the chip before the write: its SHA-256 must be the all-0xFF one. minipro's blank check said blank;
+        this is the chip's own bytes, kept in the record."""
+        with tempfile.TemporaryDirectory(prefix="gatbox-pre-") as tmp:
+            pre = self.read(os.path.join(tmp, "pre.bin"), "0 (the chip before the write)")
+        sha, blank = hashlib.sha256(pre).hexdigest(), hashlib.sha256(b"\xff" * size).hexdigest()
+        self.info["preimage_sha256"] = sha
+        if len(pre) != size or sha != blank:
+            raise Stop(f"the chip's own read isn't all 0xFF (SHA-256 {sha[:16]}…): only a blank chip may be written",
+                       "UV-erase it first, or put in a blank one")
+        self.step("preimage", f"SHA-256 {sha[:12]}…: all 0xFF, the one image a write may start from", progress=0.35)
+
     def check_blank(self):
-        code, out = run(["-p", self.part, "-b"], timeout=300)
+        code, out = self.mp(["-p", self.part, "-b"], timeout=300)
         bad_id = next((l for l in out if "chip id" in l.lower() and ("invalid" in l.lower() or "mismatch" in l.lower())), None)
         if bad_id:
             raise self.id_stop(bad_id)
@@ -282,17 +479,19 @@ class Burn(Dump):
         if not os.path.isfile(self.image):
             raise Stop(f"no image file at {self.image}", "pick an image from the archive")
         data = open(self.image, "rb").read()
-        size, vpp = device(self.part)
-        self.info.update(size=len(data), sha1=hashlib.sha1(data).hexdigest(), vpp=vpp, part_size=size)
+        size, vpp, words = device(self.part)
+        self.info.update(size=len(data), sha1=hashlib.sha1(data).hexdigest(), sha256=hashlib.sha256(data).hexdigest(),
+                         vpp=vpp, part_size=size)
         if size != len(data):
             raise Stop(f"the image is {len(data):,} bytes, {self.part} holds {size:,}" if size else
                        f"minipro doesn't give {self.part}'s size", "pick the part whose size matches the image")
-        self.step("image", f"{len(data):,} bytes · SHA-1 {self.info['sha1'][:12]}… · {self.part} · VPP {vpp}", progress=0.05)
+        self.step("image", f"{len(data):,} bytes · SHA-256 {self.info['sha256'][:12]}… · {self.part} · VPP {vpp}", progress=0.05)
+        self.check_profile(data, words)
         base = self.part.split("@")[0].upper()
         if any(x in base for x in NON_JEDEC) and not self.info.get("non_jedec_ok"):
             raise Stop(f"{self.part}: non-JEDEC pinout variants exist for this part (address lines A5/A7)",
                        "check the chip's datasheet against the board, then run again with --yes")
-        code, out = run(["-p", self.part, "-z"], timeout=120)
+        code, out = self.mp(["-p", self.part, "-z"], timeout=120)
         if "not supported" in " ".join(out).lower():
             self.info["pin_check"] = "not supported for this part"
         elif code != 0:
@@ -301,6 +500,7 @@ class Burn(Dump):
             self.info["pin_check"] = "ok"
         self.step("pin check", self.info["pin_check"], progress=0.1)
         self.check_blank()
+        self.preimage(size)
         return data
 
     def go(self):
@@ -316,7 +516,7 @@ class Burn(Dump):
             raise Stop("not burned: the part name didn't match", "type the exact part name to write the chip")
         self.step("writing", f"{self.part} ← {os.path.basename(self.image)}", progress=0.4)
         self.info["written"] = True                          # from here on, a stop can leave the chip partly programmed
-        code, out = run(["-p", self.part, "-w", self.image], timeout=1200)
+        code, out = self.mp(["-p", self.part, "-w", self.image], timeout=1200)
         bad_id = next((l for l in out if "chip id" in l.lower() and ("invalid" in l.lower() or "mismatch" in l.lower())), None)
         if bad_id:
             raise self.id_stop(bad_id)
@@ -330,12 +530,13 @@ class Burn(Dump):
             for n in (1, 2):
                 self.step(f"read-back {n} of 2", progress=0.75 + 0.1 * n)
                 reads.append(self.read(os.path.join(tmp, f"{n}.bin"), n))
+        self.info["readback_sha256"] = [hashlib.sha256(r).hexdigest() for r in reads]
         if any(r != data for r in reads):
             diff = [sum(1 for x, y in zip(r, data) if x != y) + abs(len(r) - len(data)) for r in reads]
             raise Stop(f"the read-backs don't match the image ({diff[0]:,} and {diff[1]:,} bytes differ)",
                        "reseat the chip and read it back (READ): if it still differs, the chip didn't take the program")
         self.info.update(verified=True, reads_compared=2)
-        self.step("verified", "2 read-backs identical to the image", progress=1.0)
+        self.step("verified", f"2 read-backs identical to the image (SHA-256 {self.info['sha256'][:12]}…)", progress=1.0)
 
     def log(self):
         """One line per burn, stopped or verified, in <roms>/burns.jsonl (next to the archive it burns from)."""
@@ -345,6 +546,11 @@ class Burn(Dump):
                 "size": i.get("size"), "part": self.part, "vpp": i.get("vpp"), "machine": self.machine,
                 "blank_ok": i.get("blank_ok"), "armed": i.get("armed"), "error": i.get("error"),
                 "written": bool(i.get("written")), "programmer": programmer(), "tool": "gatbox-dump --burn"}
+        for k in ("sha256", "readback_sha256", "preimage_sha256", "expected", "firmware", "run"):
+            if i.get(k) is not None:
+                line[k] = i[k]
+        if i.get("profile"):
+            line["profile"] = i["profile"].get("id")
         if i.get("order") is not None:                       # the order it was made for (the dashboard's FOR ORDER)
             line["order"] = i["order"]
         os.makedirs(ROMS, exist_ok=True)
@@ -387,7 +593,7 @@ def clock_source():
 
 
 def programmer():
-    code, out = run(["--version"], timeout=30)
+    code, out = run(["--version"], timeout=30, pin=False)
     ver = next((l for l in out if l.startswith("minipro version")), None)
     found = next((l for l in out if l.startswith("Found ")), None)
     return {"minipro": ver.split()[2] if ver else None, "found": found}
@@ -396,6 +602,92 @@ def programmer():
 def current_machine():
     m = api("/api/machine")
     return (m or {}).get("slug") or "unassigned"
+
+
+def run_fields(src):
+    """The bench's words for a run (operator, board revision, the video's time, notes), from a request or the command
+    line: strings only, whitespace folded, each cut to its length. What isn't given isn't there."""
+    out = {}
+    for k, n in RUN_FIELDS.items():
+        v = src.get(k) if isinstance(src, dict) else None
+        if isinstance(v, str) and " ".join(v.split()):
+            out[k] = " ".join(v.split())[:n]
+    return out
+
+
+def start_run(op, info):
+    """A new run folder, <roms>/_runs/<UTC start>_<op>[_N]/, made before the job touches a chip: no folder, no job."""
+    base = os.path.join(ROMS, RUNS)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(info.get("started_at") or time.time()))
+    try:
+        os.makedirs(base, exist_ok=True)
+        for n in range(1, 100):
+            rid = f"{stamp}_{op}" + (f"_{n}" if n > 1 else "")
+            try:
+                os.mkdir(os.path.join(base, rid))
+                return rid
+            except FileExistsError:
+                continue
+    except OSError as e:
+        raise Stop(f"the run folder can't be made in {base}: {e.strerror or e}", "check /srv/gatbox/roms (gatbox-dump's archive)")
+    raise Stop(f"no free run name for {stamp}_{op}", "try again in a second")
+
+
+def finish_run(info, op, fields):
+    """run.json, once, read-only: the job's whole record (every step, the hashes, the outcome) and the bench's words.
+    A stopped job keeps its run like a finished one. A run.json that can't be written is said beside the result."""
+    rid = info.get("run")
+    if not rid:
+        return
+    rec = dict(info, op=op, **fields, written=datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+               tool="gatbox-dump")
+    try:
+        path = os.path.join(ROMS, RUNS, rid, "run.json")
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444), "w") as f:
+            json.dump(rec, f, indent=1)
+    except OSError as e:
+        info["run_error"] = repr(e)
+
+
+def add_event(rid, event, result=None, fields=None):
+    """One line in <roms>/_runs/<rid>/events.jsonl: what happened to the board after the job (power-on, a warm reset,
+    a note), with the result and the video's time. Appended; nothing here rewrites a line."""
+    if not isinstance(rid, str) or not RUN_ID.match(rid):
+        raise Stop(f"not a run name: {rid!r}", "a run is named like 20261216T190405Z_burn")
+    folder = os.path.join(ROMS, RUNS, rid)
+    if not os.path.isfile(os.path.join(folder, "run.json")):
+        raise Stop(f"no run {rid} (or it has no run.json)", f"ls {os.path.join(ROMS, RUNS)}")
+    if event not in EVENTS:
+        raise Stop(f"event: one of {', '.join(EVENTS)}")
+    if result not in (None,) + RESULTS:
+        raise Stop(f"result: one of {', '.join(RESULTS)}")
+    words = run_fields(fields or {})
+    if event == "note" and not words.get("notes"):
+        raise Stop("a note needs its words (--notes)")
+    line = dict({"date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "epoch": round(time.time(), 3),
+                 "event": event}, **({"result": result} if result else {}), **words, tool="gatbox-dump --note")
+    with open(os.path.join(folder, "events.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(line) + "\n")
+    return line
+
+
+def note_job(req, spool):
+    """The dashboard's POWER-ON / WARM RESET / NOTE for a run: one event line, and note.json in the spool for gatbox-web
+    (never status.json, which holds the last dump or burn)."""
+    res = {"id": req.get("id"), "run": req.get("run"), "event": req.get("event"), "at": round(time.time(), 3)}
+    try:
+        add_event(req.get("run"), req.get("event"), req.get("result"), req.get("fields"))
+        res["state"] = "done"
+    except Stop as s:
+        res.update(state="stopped", error=s.what)
+    except Exception as e:
+        res.update(state="stopped", error=f"gatbox-dump failed: {e!r}")
+    tmp = os.path.join(spool, "note.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(res, f)
+    os.replace(tmp, os.path.join(spool, "note.json"))
+    print(f"gatbox-dump: note {res['run']} {res['event']}: {res['state']}", flush=True)
+    return 0
 
 
 def run_job(request, status):
@@ -409,13 +701,17 @@ def run_job(request, status):
         return 0
     try:
         req = json.load(open(running))
+        if req.get("op") == "note":
+            return note_job(req, os.path.dirname(request))
         if req.get("op") in ("blank", "burn"):
             return burn_job(req, status)
         part, label, machine = str(req.get("part", "")), str(req.get("label", "")), str(req.get("machine") or "unassigned")
         d = Dump(part, label, machine, bool(req.get("ignore_id")), bool(req.get("keep_blank")), status,
                  say=lambda m: print("gatbox-dump:" + m, flush=True))
-        d.info.update(non_jedec_ok=bool(req.get("yes")), job=req.get("id"), requested_at=req.get("at"), **order_of(req))
+        fields = run_fields(req.get("run") or {})
+        d.info.update(non_jedec_ok=bool(req.get("yes")), job=req.get("id"), requested_at=req.get("at"), **order_of(req), **fields)
         try:
+            d.info["run"] = start_run("dump", d.info)
             if not LABEL.match(label) or (machine != "unassigned" and not SLUG.match(machine)):
                 raise Stop("bad request: label or machine", "gatbox-web validates these; this shouldn't happen")
             if part not in parts(part):
@@ -429,6 +725,7 @@ def run_job(request, status):
         except Exception as e:                      # a crash still ends as a result the dashboard can show
             d.info.update(state="stopped", error=f"gatbox-dump failed: {e!r}", hint="see journalctl -u gatbox-dump")
         d.info["finished_at"] = round(time.time(), 3)
+        finish_run(d.info, "dump", fields)
         tmp = status + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d.info, f)
@@ -445,7 +742,7 @@ def run_job(request, status):
 def in_archive(path):
     """An image the dashboard may burn: a file inside the dump archive (machine folders, or _images/), by real path."""
     real, root = os.path.realpath(path), os.path.realpath(ROMS)
-    return real.startswith(root + os.sep) and os.path.isfile(real)
+    return real.startswith(root + os.sep) and os.path.isfile(real) and not real.startswith(os.path.join(root, RUNS) + os.sep)
 
 
 def burn_job(req, status):
@@ -453,10 +750,13 @@ def burn_job(req, status):
     own screen; gatbox-web accepts that request from the Pi's own screen only). A stop is a result: exit 0."""
     op, image, part = req["op"], str(req.get("image", "")), str(req.get("part", ""))
     machine = str(req.get("machine") or "unassigned")
+    prof = req.get("profile") if isinstance(req.get("profile"), str) else None
     d = Burn(image, part, machine, arm=req.get("armed") if op == "burn" else None, status=status,
-             say=lambda m: print("gatbox-dump:" + m, flush=True))
-    d.info.update(op=op, non_jedec_ok=bool(req.get("yes")), job=req.get("id"), requested_at=req.get("at"), **order_of(req))
+             say=lambda m: print("gatbox-dump:" + m, flush=True), profile=prof)
+    fields = run_fields(req.get("run") or {})
+    d.info.update(op=op, non_jedec_ok=bool(req.get("yes")), job=req.get("id"), requested_at=req.get("at"), **order_of(req), **fields)
     try:
+        d.info["run"] = start_run(op, d.info)
         if not in_archive(image):
             raise Stop("that image isn't in the dump archive", "pick one from the archive (or put it in /srv/gatbox/roms/_images)")
         if machine != "unassigned" and not SLUG.match(machine):
@@ -476,6 +776,7 @@ def burn_job(req, status):
     except Exception as e:                          # a crash still ends as a result the dashboard can show
         d.info.update(state="stopped", error=f"gatbox-dump failed: {e!r}", hint="see journalctl -u gatbox-dump")
     d.info["finished_at"] = round(time.time(), 3)
+    finish_run(d.info, op, fields)
 
     def result():
         tmp = status + ".tmp"
@@ -512,34 +813,43 @@ def burn_cli(args, ap):
         except (OSError, ValueError):
             pass
         i = b.info
-        print(f"\n  image  {b.image}\n         {i['size']:,} bytes · SHA-1 {i['sha1']}" + (f" · MAME {ident}" if ident else ""))
+        print(f"\n  image  {b.image}\n         {i['size']:,} bytes · SHA-256 {i['sha256']}" + (f" · MAME {ident}" if ident else ""))
+        print(f"  profile {i['profile']['id']} · adapter: {i['profile']['adapter']} · bytes {i['profile']['byte_order']} · "
+              f"expected image: matches")
         print(f"  chip   {b.part} · {i['part_size']:,} bytes · VPP {i['vpp']} · blank")
         print(f"\nType the part name ({b.part}) to write this chip; anything else cancels: ", end="", flush=True)
         ok = sys.stdin.readline().strip() == b.part
         b.info["armed"] = {"by": "terminal", "typed": ok}   # the go-ahead, as gatbox-disk records its own
         return ok
 
-    b = Burn(args.burn, args.part, machine, confirm=confirm)
-    b.info["non_jedec_ok"] = args.yes
+    b = Burn(args.burn, args.part, machine, confirm=confirm, profile=args.profile)
+    fields = run_fields(vars(args))
+    b.info.update(non_jedec_ok=args.yes, **fields)
     print(f"gatbox-dump: burn {args.burn} into {args.part}")
     try:
+        b.info["run"] = start_run("burn", b.info)
         b.go()
         b.info["state"] = "done"
     except Stop as s:
         b.info.update(state="stopped", error=s.what, hint=s.hint)
     except Exception as e:                          # a minipro timeout, …: still a stop, logged like the others
         b.info.update(state="stopped", error=f"gatbox-dump failed: {e!r}", hint=None)
+    b.info["finished_at"] = round(time.time(), 3)
     try:
         b.log()
     except Exception as e:
         print(f"gatbox-dump: the burn log ({os.path.join(ROMS, 'burns.jsonl')}) wasn't written: {e!r}", file=sys.stderr)
+    finish_run(b.info, "burn", fields)
+    if b.info.get("run"):
+        print(f"  run: {os.path.join(ROMS, RUNS, b.info['run'])}" + (f" (run.json not written: {b.info['run_error']})"
+                                                                    if b.info.get("run_error") else ""))
     if b.info["state"] != "done":
         i = b.info
         print(f"\nSTOPPED: {i['error']}" + (f"\n  → {i['hint']}" if i.get("hint") else "")
               + ("\n  the chip was written, so it may be partly programmed: BLANK CHECK it before using it again"
                  if i.get("written") else ""))
         return 2
-    print(f"\nVERIFIED: {args.part} now holds {os.path.basename(args.burn)} (SHA-1 {b.info['sha1'][:12]}…): minipro's "
+    print(f"\nVERIFIED: {args.part} now holds {os.path.basename(args.burn)} (SHA-256 {b.info['sha256'][:16]}…): minipro's "
           "verify OK, 2 read-backs identical to the image")
     return 0
 
@@ -556,6 +866,16 @@ def main():
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
     ap.add_argument("--burn", metavar="IMAGE", help="write IMAGE into a blank chip (-p PART): blank check, the part "
                                                     "name typed to confirm, write, verify, 2 read-backs")
+    ap.add_argument("--profile", metavar="ID", help="the burn profile (data/gatbox-burn-profiles.json); default: the "
+                                                    "only one naming the part")
+    ap.add_argument("--operator", help="who is at the bench (kept in the run)")
+    ap.add_argument("--board-rev", dest="board_rev", help="the board's revision (kept in the run)")
+    ap.add_argument("--video-at", dest="video_at", help="where this is in the video, e.g. 'clip 3 at 12:40' (kept in the run)")
+    ap.add_argument("--notes", help="words for the run (a failure, what was seen)")
+    ap.add_argument("--note", metavar="RUN", help="add an event to RUN's events.jsonl (with --event, --result, --video-at, "
+                                                  "--notes, --operator)")
+    ap.add_argument("--event", choices=EVENTS, help="with --note: power-on, warm-reset, or note")
+    ap.add_argument("--result", choices=RESULTS, help="with --note: works or fails")
     ap.add_argument("--status", help=argparse.SUPPRESS)          # the dashboard job's progress file
     ap.add_argument("--job", help=argparse.SUPPRESS)             # the dashboard job's request file (gatbox-dump.service)
     args = ap.parse_args()
@@ -566,6 +886,16 @@ def main():
     if args.job:
         return run_job(args.job, args.status or os.path.join(os.path.dirname(args.job), "status.json"))
 
+    if args.note:
+        if not args.event:
+            ap.error("--note RUN needs --event (power-on, warm-reset or note)")
+        try:
+            line = add_event(args.note, args.event, args.result, vars(args))
+        except Stop as s:
+            print(f"STOPPED: {s.what}" + (f"\n  → {s.hint}" if s.hint else ""))
+            return 2
+        print(f"added to {os.path.join(ROMS, RUNS, args.note, 'events.jsonl')}: " + json.dumps(line))
+        return 0
     if args.search is not None:
         found = parts(args.search)
         print("\n".join(found) if found else f"nothing matches {args.search!r}")
@@ -585,21 +915,29 @@ def main():
 
     say = (lambda *a: None) if args.json else print
     d = Dump(args.part, args.label, machine, args.ignore_id, args.keep_blank, args.status, say)
-    d.info["non_jedec_ok"] = args.yes
+    fields = run_fields(vars(args))
+    d.info.update(non_jedec_ok=args.yes, **fields)
     say(f"gatbox-dump: {args.part}, label {args.label}, machine {machine}")
     try:
+        d.info["run"] = start_run("dump", d.info)
         data = d.go()
         d.archive(data, ROMS)
     except Stop as s:
         d.info.update(state="stopped", error=s.what, hint=s.hint)
+        d.info["finished_at"] = round(time.time(), 3)
+        finish_run(d.info, "dump", fields)
         if args.status:
             json.dump(d.info, open(args.status, "w"))
         if args.json:
             print(json.dumps(d.info))
         else:
             print(f"\nSTOPPED: {s.what}" + (f"\n  → {s.hint}" if s.hint else ""))
+            if d.info.get("run"):
+                print(f"  run: {os.path.join(ROMS, RUNS, d.info['run'])}")
         return 2
     d.info["state"] = "done"
+    d.info["finished_at"] = round(time.time(), 3)
+    finish_run(d.info, "dump", fields)
     if args.status:
         json.dump(d.info, open(args.status, "w"))
     if args.json:
@@ -613,9 +951,12 @@ def main():
         print(f"MAME couldn't run: {ri.get('error')}")
     else:
         print("NO MATCH: MAME doesn't know this ROM (a revision, a modified dump, or a bad read: compare with the board's sticker)")
-    print(f"  {i['size']:,} bytes · SHA-1 {i['sha1']} · CRC32 {i['crc32']} · 2 reads identical")
+    if i.get("byte_order_seen") == "swapped":
+        print("  MAME knows it with each word's bytes swapped: " + "; ".join(f"{m['set']}/{m['rom']}" for m in i["romident_swapped"]["matches"]))
+    print(f"  {i['size']:,} bytes · SHA-256 {i['sha256']}\n  SHA-1 {i['sha1']} · CRC32 {i['crc32']} · 2 reads identical")
     a = i["archived"]
     print(("  archived: " if a["new"] else "  already archived: ") + a["path"])
+    print(f"  run: {os.path.join(ROMS, RUNS, i['run'])}")
     return 0
 
 

@@ -2812,13 +2812,15 @@
   }
 
   // --- DUMP (M7): part → label → DUMP → result. gatbox-web queues it; gatbox-dump.service does the reading. -----
-  // Reads only: nothing on this screen writes to a chip (hard rule 6).
-  const D = {part: null, label: null, family: null, parts: null, fams: null, st: null, chip: null};
+  // READ only reads. BURN (below) is the one chip write on this screen: a burn profile for the part, a BLANK CHECK, then a
+  // hold on the Pi's own screen (hard rule 6).
+  const D = {part: null, label: null, family: null, parts: null, fams: null, st: null, chip: null, run: {}, profs: null, bprofile: null};
   async function loadDump() {
     D.open = null;                                   // the machine's open orders are asked afresh each time the tab opens
     try {
-      const [st, pl] = await Promise.all([api("GET", "/api/dump"), D.fams ? null : api("GET", "/api/dump/parts")]);
-      D.st = st;
+      const [st, pl, pr] = await Promise.all([api("GET", "/api/dump"), D.fams ? null : api("GET", "/api/dump/parts"),
+                                              api("GET", "/api/burn/profiles")]);
+      D.st = st; D.profs = pr;
       if (pl) D.fams = pl.families;
     } catch (e) { return fail(e); }
     renderDump();
@@ -2826,8 +2828,82 @@
   function onDump(st) { D.st = st; if (S.view === "dump") renderDump(); }
   function dumpReq(extra) {
     const body = Object.assign({part: D.part, label: D.label}, D.machine ? {machine: D.machine} : {}, D.order ? {order: D.order} : {},
-                               extra || {});
-    return api("POST", "/api/dump", body).then(() => toast(`DUMP queued: ${D.part} · ${D.label}`)).catch(fail);
+                               runBody(), extra || {});
+    return api("POST", "/api/dump", body).then(() => { runSent(); toast(`DUMP queued: ${D.part} · ${D.label}`); }).catch(fail);
+  }
+  // RUN: the bench's words for the job's run folder in the archive (the IC17 rules, 2026-12-16): who is at the bench, the
+  // board's revision, where this is in the video, and notes. OPERATOR and BOARD REV stay for the next job (a tech does
+  // several in a row); VIDEO and NOTES are this job's, cleared once it is queued.
+  const RUN_FIELDS = [["operator", "OPERATOR", "Who is at the bench", 60], ["board_rev", "BOARD REV", "The board's revision, as printed on it", 40],
+                      ["video_at", "VIDEO", "Where this is in the video (e.g. clip 2 at 05:42)", 40], ["notes", "NOTES", "Notes for this job", 500]];
+  const short = v => v.length > 22 ? v.slice(0, 20) + "…" : v;
+  const runBody = () => Object.keys(D.run).length ? {run: Object.assign({}, D.run)} : {};
+  const runSent = () => { delete D.run.video_at; delete D.run.notes; };
+  function runRow(p) {
+    const row = el("div", "btnrow");
+    row.style.cssText = "align-items:center;margin-top:6px";
+    row.appendChild(el("b", null, "RUN"));
+    for (const [k, t, title, max] of RUN_FIELDS) {
+      const v = D.run[k], b = el("button", v ? "on" : null);
+      if (v) add(b, txt(t + ": "), k === "operator" ? pv(short(v)) : txt(short(v)));   // a person's name: PRIVACY covers it
+      else b.textContent = t;
+      b.addEventListener("click", async () => {
+        const x = await keypad({title, max, value: D.run[k] || ""});
+        if (x === null) return;
+        if (x) D.run[k] = x; else delete D.run[k];
+        renderDump();
+      });
+      row.appendChild(b);
+    }
+    p.appendChild(row);
+  }
+  // The run, after the job: its folder's name, and what the bench says happened next. On the Pi's own screen a tap records
+  // POWER-ON or WARM RESET with its result (the video's time asked, and optional), and NOTE takes words. The job appends
+  // each line (gatbox-web only reads the archive); the list is read back from the run itself. Power stays manual (hard rule 8).
+  const EVENT = {"power-on": "POWER-ON", "warm-reset": "WARM RESET", note: "NOTE"};
+  function runPanel(c, rid) {
+    if (!rid) return;
+    const box = el("div");
+    box.style.marginTop = "10px";
+    const list = el("div");
+    add(box, el("h3", null, "RUN " + rid), list);
+    const n = (D.st || {}).note;
+    if (n && n.run === rid && n.state === "stopped") box.appendChild(el("div", "warn", "The last note wasn't saved: " + (n.error || "")));
+    api("GET", "/api/dump/run/" + encodeURIComponent(rid)).then(r => {
+      clear(list);
+      if (!r.events.length) list.appendChild(el("div", "mut", "Nothing noted yet. Power the board on by hand, then say how it went."));
+      for (const e of r.events)
+        list.appendChild(el("div", e.result === "works" ? "ok" : e.result === "fails" ? "bad" : "mut",
+                            [(EVENT[e.event] || e.event) + (e.result ? " " + e.result.toUpperCase() : ""), e.notes,
+                             e.video_at ? "video " + e.video_at : null].filter(Boolean).join(" · ")));
+    }).catch(e => { clear(list); list.appendChild(el("div", "warn", "The run can't be read: " + e.message)); });
+    if (S.local) {
+      const row = el("div", "btnrow");
+      const ev = (t, event, result) => { const b = el("button", null, t); b.addEventListener("click", () => runEvent(rid, event, result)); row.appendChild(b); };
+      ev("POWER-ON WORKS", "power-on", "works"); ev("POWER-ON FAILS", "power-on", "fails");
+      ev("WARM RESET WORKS", "warm-reset", "works"); ev("WARM RESET FAILS", "warm-reset", "fails");
+      ev("NOTE", "note");
+      box.appendChild(row);
+    }
+    c.appendChild(box);
+  }
+  async function runEvent(rid, event, result) {
+    const body = {run: rid, event};
+    if (result) body.result = result;
+    if (event === "note") {
+      const v = await keypad({title: "A note for this run", max: 500});
+      if (!v) return;
+      body.notes = v;
+    } else {
+      const v = await keypad({title: `${EVENT[event]} ${result.toUpperCase()}: where is it in the video? (SAVE empty to skip)`, max: 40});
+      if (v === null) return;
+      if (v) body.video_at = v;
+    }
+    if (D.run.operator) body.operator = D.run.operator;
+    try {
+      await api("POST", "/api/dump/note", body);
+      toast(`${EVENT[event]}${result ? " " + result.toUpperCase() : ""}: noted in run ${rid}`);
+    } catch (e) { fail(e); }
   }
   // FOR ORDER: the order this dump or burn is for, listed on that order at the hub. The hubs never guess a link, so it is
   // the machine's one open order when there is exactly one (a tap clears it), a pick when there are several, and nothing
@@ -2966,7 +3042,8 @@
     if (!st.spool) head.appendChild(el("div", "warn", "The dump service isn't installed yet (no spool)."));
     B.appendChild(head);
     const s = st.status;
-    if (st.busy || (s && s.state === "running")) {
+    const noting = st.request && st.request.op === "note";   // a note for a run: a moment's job, no progress card
+    if ((st.busy && !noting) || (s && s.state === "running")) {
       const c = el("div", "card");
       const r = st.request || s || {};                 // the job queued or running, else the last one's status
       add(c, el("h2", null, `${{blank: "BLANK CHECK", burn: "BURNING"}[r.op] || "DUMPING"} ${r.part || D.part || ""}`));
@@ -2997,6 +3074,7 @@
     }
     p.appendChild(mrow);
     orderRow(p, D.machine || (S.st && S.st.machine));
+    runRow(p);
     const seg = el("div", "seg");
     seg.style.margin = "8px 0";
     for (const [k, t] of [["read", "READ"], ["burn", "BURN"]]) {
@@ -3087,11 +3165,12 @@
     p.appendChild(ir);
     add(p, el("h2", null, "2 · PART"));
     partSection(p, D.bimage && D.bimage.size);
+    const pok = D.part ? profileLine(p) : false;
     add(p, el("h2", null, "3 · BLANK CHECK"));
     const bc = el("button", null, "BLANK CHECK");
-    bc.disabled = !(t48 && D.bimage && D.part && !st.busy && st.spool);
+    bc.disabled = !(t48 && D.bimage && D.part && pok && !st.busy && st.spool);
     bc.addEventListener("click", () => burnReq("/api/burn/blank"));
-    add(p, bc, el("span", "mut", "  the part's size against the image, the pin check, minipro's blank check"));
+    add(p, bc, el("span", "mut", "  the profile and its expected image, the part's size, the pin check, minipro's blank check, the chip read all 0xFF"));
     add(p, el("h2", null, "4 · BURN"));
     const s = st.status || {}, now = (Date.now() + S.offset) / 1000;
     const ready = D.bimage && D.part && !st.busy && s.op === "blank" && s.state === "done" && s.blank_ok === true
@@ -3099,6 +3178,38 @@
     if (!ready) p.appendChild(el("div", "mut", "after a BLANK CHECK of this image and part that passed (good for 5 minutes)"));
     else if (!S.local) p.appendChild(el("div", "warn", "BLANK · arm it at the Pi: the hold to burn is on the Pi's own screen"));
     else p.appendChild(holdButton(`HOLD 3 S TO BURN ${D.bimage.name} → ${D.part}`, 3000, () => burnReq("/api/burn")));
+  }
+  // PROFILE: the burn allowlist (data/gatbox-burn-profiles.json, the IC17 rules of 2026-12-16). A part with no complete profile
+  // isn't burned: the job refuses it, and so does gatbox-web, so BLANK CHECK stays off and the line says what is missing.
+  // Returns whether the part's profile is complete.
+  function profileLine(p) {
+    const P = D.profs || {profiles: []}, mine = (P.profiles || []).filter(x => x.part === D.part);
+    if (D.bprofile && !mine.some(x => x.id === D.bprofile)) D.bprofile = null;
+    const cur = mine.length === 1 ? mine[0] : mine.find(x => x.id === D.bprofile);
+    const box = el("div");
+    box.style.margin = "6px 0";
+    p.appendChild(box);
+    if (P.error) { add(box, el("div", "warn", "BURN PROFILES: " + P.error), P.hint ? el("div", "mut", "→ " + P.hint) : null); return false; }
+    if (!mine.length) {
+      add(box, el("div", "warn", `NOT ON THE BURN ALLOWLIST: no burn profile names ${D.part}`),
+          el("div", "mut", "A burn needs one: the part, its package, the adapter, the byte order and the image it must get, " +
+                           "in data/gatbox-burn-profiles.json (then re-run the bootstrap)."));
+      return false;
+    }
+    const pick = el("button", null, cur ? "OTHER PROFILE" : `PICK A PROFILE (${mine.length})`);
+    pick.addEventListener("click", async () => {
+      const k = await choose("WHICH BURN PROFILE?", `${mine.length} profiles name ${D.part}.`,
+                             mine.map(x => [x.id, `${x.id}${x.label ? " · " + x.label : ""}`]));
+      if (k !== null) { D.bprofile = k; renderDump(); }
+    });
+    if (!cur) { box.appendChild(pick); return false; }
+    D.bprofile = cur.id;
+    add(box, el("div", cur.complete ? "ok" : "warn", `PROFILE ${cur.id}${cur.label ? " · " + cur.label : ""}${cur.complete ? "" : " · NOT COMPLETE"}`),
+        el("div", "mut", `expects ${cur.expect || "?"} · adapter ${cur.adapter || "not set"} · byte order ${cur.byte_order || "not set"}`));
+    if (!cur.complete) add(box, el("div", "warn", cur.error || "It needs " + cur.gaps.join("; ")),
+                           el("div", "mut", "Fill it in data/gatbox-burn-profiles.json, then re-run the bootstrap. Until then this part isn't burned."));
+    if (mine.length > 1) box.appendChild(pick);
+    return cur.complete;
   }
   async function pickBurnImage() {
     let r;
@@ -3115,9 +3226,10 @@
   function burnReq(path) {
     // D.byes: the part the owner confirmed a non-JEDEC pinout for; it covers that part only, never a later CHANGE
     const body = Object.assign({image: D.bimage.image, part: D.part}, D.machine ? {machine: D.machine} : {},
-                               D.order ? {order: D.order} : {}, D.byes && D.byes === D.part ? {yes: true} : {});
+                               D.order ? {order: D.order} : {}, D.byes && D.byes === D.part ? {yes: true} : {},
+                               D.bprofile ? {profile: D.bprofile} : {}, runBody());
     return api("POST", path, body)
-      .then(() => toast(path.endsWith("/blank") ? `BLANK CHECK queued: ${D.part}` : `BURN armed: ${D.bimage.name} → ${D.part}`))
+      .then(() => { runSent(); toast(path.endsWith("/blank") ? `BLANK CHECK queued: ${D.part}` : `BURN armed: ${D.bimage.name} → ${D.part}`); })
       .catch(e => { fail(e); renderDump(); });       // a refused burn: a fresh hold button replaces the spent one
   }
   // hold to act (like SHUT DOWN): letting go early does nothing; while it's held, the tab doesn't redraw under it.
@@ -3146,12 +3258,18 @@
   }
   function burnResult(s) {
     const c = el("div", "card"), img = (s.image || "").split("/").pop();
+    const prof = s.profile && s.profile.id ? `profile ${s.profile.id}` : null;
+    const expect = (s.expected || []).length ? "the image is the one it expects (" + s.expected.map(x => x.what).join(", ") + ")" : null;
     if (s.op === "blank" && s.state === "done") {
-      add(c, el("div", "big ok", "BLANK"), el("div", "mut", `${s.part} · ${KB(s.size || 0)} · pin check ${s.pin_check || "?"} · ready for ${img}`));
+      add(c, el("div", "big ok", "BLANK"), el("div", "mut", `${s.part} · ${KB(s.size || 0)} · pin check ${s.pin_check || "?"} · ready for ${img}`),
+          prof ? el("div", "mut", [prof, expect].filter(Boolean).join(" · ")) : null,
+          s.preimage_sha256 ? el("div", "mut", "the chip's own read: all 0xFF") : null);
     } else if (s.op === "burn" && s.state === "done" && s.verified) {
       add(c, el("div", "big ok", "VERIFIED"), el("div", null, `${s.part} now holds ${img}`),
           el("div", "mut", `SHA-1 ${s.sha1} · ${KB(s.size || 0)} · VPP ${s.vpp || "?"}`),
-          el("div", "mut", "minipro's verify OK · 2 read-backs identical to the image"));
+          s.sha256 ? el("div", "mut", `SHA-256 ${s.sha256}`) : null,
+          el("div", "mut", "minipro's verify OK · 2 read-backs identical to the image" + (s.readback_sha256 ? ", SHA-256 and all" : "")),
+          prof ? el("div", "mut", [prof, expect, s.preimage_sha256 ? "written onto an all-0xFF chip" : null].filter(Boolean).join(" · ")) : null);
     } else {
       const written = s.op === "burn" && (s.written || /write failed|read-backs/.test(s.error || ""));
       const big = s.op === "blank" ? (s.blank_ok === false ? "NOT BLANK" : "STOPPED") : written ? "FAILED" : "NOT BURNED";
@@ -3166,22 +3284,31 @@
     }
     if (s.op === "burn" && s.log_error)               // the result stands; WRITES won't have it
       c.appendChild(el("div", "warn", `This burn isn't in the burn log (burns.jsonl couldn't be written), so WRITES won't list it: ${s.log_error}`));
+    if (s.run_error) c.appendChild(el("div", "warn", "The run's record couldn't be written: " + s.run_error));
+    if (s.op === "burn") runPanel(c, s.run);
     return c;
   }
   function resultCard(s) {
     if (s.op === "blank" || s.op === "burn") return burnResult(s);
     const c = el("div", "card");
     if (s.state === "done") {
-      const ri = s.romident || {}, a = s.archived || {};
+      const ri = s.romident || {}, a = s.archived || {}, sw = s.byte_order_seen === "swapped" ? (s.romident_swapped || {}) : {};
       if (ri.match) {
         add(c, el("div", "big ok", "MATCH"));
         for (const m of ri.matches) c.appendChild(el("div", null, `${m.set} / ${m.rom} · ${m.description}`));
+      } else if (sw.match) {                            // a 16-bit chip MAME lists with each word's bytes the other way round
+        add(c, el("div", "big ok", "MATCH, BYTES SWAPPED"));
+        for (const m of sw.matches) c.appendChild(el("div", null, `${m.set} / ${m.rom} · ${m.description}`));
+        c.appendChild(el("div", "warn", "MAME knows it with the two bytes of each 16-bit word the other way round. The file is kept as " +
+                                        "the chip gave it; a burn profile for this chip says byte order: swapped."));
       } else if (ri.match === false) {
         add(c, el("div", "big warn", "NO MATCH"),
             el("div", "mut", "MAME doesn't know this ROM: a revision, a modified dump, or a bad read. Compare with the chip's sticker."));
       } else add(c, el("div", "big warn", "NOT IDENTIFIED"), el("div", "mut", "MAME couldn't run"));
       add(c, el("div", "mut", `${s.part} · ${s.label} · ${(s.size || 0).toLocaleString("en-US")} bytes · 2 reads identical`),
           el("div", "mut", `SHA-1 ${s.sha1} · CRC32 ${s.crc32}`),
+          s.sha256 ? el("div", "mut", `SHA-256 ${s.sha256}`) : null,
+          s.byte_order_seen === "as-read" ? el("div", "mut", "16-bit: MAME knows it as read (a burn profile for this chip says byte order: as-read)") : null,
           el("div", "mut", (a.new ? "archived: " : "already archived: ") + (a.path || "")));
       if (s.blank) c.appendChild(el("div", "warn", "archived although it reads " + s.blank));
       if (a.path) c.appendChild(checkButton(imageOf(a.path)));
@@ -3197,6 +3324,8 @@
       if (/reseat|differ|seated|lever/.test((s.hint || "") + (s.error || ""))) btn("TRY AGAIN", () => { Object.assign(D, same); dumpReq(); });
       if (again.childNodes.length) c.appendChild(again);
     }
+    if (s.run_error) c.appendChild(el("div", "warn", "The run's record couldn't be written: " + s.run_error));
+    runPanel(c, s.run);
     return c;
   }
   // Where a dump or a burn stands with the hubs, as gatbox-sync last left it: SENT TO <hub>, WAITING, HELD or REFUSED, in

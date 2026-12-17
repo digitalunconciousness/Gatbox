@@ -133,6 +133,7 @@ backend/gatboxlib/records.py                    /usr/local/lib/gatbox/gatboxlib/
 backend/gatboxlib/writelog.py                   /usr/local/lib/gatbox/gatboxlib/writelog.py           644
 backend/gatboxlib/sweep.py                      /usr/local/lib/gatbox/gatboxlib/sweep.py              644
 backend/gatboxlib/refs.py                       /usr/local/lib/gatbox/gatboxlib/refs.py               644
+backend/gatboxlib/burnprofiles.py               /usr/local/lib/gatbox/gatboxlib/burnprofiles.py       644
 backend/gatboxweb/__init__.py                   /usr/local/lib/gatbox/gatboxweb/__init__.py           644
 backend/gatboxweb/config.py                     /usr/local/lib/gatbox/gatboxweb/config.py             644
 backend/gatboxweb/server.py                     /usr/local/lib/gatbox/gatboxweb/server.py             644
@@ -175,6 +176,7 @@ data/profiles.json                              /usr/local/share/gatbox/profiles
 data/gatbox-machine-specs.json                  /usr/local/share/gatbox/gatbox-machine-specs.json     644
 data/eproms.json                                /usr/local/share/gatbox/eproms.json                   644
 data/gatbox-logic-presets.json                  /usr/local/share/gatbox/gatbox-logic-presets.json     644
+data/gatbox-burn-profiles.json                  /usr/local/share/gatbox/gatbox-burn-profiles.json     644
 data/gatbox-barcade-roster.json                 /usr/local/share/gatbox/gatbox-barcade-roster.json    644  optional
 data/gatbox-mame-sets.json                      /usr/local/share/gatbox/gatbox-mame-sets.json         644  optional
 data/gatbox-manuals.json                        /usr/local/share/gatbox/gatbox-manuals.json           644  optional

@@ -14,6 +14,9 @@
     FAKE_ORG       part=Words|Bits pairs for -d: minipro 0.7.4 prints a 16-bit part's size in words ("Memory: 262144
                    Words" for AM27C4096@DIP40, 524288 bytes, read off this Pi) and a PLD's in bits; default Bytes
     FAKE_WRITE_JUNK 1 = after the write, output that isn't text (a stand-in for anything unexpected mid-burn)
+    FAKE_FIRMWARE  what "Found T48 …" says (default "00.1.32 (0x120)", the pinned one); "none" = no Found line
+    FAKE_BLANK_LIES 1 = the blank check (-b) says blank whatever the chip holds (the job's own read must catch it)
+"Found T48 …" is printed where minipro opens the programmer: a chip operation (-r -w -b -z) and --version.
 Progress is printed with \\r and ESC[K like the real one, so the parser's clean-up is tested too. Messages are
 minipro 0.7.4's own (src/main.c: "memory section is blank.", "Verification OK", "Verification failed at address").
 """
@@ -23,7 +26,9 @@ import sys
 a = sys.argv[1:]
 parts = os.environ.get("FAKE_PARTS", "27C010@DIP32,27C020@DIP32,TMS27C020@DIP32,AM27C020@DIP32,27C1000@DIP32,"
                                      "TMS27C020@TSOP32,TMS27C020@PLCC32,OLD2716,27C301@DIP32").split(",")
-print("Found T48 00.1.32 (0x120)\nWarning: T48 support is not yet complete!", file=sys.stderr)
+fw = os.environ.get("FAKE_FIRMWARE", "00.1.32 (0x120)")
+if fw != "none" and any(x in a for x in ("-r", "-w", "-b", "-z", "--version")):
+    print(f"Found T48 {fw}\nWarning: T48 support is not yet complete!", file=sys.stderr)
 
 
 def opt(o):
@@ -80,7 +85,7 @@ if "-b" in a and chip:                                    # blank check
     id_check()
     data = open(chip, "rb").read()
     bad = next((i for i, x in enumerate(data) if x != 0xFF), None)
-    if bad is None:
+    if bad is None or os.environ.get("FAKE_BLANK_LIES") == "1":
         print("Code memory section is blank.", file=sys.stderr)
         sys.exit(0)
     print(f"Verification failed at address 0x{bad:04X}: File=0xFF, Device=0x{data[bad]:02X}", file=sys.stderr)

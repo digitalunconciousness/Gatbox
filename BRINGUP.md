@@ -317,6 +317,21 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       doesn't apply: one switch in plain words, `/api/privacy` for the full layer, the gaps (the desktop, a terminal, the
       address bar) said on the card and in the note, rules 10 and 13 checked, no hardware to build, offline.
       Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` 484 and the logic desk 10, `test-dash-load.sh` 15 (SYSTEM and FILES, on and off).
+- [ ] **IC17 burn safety** (the owner, 2026-12-16: an audit for the SegaSonic IC17 repair, then "pin 00.1.32, refuse on hash
+      mismatch" and "start steps 1 to 5, keep power manual"; note `docs/plans/2026-12-16-ic17-burn-safety.md`; built on
+      `claude/ic17-burn-safety-1797451912`, **not merged, not installed**). SHA-256 for every image, read and read-back; minipro
+      held to the options gatbox-dump needs and the T48 pinned to firmware 00.1.32 (another version, or none named, stops the job);
+      the burn allowlist (`data/gatbox-burn-profiles.json`, rules in `gatboxlib/burnprofiles.py`): a complete profile per part with
+      the image it must get, a mismatch refused, the chip read all 0xFF before the write; the IC17 profile (`AM27C1024@DIP40`,
+      MAME `sonic` / `epr-15787c.ic17`) with its adapter and byte order blank, so it is refused until she fills them; a run folder
+      per job in `/srv/gatbox/roms/_runs/` with the bench's words and POWER-ON / WARM RESET events; the archive's new files
+      read-only. Every part now needs a profile to be burned. Power stays manual (rule 8). No system config.
+      [x] code and tests [ ] merged [ ] installed [ ] `minipro --version` says 00.1.32 on the Pi [ ] the original IC17 read: its
+      byte order [ ] the profile's adapter and byte order filled in [ ] the first IC17 burn, with its run and record
+      [ ] step 6, the procedure card and pinout (waits for the datasheet she names).
+      PHILOSOPHY.md's definition of done: not met until it has run on the T48 with the record kept. The rest is met or doesn't
+      apply (the note's last section).
+      Tests: `test-dump.py` 118, `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

@@ -5,6 +5,11 @@
         `gatbox-dump --job request.json`: claims it (→ running.json), reads, identifies, archives, writes status.json
     gatbox-web watches status.json → SSE "dump" events → the dashboard's progress and result card
 
+Each job keeps a run folder in the archive (<roms>/_runs/<id>/run.json, written once by the job), and the bench's events
+after it (POWER-ON, WARM RESET, a note) go through the same spool as op "note": the job appends them to events.jsonl.
+gatbox-web only reads the runs. A burn needs a complete burn profile for its part (gatboxlib/burnprofiles.py, the 2026-12-16
+rules): gatbox-web checks it before it queues, and the job checks it again before it touches the chip.
+
 One dump at a time: a request is refused while one is queued or running. The spool (/var/spool/gatbox-dump) is
 group gatbox-dump, setgid; gatbox-web joins that group for it. Part names are minipro's own, from the list the
 bootstrap generates at install (minipro -q T48 -l); the tiles are families from data/eproms.json.
@@ -18,13 +23,16 @@ import threading
 import time
 import uuid
 
-from gatboxlib import profiles
+from gatboxlib import burnprofiles, profiles
 
 from . import config, devices, hubs, orders, romsync, roster
 from .live import LIVE
 from .meter import Bad, resolved
 
 LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")      # gatbox-dump's rule: the label becomes a file name
+RUN_ID = re.compile(r"^\d{8}T\d{6}Z_(dump|blank|burn)(_\d{1,2})?$")   # gatbox-dump's run folder names
+RUN_FIELDS = {"operator": 60, "board_rev": 40, "video_at": 40, "notes": 500}   # gatbox-dump's lengths
+EVENTS, RESULTS = ("power-on", "warm-reset", "note"), ("works", "fails")
 _parts = [None, []]                                            # (mtime, names)
 _lock = threading.Lock()
 
@@ -97,11 +105,32 @@ def status():
     t48 = devices.snapshot()["t48"]
     req = (_read("request.json") if queued else _read("running.json") if running else None) or {}
     # what's queued or running (a dump, a blank check, a burn), so the progress card is titled by it at once
-    request = {k: req.get(k) for k in ("op", "part", "label", "image") if k in req} or None
+    request = {k: req.get(k) for k in ("op", "part", "label", "image", "run") if k in req} or None
     if request is not None:
         request.setdefault("op", "dump")
     return {"t48": t48, "busy": queued or running, "queued": queued, "running": running, "status": st,
-            "request": request, "spool": os.path.isdir(config.DUMP_SPOOL)}
+            "request": request, "note": _read("note.json"), "spool": os.path.isdir(config.DUMP_SPOOL)}
+
+
+def _run(body):
+    """The bench's words for the job's run folder (OPERATOR, BOARD REV, VIDEO, NOTES): {} when none. The same rules as
+    gatbox-dump's (text only, spaces folded, each cut to its length), so what the screen sent is what the run keeps."""
+    src = body.get("run") if isinstance(body, dict) else None
+    if src is None:
+        return {}
+    if not isinstance(src, dict):
+        raise Bad(400, "run: an object of operator, board_rev, video_at, notes")
+    out = {}
+    for k, v in src.items():
+        if k not in RUN_FIELDS:
+            raise Bad(400, f"run: no field {k!r} (operator, board_rev, video_at, notes)")
+        if v is None:
+            continue
+        if not isinstance(v, str):
+            raise Bad(400, f"run.{k}: text")
+        if " ".join(v.split()):
+            out[k] = " ".join(v.split())[:RUN_FIELDS[k]]
+    return out
 
 
 def request(body):
@@ -116,9 +145,10 @@ def request(body):
     machine = body.get("machine") or resolved()["machine"] or "unassigned"
     if machine != "unassigned" and machine not in (roster.slugs() or set()):
         raise Bad(404, f"not in the roster: {machine!r}")
+    run = _run(body)
     return _queue(dict({"part": part, "label": label.strip(), "machine": machine,
                         "ignore_id": body.get("ignore_id") is True, "keep_blank": body.get("keep_blank") is True,
-                        "yes": body.get("yes") is True}, **_order(body, machine)))
+                        "yes": body.get("yes") is True}, **_order(body, machine), **({"run": run} if run else {})))
 
 
 def _order(body, machine):
@@ -135,15 +165,16 @@ def _order(body, machine):
     return {"order": order}
 
 
-def _queue(fields, check=None):
-    """request.json for gatbox-dump.service (the path unit fires on that name only): one job at a time, the T48 there.
-    check(): a last look at the state, under the lock, just before the request is written."""
+def _queue(fields, check=None, t48=True):
+    """request.json for gatbox-dump.service (the path unit fires on that name only): one job at a time, the T48 there
+    (t48=False: a note, which never opens it). check(): a last look at the state, under the lock, just before the request
+    is written."""
     if not os.path.isdir(config.DUMP_SPOOL):
         raise Bad(503, "the dump service isn't installed (no spool)")
     with _lock:
         if os.path.exists(spool("request.json")) or os.path.exists(spool("running.json")):
             raise Bad(409, "a dump is already queued or running")
-        if not devices.snapshot()["t48"]["present"]:
+        if t48 and not devices.snapshot()["t48"]["present"]:
             raise Bad(409, "the T48 isn't plugged in")
         if check:
             check()
@@ -203,6 +234,34 @@ def _image(rel):
     return os.path.join(config.ROMS, rel)
 
 
+def profiles_path():
+    return os.environ.get("GATBOX_BURN_PROFILES") or os.path.join(profiles.data_dir(), burnprofiles.FILE)
+
+
+def burn_profiles():
+    """GET /api/burn/profiles: every burn profile and what it still lacks (the DUMP tab's PROFILE line). A file that
+    can't be read is said, not raised: then every burn is refused, and the screen says why."""
+    try:
+        return {"profiles": burnprofiles.listing(burnprofiles.load(profiles_path())), "error": None}
+    except burnprofiles.ProfileError as e:
+        return {"profiles": [], "error": e.what, "hint": e.hint}
+
+
+def _profile(part, wanted):
+    """The burn profile for PART (the one asked for, else the only one naming it), complete, or the reason it isn't.
+    gatbox-dump checks it again before it touches the chip, with the part's width from minipro."""
+    if wanted is not None and not isinstance(wanted, str):
+        raise Bad(400, "profile: a burn profile's id")
+    try:
+        pid, p = burnprofiles.pick(burnprofiles.load(profiles_path()), part, wanted)
+        missing = burnprofiles.gaps(part, p)
+    except burnprofiles.ProfileError as e:
+        raise Bad(409, f"{e.what} ({e.hint})" if e.hint else e.what)
+    if missing:
+        raise Bad(409, f"burn profile {pid} isn't complete: it needs {'; '.join(missing)}")
+    return pid
+
+
 def _burn_fields(body):
     if not isinstance(body, dict):
         raise Bad(400, "expected a JSON object")
@@ -212,8 +271,9 @@ def _burn_fields(body):
     machine = body.get("machine") or resolved()["machine"] or "unassigned"
     if machine != "unassigned" and machine not in (roster.slugs() or set()):
         raise Bad(404, f"not in the roster: {machine!r}")
-    return dict({"image": image, "part": part, "machine": machine, "yes": body.get("yes") is True},
-                **_order(body, machine))
+    run = _run(body)
+    return dict({"image": image, "part": part, "machine": machine, "yes": body.get("yes") is True,
+                 "profile": _profile(part, body.get("profile"))}, **_order(body, machine), **({"run": run} if run else {}))
 
 
 def blank_request(body):
@@ -237,6 +297,55 @@ def burn_request(body, local):
     return _queue(dict(f, op="burn", armed={"by": "screen", "at": now, "until": now + ARM_S}), check=blank_first)
 
 
+def _run_dir(rid):
+    if not isinstance(rid, str) or not RUN_ID.match(rid):
+        raise Bad(400, f"not a run name: {rid!r}")
+    folder = os.path.join(config.ROMS, "_runs", rid)
+    if not os.path.isfile(os.path.join(folder, "run.json")):
+        raise Bad(404, f"no run {rid}")
+    return folder
+
+
+def run(rid):
+    """GET /api/dump/run/<id>: a job's run.json and the bench's events after it, oldest first."""
+    folder = _run_dir(rid)
+    try:
+        with open(os.path.join(folder, "run.json"), encoding="utf-8") as f:
+            out = json.load(f)
+    except (OSError, ValueError) as e:
+        raise Bad(500, f"run {rid} can't be read: {e}")
+    events = []
+    try:
+        with open(os.path.join(folder, "events.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    events.append(json.loads(line))
+                except ValueError:
+                    continue                                     # a torn last line (a power cut) is skipped
+    except OSError:
+        pass
+    return {"id": rid, "run": out, "events": events}
+
+
+def note_request(body):
+    """POST /api/dump/note {run, event, result?, operator?, video_at?, notes?}: POWER-ON or WARM RESET (works or fails) or a
+    NOTE, appended to the run's events.jsonl by the job (gatbox-web only reads the archive). The T48 isn't needed."""
+    if not isinstance(body, dict):
+        raise Bad(400, "expected a JSON object")
+    rid = body.get("run")
+    _run_dir(rid)
+    event, result = body.get("event"), body.get("result")
+    if event not in EVENTS:
+        raise Bad(400, f"event: one of {', '.join(EVENTS)}")
+    if result is not None and result not in RESULTS:
+        raise Bad(400, f"result: one of {', '.join(RESULTS)}")
+    fields = _run({"run": {k: body.get(k) for k in RUN_FIELDS if k in body}})
+    if event == "note" and not fields.get("notes"):
+        raise Bad(400, "a note needs its words")
+    return _queue({"op": "note", "run": rid, "event": event, "fields": fields, **({"result": result} if result else {})},
+                  t48=False)
+
+
 def dumps(slug):
     """GET /api/dumps?machine=: the archive's sidecars for a machine, newest first."""
     if slug != "unassigned" and slug not in (roster.slugs() or set()):
@@ -251,7 +360,8 @@ def dumps(slug):
         ri = j.get("romident") or {}
         name = os.path.basename(side)[:-5] + ".bin"
         out.append({"key": f"dump:{slug}/{name}", "file": name, "label": j.get("label"), "part": j.get("part"),
-                    "size": j.get("size"), "sha1": j.get("sha1"), "crc32": j.get("crc32"), "date": j.get("date"),
+                    "size": j.get("size"), "sha1": j.get("sha1"), "sha256": j.get("sha256"), "crc32": j.get("crc32"),
+                    "date": j.get("date"), "byte_order_seen": j.get("byte_order_seen"), "run": j.get("run"),
                     "epoch": j.get("epoch"), "match": ri.get("match"), "matches": ri.get("matches", []),
                     "blank": j.get("blank"), "id_check": j.get("id_check"),
                     "sent": states.get(f"dump:{slug}/{name}")})
@@ -267,7 +377,8 @@ def burns(slug, limit=20):
             out.append({"key": b["key"], "epoch": b["epoch"], "state": b.get("state"), "part": b.get("part"),
                         "image": os.path.basename(b["image"]) if b.get("image") else None, "size": b.get("size"),
                         "vpp": b.get("vpp"), "blank_ok": b.get("blank_ok"), "error": b.get("error"),
-                        "sent": states.get(b["key"])})
+                        "sha256": b.get("sha256"), "readback_sha256": b.get("readback_sha256"),
+                        "profile": b.get("profile"), "run": b.get("run"), "sent": states.get(b["key"])})
     return sorted(out, key=lambda x: x["epoch"], reverse=True)[:limit]
 
 
@@ -278,7 +389,7 @@ def watch():
         while True:
             try:
                 sig = tuple(os.stat(spool(n)).st_mtime_ns if os.path.exists(spool(n)) else 0
-                            for n in ("request.json", "running.json", "status.json"))
+                            for n in ("request.json", "running.json", "status.json", "note.json"))
                 if sig != last:
                     if last is not None:
                         LIVE.emit("dump", status())

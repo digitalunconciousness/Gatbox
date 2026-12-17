@@ -97,6 +97,20 @@ def main():
     with open(f"{T}/data/gatbox-barcade-roster.json", "w") as f:
         json.dump({"meta": {}, "video_games": [{"slug": "widget-wars", "name": "Widget Wars", "platform": "x"}], "pinball": []}, f)
     u10, u10_sha1 = dump_sidecar("widget-wars", "U10", bytes(range(32)))
+    # the IC17 rules (2026-12-16): a run folder per job, the bench's events after it, SHA-256 and byte order in the sidecar
+    for rid, run, events in (("20261216T100000Z_dump", {"op": "dump", "state": "done", "operator": "Tech A", "board_rev": "837-8076"}, []),
+                             ("20261216T110000Z_burn", {"op": "burn", "state": "done", "operator": "Tech A", "board_rev": "837-8076",
+                                                        "video_at": "clip 2"},
+                              [{"epoch": 1790000760.0, "event": "power-on", "result": "works", "video_at": "clip 2 at 05:42",
+                                "notes": "boots to the title"},
+                               {"epoch": 1790000790.0, "event": "warm-reset", "result": "fails", "notes": "hangs on the logo"}])):
+        os.makedirs(f"{T}/roms/_runs/{rid}")
+        json.dump(run, open(f"{T}/roms/_runs/{rid}/run.json", "w"))
+        with open(f"{T}/roms/_runs/{rid}/events.jsonl", "w") as f:
+            f.writelines(json.dumps(e) + "\n" for e in events)
+    ic17_data = bytes(range(64))
+    ic17, ic17_sha1 = dump_sidecar("widget-wars", "IC17", ic17_data, sha256=hashlib.sha256(ic17_data).hexdigest(),
+                                   byte_order_seen="swapped", firmware="00.1.32", run="20261216T100000Z_dump")
     rail_csv(f"{T}/log/rail_20260921_000000.csv")
 
     burns = [
@@ -112,6 +126,12 @@ def main():
         {"epoch": 1790000700.0, "state": "verified", "image": f"{T}/roms/widget-wars/{u10}", "sha1": u10_sha1, "size": 32,
          "part": "27C020@DIP32", "machine": "unassigned", "blank_ok": True, "armed": {"by": "terminal", "typed": True}, "written": True,
          "tool": "gatbox-dump --burn"},
+        {"epoch": 1790000750.0, "state": "verified", "image": f"{T}/roms/widget-wars/{ic17}", "sha1": ic17_sha1, "size": 64,
+         "sha256": hashlib.sha256(ic17_data).hexdigest(), "readback_sha256": [hashlib.sha256(ic17_data).hexdigest()] * 2,
+         "preimage_sha256": hashlib.sha256(b"\xff" * 64).hexdigest(), "profile": "segasonic-ic17", "firmware": "00.1.32",
+         "expected": [{"what": "MAME sonic/epr-15787c.ic17", "expected": "8f173cd5c7c8", "image": "8f173cd5c7c8", "ok": True}],
+         "part": "AM27C1024@DIP40", "machine": "widget-wars", "blank_ok": True, "armed": {"by": "screen", "at": 1790000740.0, "until": 1790000770.0},
+         "written": True, "run": "20261216T110000Z_burn", "tool": "gatbox-dump --burn"},
     ]
     with open(f"{T}/roms/burns.jsonl", "w") as f:
         f.writelines(json.dumps(b) + "\n" for b in burns)
@@ -181,8 +201,8 @@ def main():
     ws = body["writes"] if code == 200 else []
     check("200: the store is mounted, and the kinds it filters by", code == 200 and body["store"] is True
           and body["kinds"] == ["burn", "write", "restore", "format", "holes"])
-    check("four burns and five disk jobs: the verify-only WRITE, the unknown op and the broken lines left out",
-          len(ws) == 9 and sum(1 for w in ws if w["kind"] == "burn") == 4)
+    check("five burns and five disk jobs: the verify-only WRITE, the unknown op and the broken lines left out",
+          len(ws) == 10 and sum(1 for w in ws if w["kind"] == "burn") == 5)
     check("newest first", [w["epoch"] for w in ws] == sorted((w["epoch"] for w in ws), reverse=True))
     by = {(w["kind"], w["epoch"]): w for w in ws}
     b = by.get(("burn", 1790000400.0), {})
@@ -210,9 +230,9 @@ def main():
           and h.get("what") == "the image store: 2 images, 64,487,424 bytes freed" and h.get("armed") is None)
     check("a stopped HOLES pass says why", "KeyboardInterrupt" in by.get(("holes", 1790001500.0), {}).get("result", ""))
     code, body = jget("/api/writes?kind=burn")
-    check("the filter: only burns", code == 200 and len(body["writes"]) == 4 and {w["kind"] for w in body["writes"]} == {"burn"})
+    check("the filter: only burns", code == 200 and len(body["writes"]) == 5 and {w["kind"] for w in body["writes"]} == {"burn"})
     code, body = jget("/api/writes?limit=2")
-    check("the limit: the newest two, and how many there are in all", code == 200 and body["total"] == 9
+    check("the limit: the newest two, and how many there are in all", code == 200 and body["total"] == 10
           and [w["epoch"] for w in body["writes"]] == [1790001500.0, 1790001400.0])
     check("an unknown kind is refused", jget("/api/writes?kind=dump")[0] == 400)
     check("a limit that isn't a number is refused", jget("/api/writes?limit=lots")[0] == 400)
@@ -242,6 +262,32 @@ def main():
           and r["THE CHIP"]["Machine"]["value"] == "Widget Wars (widget-wars)")
     check("its blanks: where it sits, the label on the chip", code == 200 and r["THE CHIP"]["Where it sits on the board"]["value"] is None
           and r["THE CHIP"]["The label on the chip"]["value"] is None)
+    code, rec = jget(f"/api/record?kind=burn&id=burn:1790000750.000:{ic17_sha1}")
+    r = rows(rec or {})
+    b = r.get("THE BURN", {})
+    check("an IC17 burn's record: SHA-256 of the image and of the read-back, the profile, MAME's expected image, the firmware",
+          code == 200 and b["Image SHA-256"]["value"] == hashlib.sha256(ic17_data).hexdigest() and b["Read-back SHA-256"]["ok"] is True
+          and b["Read-back SHA-256"]["value"] == "2 read-backs, each " + hashlib.sha256(ic17_data).hexdigest()
+          and b["Burn profile"]["value"] == "segasonic-ic17" and b["Expected (MAME sonic/epr-15787c.ic17)"]["ok"] is True
+          and b["T48 firmware"]["value"] == "00.1.32")
+    check("... the chip before the write: all 0xFF, read by the job", code == 200
+          and b["The chip before the write"]["ok"] is True and "all 0xFF" in b["The chip before the write"]["value"])
+    run = r.get("THE RUN", {})
+    board = [(x["label"], x["value"], x["ok"]) for x in r.get("ON THE BOARD", {}).get("all", [])]
+    check("... its run: the id, the tech, the board revision, the video", code == 200 and run["Run"]["value"] == "20261216T110000Z_burn"
+          and run["Tech"]["value"] == "Tech A" and run["Board revision"]["value"] == "837-8076" and run["Video"]["value"] == "clip 2")
+    check("... on the board: the socket blank, then the power-on and the warm reset with their results (no blank for 'did it run')",
+          board == [("The socket it went into", None, None),
+                    ("Power-on", "WORKS · boots to the title · video clip 2 at 05:42", True),
+                    ("Warm reset", "FAILS · hangs on the logo", False)])
+    code, rec = jget(f"/api/record?kind=dump&id=dump:widget-wars/{ic17}")
+    r = rows(rec or {})
+    check("an IC17 dump's record: SHA-256, the byte order MAME knows it in, the firmware, its run", code == 200
+          and r["THE READ"]["SHA-256"]["value"] == hashlib.sha256(ic17_data).hexdigest()
+          and r["THE READ"]["Byte order"]["value"].startswith("swapped") and r["THE READ"]["T48 firmware"]["value"] == "00.1.32"
+          and r["THE RUN"]["Run"]["value"] == "20261216T100000Z_dump" and r["THE RUN"]["Board revision"]["value"] == "837-8076")
+    code, rec = jget(f"/api/record?kind=dump&id=dump:widget-wars/{u10}")
+    check("an older dump (no run): no THE RUN section", code == 200 and "THE RUN" not in rows(rec))
     code, rec = jget("/api/record?kind=session&id=rail_20260921_000000.csv")
     r = rows(rec or {})
     check("a session's record: the machine, the clock, the report's verdict", code == 200
@@ -293,7 +339,7 @@ def main():
     FD.mount_table(store=False)
     code, body = jget("/api/writes")
     check("the burns still list, and the reply says the disk writes are on the store", code == 200 and body["store"] is False
-          and len(body["writes"]) == 4)
+          and len(body["writes"]) == 5)
     check("a disk job's record asks for the store", jget("/api/record?kind=write&id=1790001000.000")[0] == 409)
 
 

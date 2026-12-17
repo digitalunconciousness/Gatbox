@@ -587,6 +587,22 @@ def api_burn_images(h, m, q):
     h.json(200, {"images": dump.images()})
 
 
+def api_burn_profiles(h, m, q):
+    h.json(200, dump.burn_profiles())
+
+
+def api_dump_run(h, m, q):
+    h.json(200, dump.run(m["id"]))
+
+
+def api_dump_note(h, m, q):
+    """POST /api/dump/note: an event for a run (POWER-ON, WARM RESET, a note). The Pi's own screen (not in PHONE_WRITES)."""
+    req = dump.note_request(h.body())
+    h.log_line(f"dump: {req['event']} {req.get('result') or ''} -> run {req['run']}")
+    LIVE.emit("dump", dump.status())
+    h.json(202, req)
+
+
 def api_burn_blank(h, m, q):
     req = dump.blank_request(h.body())
     h.log_line(f"burn: blank check {req['part']} for {os.path.basename(req['image'])}")
@@ -1289,6 +1305,9 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("GET", r"/api/sync/burns", api_sync_burns),
     ("GET", r"/api/sync/image", api_sync_image),
     ("GET", r"/api/burn/images", api_burn_images),
+    ("GET", r"/api/burn/profiles", api_burn_profiles),
+    ("GET", r"/api/dump/run/(?P<id>[^/]+)", api_dump_run),
+    ("POST", r"/api/dump/note", api_dump_note),
     ("GET", r"/api/logic/status", api_logic_status),
     ("POST", r"/api/logic/scan", api_logic_scan),
     ("GET", r"/api/logic/presets", api_logic_presets),

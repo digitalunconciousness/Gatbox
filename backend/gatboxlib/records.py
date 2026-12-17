@@ -103,6 +103,34 @@ def _iso(s):
 BENCH = ("What was found", "What was done", "Tech")      # the owner's job-sheet blanks (2026-12-08)
 
 
+# --- a T48 job's run folder (the IC17 rules, 2026-12-16): <roms>/_runs/<id>/run.json and events.jsonl ------------------------
+EVENT_NAMES = {"power-on": "Power-on", "warm-reset": "Warm reset", "note": "Note"}
+ORDER_WORDS = {"as-read": "as read: MAME knows the file in the order the chip gave it",
+               "swapped": "swapped: MAME knows it with the two bytes of each 16-bit word the other way round"}
+
+
+def run_rows(run):
+    """The run's own rows (RUN, from gatboxweb.dump.run(): {id, run, events}): the bench's words. The operator is the Tech row,
+    so PRIVACY covers the name as it does on a session's record."""
+    if not run:
+        return []
+    r = run.get("run") or {}
+    return [row("Run", run.get("id")), row("Tech", r.get("operator")), row("Board revision", r.get("board_rev")),
+            row("Video", r.get("video_at")), row("Notes", r.get("notes"))]
+
+
+def event_rows(run):
+    """What the bench said happened after the job, in order: POWER-ON and WARM RESET with their result, and notes."""
+    out = []
+    for e in (run or {}).get("events") or []:
+        res = e.get("result")
+        words = " · ".join(x for x in (res.upper() if isinstance(res, str) else None, e.get("notes"),
+                                       f"video {e['video_at']}" if e.get("video_at") else None) if x)
+        out.append(row(EVENT_NAMES.get(e.get("event"), str(e.get("event"))), words or None, e.get("epoch"),
+                       ok=True if res == "works" else False if res == "fails" else None))
+    return out
+
+
 # --- a rail session --------------------------------------------------------------------------------------------------------------
 def session(J, name, names=None):
     """A rail session's record from gatbox-rail-report's JSON (J, with gatbox-web's verdict) for the CSV NAME. The report's own
@@ -164,8 +192,9 @@ def session(J, name, names=None):
 
 
 # --- a ROM dump (a read: it has a record, and no line in WRITES) -----------------------------------------------------------------
-def dump(side, key, names=None):
-    """A dump's record from its sidecar (<roms>/<machine>/<label>_<sha1:8>.json) and its key (dump:<folder>/<name>.bin)."""
+def dump(side, key, names=None, run=None):
+    """A dump's record from its sidecar (<roms>/<machine>/<label>_<sha1:8>.json) and its key (dump:<folder>/<name>.bin).
+    RUN: its run folder, read by the caller, when the sidecar names one."""
     folder, file = key[len("dump:"):].split("/", 1)
     ri, prog = side.get("romident") or {}, side.get("programmer") or {}
     if ri.get("match"):
@@ -184,19 +213,26 @@ def dump(side, key, names=None):
             row("Pin check", side.get("pin_check"), ok=True if side.get("pin_check") == "ok" else None),
             row("ID check", side.get("id_check"), ok=True if side.get("id_check") == "ok" else None),
             row("Blank", f"reads blank: {side['blank']}" if side.get("blank") else "no", ok=False if side.get("blank") else None),
-            row("SHA-1", side.get("sha1")), row("CRC32", side.get("crc32")), mame,
+            row("SHA-256", side.get("sha256")), row("SHA-1", side.get("sha1")), row("CRC32", side.get("crc32")), mame,
             row("Clock", side.get("clock"), ok=False if side.get("clock") == "unverified" else None),
             row("Programmer", " · ".join(x for x in (f"minipro {prog['minipro']}" if prog.get("minipro") else None, prog.get("found")) if x) or None),
             row("Archive file", f"{folder}/{file}")]
+    if side.get("byte_order_seen"):
+        read.insert(read.index(mame) + 1, row("Byte order", ORDER_WORDS.get(side["byte_order_seen"], side["byte_order_seen"])))
+    if side.get("firmware"):
+        read.append(row("T48 firmware", side["firmware"]))
     if side.get("order") is not None:
         read.append(row("For order", f"#{side['order']}"))
-    return {"kind": "dump", "id": key, "title": f"ROM DUMP · {side.get('label') or file}",
-            "sections": [{"title": "THE CHIP", "rows": chip}, {"title": "THE READ", "rows": read}]}
+    sections = [{"title": "THE CHIP", "rows": chip}, {"title": "THE READ", "rows": read}]
+    if run:
+        sections.append({"title": "THE RUN", "rows": run_rows(run) + event_rows(run)})
+    return {"kind": "dump", "id": key, "title": f"ROM DUMP · {side.get('label') or file}", "sections": sections}
 
 
 # --- a burn (T48) ----------------------------------------------------------------------------------------------------------------
-def burn(line, key, image=None, names=None):
-    """A burn's record from its line in <roms>/burns.jsonl. IMAGE: the image's archive-relative path, when it is still there."""
+def burn(line, key, image=None, names=None, run=None):
+    """A burn's record from its line in <roms>/burns.jsonl. IMAGE: the image's archive-relative path, when it is still there.
+    RUN: its run folder, read by the caller, when the line names one."""
     ok = line.get("state") == "verified"
     prog = line.get("programmer") or {}
     blank = line.get("blank_ok")
@@ -204,17 +240,45 @@ def burn(line, key, image=None, names=None):
                 else stopped_text(line.get("error"), line.get("written"), "the chip"), line.get("epoch"), ok),
             row("Machine", machine_text(line.get("machine"), names)),
             row("Image", image or (f"{line['image']} (no longer in the archive)" if line.get("image") else None)),
-            row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("size"))),
-            row("Part", line.get("part")), row("VPP", line.get("vpp")),
-            row("Blank check", "blank" if blank else "not blank" if blank is False else None,
-                ok=True if blank else False if blank is False else None),
-            armed(line.get("armed"), "the part name"),
-            row("Programmer", " · ".join(x for x in (f"minipro {prog['minipro']}" if prog.get("minipro") else None, prog.get("found")) if x) or None)]
+            row("Image SHA-256", line.get("sha256")), row("Image SHA-1", line.get("sha1")), row("Image size", nbytes(line.get("size"))),
+            row("Part", line.get("part")), row("VPP", line.get("vpp"))]
+    if line.get("profile"):
+        rows.append(row("Burn profile", line["profile"]))
+    for e in line.get("expected") or []:
+        rows.append(row(f"Expected ({e.get('what')})", f"{e.get('expected')}" + (f" · {e['note']}" if e.get("note") else ""),
+                        ok=e.get("ok")))
+    rows.append(row("Blank check", "blank" if blank else "not blank" if blank is False else None,
+                    ok=True if blank else False if blank is False else None))
+    pre = line.get("preimage_sha256")
+    if pre:
+        rows.append(row("The chip before the write", "all 0xFF (blank), read by the job" if pre == _ff256(line.get("size"))
+                        else f"not all 0xFF: SHA-256 {pre}", ok=pre == _ff256(line.get("size"))))
+    rb = line.get("readback_sha256")                    # gatbox-dump logs both read-backs' hashes
+    rb = [rb] if isinstance(rb, str) else rb if isinstance(rb, list) else []
+    if rb:
+        same = line.get("sha256") and all(x == line["sha256"] for x in rb)
+        rows.append(row("Read-back SHA-256", f"{len(rb)} read-back{'s' if len(rb) > 1 else ''}, each {rb[0]}" if len(set(rb)) == 1
+                        else " · ".join(rb), ok=bool(same) if line.get("sha256") else None))
+    rows += [armed(line.get("armed"), "the part name"),
+             row("Programmer", " · ".join(x for x in (f"minipro {prog['minipro']}" if prog.get("minipro") else None, prog.get("found")) if x) or None)]
+    if line.get("firmware"):
+        rows.append(row("T48 firmware", line["firmware"]))
     if line.get("order") is not None:
         rows.append(row("For order", f"#{line['order']}"))
-    return {"kind": "burn", "id": key, "title": f"EPROM BURN · {line.get('part') or '?'}",
-            "sections": [{"title": "THE BURN", "rows": rows},
-                         {"title": "ON THE BOARD", "rows": [row("The socket it went into"), row("Did the board run with it")]}]}
+    events = event_rows(run)
+    board = [row("The socket it went into")] + events
+    if not any(e["label"] == "Power-on" for e in events):
+        board.append(row("Did the board run with it"))
+    sections = [{"title": "THE BURN", "rows": rows}, {"title": "ON THE BOARD", "rows": board}]
+    if run:
+        sections.insert(1, {"title": "THE RUN", "rows": run_rows(run)})
+    return {"kind": "burn", "id": key, "title": f"EPROM BURN · {line.get('part') or '?'}", "sections": sections}
+
+
+def _ff256(size):
+    """The SHA-256 of a blank chip of SIZE bytes (every byte 0xFF)."""
+    import hashlib
+    return hashlib.sha256(b"\xff" * size).hexdigest() if isinstance(size, int) and 0 < size <= 1 << 26 else None
 
 
 # --- a disk job from the store's writes.jsonl: WRITE, RESTORE, FORMAT, HOLES -------------------------------------------------------

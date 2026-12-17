@@ -66,7 +66,13 @@ The bootstrap's MANIFEST maps repo files to installed paths. `--check` (no root)
   Burn (`--burn IMAGE -p PART`, or the dashboard's DUMP → BURN): an image from the archive (or `_images/`), part size ==
   image size, pin check, BLANK CHECK (`minipro -b`), the arm (CLI: the part name typed; dashboard: POST /api/burn from
   the Pi's own screen only, after a passing blank check < 5 min old, armed 30 s, checked when the job starts), `-w`
-  with minipro's verify, 2 read-backs == the image, a line in `/srv/gatbox/roms/burns.jsonl`.
+  with minipro's verify, 2 read-backs == the image, a line in `/srv/gatbox/roms/burns.jsonl`. The IC17 rules (2026-12-16,
+  `docs/plans/2026-12-16-ic17-burn-safety.md`): SHA-256 for the image, each read and each read-back; minipro gets only the options
+  gatbox-dump needs (no firmware update, no erase) and the T48 is pinned to firmware 00.1.32 (`T48_FIRMWARE`); a burn needs a
+  complete burn profile for its part (`data/gatbox-burn-profiles.json`, rules in `gatboxlib/burnprofiles.py`, shared with
+  gatbox-web: part, package, adapter, byte order, the image it must get), any mismatch refused, and the chip read all 0xFF before
+  the write; every job keeps a run folder (`<roms>/_runs/<UTC>_<op>/run.json`, written once, plus `events.jsonl`: POWER-ON and
+  WARM RESET, WORKS or FAILS, and notes, from the DUMP tab or `gatbox-dump --note`); the archive's new files are read-only.
 - `gatbox-mame-roms`: each machine's ROM chips (names, sizes, CRC/SHA-1, every version MAME knows) built at install
   from `mame -listxml` + `data/gatbox-mame-sets.json` (git-ignored like the roster: slug → parent set, `sure`/`check`/
   none + why) into `/usr/local/share/gatbox/mame-roms.json`; rebuilt when MAME or the list changes. The dashboard's
@@ -225,6 +231,12 @@ the bootstrap, CLAUDE.md, the plan/progress and journal entries.
 Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail flight recorder) done and in use:
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
+
+**IC17 burn safety, built 2026-12-16 on `claude/ic17-burn-safety-1797451912`, not merged, not installed.** The owner's audit for the
+SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a hash mismatch, keep power manual, build steps 1 to 5
+(Components, gatbox-dump, above). The IC17 profile's adapter and byte order are blank until she fills them (rule 12): dump the
+original IC17 first, its record says the byte order. Every part now needs a profile to be burned. No system config. Step 6 (the
+procedure card and pinout) waits for the datasheet she names. Still to do: merge, install, the Pi checks in BRINGUP, the first burn.
 
 **PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), not installed yet.** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,

@@ -4,12 +4,15 @@ chip, temp dirs only. Every rule from the spec: exact part names (search, refusa
 not supported / bad), two reads compared (flaky = stop), chip-ID mismatch (stop with minipro's suggestion; only
 --ignore-id passes -y), blank all-FF / all-00, the non-JEDEC 27C1000 confirmation, MATCH / NO MATCH, the archive
 (sidecar, never overwrite, same SHA-1 = already archived), --json. Plus one real `mame -romident` run on random
-bytes (NO MATCH), when MAME is installed.
+bytes (NO MATCH), when MAME is installed. The IC17 rules (2026-12-16): SHA-256, the T48 firmware pin, the minipro
+option allowlist, burn profiles (the write allowlist), the expected image, the preimage, byte order, run folders and
+their events, read-only archive files.
     python3 tests/test-dump.py
 """
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,12 +32,24 @@ def check(name, ok):
 
 def dump(*args, **env):
     e = dict(os.environ, GATBOX_MINIPRO=os.path.join(REPO, "tests/fake-minipro"), GATBOX_MAME=os.path.join(REPO, "tests/fake-mame"),
-             GATBOX_ROMS=f"{T}/roms", GATBOX_API="http://127.0.0.1:9", FAKE_ROM=f"{T}/rom.bin", FAKE_COUNTER=f"{T}/count")
+             GATBOX_ROMS=f"{T}/roms", GATBOX_API="http://127.0.0.1:9", FAKE_ROM=f"{T}/rom.bin", FAKE_COUNTER=f"{T}/count",
+             GATBOX_BURN_PROFILES=f"{T}/profiles.json")
     e.update({k: str(v) for k, v in env.items()})
     if os.path.exists(f"{T}/count"):
         os.remove(f"{T}/count")
     r = subprocess.run(["python3", DUMP] + list(args), capture_output=True, text=True, env=e, timeout=60)
     return r.returncode, r.stdout + r.stderr
+
+
+def set_profiles(path=None, **ps):
+    """The burn profiles a test runs with: id = (part, the image it expects[, fields that differ]). Complete by
+    default: the package from the part name, adapter none, bytes as read, the image's SHA-256 expected."""
+    out = {}
+    for pid, spec in ps.items():
+        part, data = spec[0], spec[1]
+        out[pid] = dict({"part": part, "package": part.partition("@")[2], "adapter": "none", "byte_order": "as-read",
+                         "expect": {"sha256": hashlib.sha256(data).hexdigest()}}, **(spec[2] if len(spec) > 2 else {}))
+    json.dump({"profiles": out}, open(path or f"{T}/profiles.json", "w"))
 
 
 def files(machine):
@@ -181,6 +196,7 @@ def main():
     code, out = dump("--job", f"{sp}/request.json")
     check("no request: nothing to do", code == 0)
     burn_jobs(sp)
+    ic17(sp)
 
     web_side()
 
@@ -214,7 +230,8 @@ def main():
 def burn(*args, inp="", **env):
     """gatbox-dump --burn against the fake chip (FAKE_CHIP), the part name typed on stdin."""
     e = dict(os.environ, GATBOX_MINIPRO=os.path.join(REPO, "tests/fake-minipro"), GATBOX_MAME=os.path.join(REPO, "tests/fake-mame"),
-             GATBOX_ROMS=f"{T}/roms", GATBOX_API="http://127.0.0.1:9", FAKE_CHIP=f"{T}/chip.bin", FAKE_COUNTER=f"{T}/count")
+             GATBOX_ROMS=f"{T}/roms", GATBOX_API="http://127.0.0.1:9", FAKE_CHIP=f"{T}/chip.bin", FAKE_COUNTER=f"{T}/count",
+             GATBOX_BURN_PROFILES=f"{T}/profiles.json")
     e.update({k: str(v) for k, v in env.items()})
     if os.path.exists(f"{T}/count"):
         os.remove(f"{T}/count")
@@ -234,6 +251,8 @@ def burn_cli():
     open(f"{T}/img.bin", "wb").write(img)
     open(f"{T}/small.bin", "wb").write(os.urandom(131072))
     blank = b"\xff" * 262144
+    img1m, img4 = os.urandom(131072), os.urandom(524288)
+    set_profiles(p020=("27C020@DIP32", img), p1000=("27C1000@DIP32", img1m), p4096=("AM27C4096@DIP40", img4))
 
     def chip(data=blank):
         open(f"{T}/chip.bin", "wb").write(data)
@@ -272,7 +291,7 @@ def burn_cli():
     code, out = burn("--burn", f"{T}/img.bin", "-p", "27C020@DIP32", inp="27C020@DIP32\n", FAKE_FLAKY=1)
     check("the read-backs disagree: FAILED (reseat and read it again)", code == 2 and "read-back" in out and "VERIFIED" not in out)
     chip()
-    open(f"{T}/img1m.bin", "wb").write(os.urandom(131072))
+    open(f"{T}/img1m.bin", "wb").write(img1m)
     code, out = burn("--burn", f"{T}/img1m.bin", "-p", "27C1000@DIP32", inp="27C1000@DIP32\n")
     check("a non-JEDEC part needs --yes: stopped, nothing written", code == 2 and "non-JEDEC" in out and chip_now() == blank)
     chip()
@@ -284,7 +303,6 @@ def burn_cli():
     # a 16-bit part: minipro 0.7.4 gives its size in words ("Memory: 262144 Words" = 524,288 bytes, read off this Pi)
     wide = dict(FAKE_PARTS="27C020@DIP32,AM27C4096@DIP40,ATF16V8B", FAKE_ORG="AM27C4096@DIP40=Words,ATF16V8B=Bits",
                 FAKE_SIZES="27C020@DIP32=262144,AM27C4096@DIP40=524288,ATF16V8B=2194")
-    img4 = os.urandom(524288)
     open(f"{T}/img4m.bin", "wb").write(img4)
     chip(b"\xff" * 524288)
     code, out = burn("--burn", f"{T}/img4m.bin", "-p", "AM27C4096@DIP40", inp="AM27C4096@DIP40\n", **wide)
@@ -321,6 +339,7 @@ def burn_jobs(sp):
     img = os.urandom(262144)
     open(f"{T}/roms/_images/diag.bin", "wb").write(img)
     image, blank = f"{T}/roms/_images/diag.bin", b"\xff" * 262144
+    set_profiles(diag=("27C020@DIP32", img))
 
     def job(req, **env):
         json.dump(req, open(f"{sp}/request.json", "w"))
@@ -384,6 +403,267 @@ def burn_jobs(sp):
     os.rename(log + ".keep", log)
 
 
+def swap16(b):
+    x = bytearray(b)
+    x[0::2], x[1::2] = b[1::2], b[0::2]
+    return bytes(x)
+
+
+def load_dump_module(**env):
+    """tools/gatbox-dump as a module (it reads its environment when it loads)."""
+    import importlib.machinery
+    import importlib.util
+    old = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        loader = importlib.machinery.SourceFileLoader("gdump_ic17", DUMP)
+        spec = importlib.util.spec_from_loader("gdump_ic17", loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        return mod
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def ic17(sp):
+    """The SegaSonic IC17 rules (2026-12-16, the owner): SHA-256 everywhere, the T48's firmware pinned to 00.1.32, only
+    the minipro options gatbox-dump needs, a burn profile per part (the write allowlist) with the image it expects (a
+    mismatch refused), the chip's own read before the write all 0xFF, byte order from MAME, a run folder for every job
+    (stopped ones too) with the bench's words, events appended after, and the archive's files read-only."""
+    import stat
+    print("IC17 rules (SHA-256, firmware pin, allowlist, expected image, preimage, runs):")
+    mode = lambda path: stat.S_IMODE(os.stat(path).st_mode)
+    run_of = lambda rid: json.load(open(f"{T}/roms/_runs/{rid}/run.json"))
+    events = lambda rid: [json.loads(l) for l in open(f"{T}/roms/_runs/{rid}/events.jsonl")] \
+        if os.path.exists(f"{T}/roms/_runs/{rid}/events.jsonl") else []
+    sidecar = lambda m: json.load(open(f"{T}/roms/{m}/" + next(f for f in files(m) if f.endswith(".json"))))
+    rom = open(f"{T}/rom.bin", "rb").read()
+
+    # SHA-256 and read-only files for a dump, and its run
+    code, out = dump("-p", "27C020@DIP32", "-l", "S256", "-m", "i1", "--operator", "Tech A", "--board-rev", "837-8076")
+    side = sidecar("i1")
+    binf = f"{T}/roms/i1/" + next(f for f in files("i1") if f.endswith(".bin"))
+    check("a dump's sidecar has its SHA-256 beside the SHA-1, and the output prints it",
+          code == 0 and side["sha256"] == hashlib.sha256(rom).hexdigest() and side["sha256"] in out)
+    check("... the archived .bin and .json are read-only (0444)", mode(binf) == 0o444 and mode(binf[:-4] + ".json") == 0o444)
+    rid = side.get("run", "")
+    r = run_of(rid) if rid else {}
+    check("... it has a run folder: run.json once, read-only, the outcome, the hashes and the bench's words",
+          re.search(r"_dump(_\d+)?$", rid) and mode(f"{T}/roms/_runs/{rid}/run.json") == 0o444 and r["state"] == "done"
+          and r["sha256"] == side["sha256"] and r["operator"] == "Tech A" and r["board_rev"] == "837-8076"
+          and r["op"] == "dump" and r["firmware"] == "00.1.32" and f"_runs/{rid}" in out)
+    had = set(os.listdir(f"{T}/roms/_runs"))
+    code, out = dump("-p", "27C020@DIP32", "-l", "FLAKY", "-m", "i1b", FAKE_FLAKY=1)
+    new = sorted(set(os.listdir(f"{T}/roms/_runs")) - had)
+    check("a stopped dump keeps its run (state stopped, the error) and archives nothing",
+          code == 2 and files("i1b") == [] and len(new) == 1 and run_of(new[0])["state"] == "stopped"
+          and "differ" in run_of(new[0])["error"])
+
+    # the firmware pin
+    n0 = len(os.listdir(f"{T}/roms/_runs"))
+    code, out = dump("-p", "27C020@DIP32", "-l", "FW", "-m", "i2", FAKE_FIRMWARE="00.1.03 (0x103)")
+    check("T48 firmware 00.1.03: the dump stops (pinned to 00.1.32), nothing archived, the run kept",
+          code == 2 and "00.1.03" in out and "pinned to 00.1.32" in out and files("i2") == []
+          and len(os.listdir(f"{T}/roms/_runs")) == n0 + 1)
+    code, out = dump("-p", "27C020@DIP32", "-l", "FW", "-m", "i2", FAKE_FIRMWARE="none")
+    check("minipro naming no firmware: stops too (it can't be checked)", code == 2 and "didn't name" in out and files("i2") == [])
+    ic = dict(FAKE_PARTS="27C020@DIP32,AM27C1024@DIP40", FAKE_ORG="AM27C1024@DIP40=Words",
+              FAKE_SIZES="27C020@DIP32=262144,AM27C1024@DIP40=131072")
+    img = os.urandom(131072)
+    open(f"{T}/ic17.bin", "wb").write(img)
+    blank = b"\xff" * 131072
+
+    def chip(data=blank):
+        open(f"{T}/chip.bin", "wb").write(data)
+
+    def chip_now():
+        return open(f"{T}/chip.bin", "rb").read()
+
+    P = "AM27C1024@DIP40"
+    set_profiles(ic17=(P, img))
+    chip()
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", FAKE_FIRMWARE="00.1.03 (0x103)", **ic)
+    check("T48 firmware 00.1.03: the burn stops before the write, chip untouched, logged stopped",
+          code == 2 and "pinned to 00.1.32" in out and chip_now() == blank and burns()[-1]["state"] == "stopped"
+          and burns()[-1]["written"] is False)
+
+    # minipro's options: only the ones gatbox-dump needs
+    mod = load_dump_module(GATBOX_MINIPRO=f"{T}/no-such-minipro", GATBOX_ROMS=f"{T}/roms")
+    refused = []
+    for bad in (["-F", f"{T}/UpdateT48.dat"], ["-p", P, "-E"], ["--update", "x.dat"], ["-p", P, "-u"], ["-p", P, "-w", "-x"]):
+        try:
+            mod.run(bad)
+            refused.append(False)
+        except mod.Stop as e:
+            refused.append("refused" in e.what)
+        except OSError:
+            refused.append(False)                    # minipro would have been started
+    check("a firmware update (-F, --update), an erase (-E), any other option: refused before minipro starts", all(refused))
+    check("the pin is 00.1.32, and only the job's own options are allowed",
+          mod.T48_FIRMWARE == "00.1.32" and not ({"-F", "-E", "-e", "-u", "-P", "-T"} & mod.MINIPRO_FLAGS))
+    os.makedirs(f"{T}/roms/_runs/x", exist_ok=True)
+    open(f"{T}/roms/_runs/x/img.bin", "wb").write(img)
+    check("a file in a run folder is never an image the dashboard may burn",
+          not mod.in_archive(f"{T}/roms/_runs/x/img.bin") and mod.in_archive(f"{T}/roms/_images/diag.bin"))
+
+    # the allowlist: a burn profile for the part
+    set_profiles(other=("27C020@DIP32", img))
+    chip()
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", **ic)
+    check("no burn profile for the part: refused (not on the allowlist), chip untouched, logged",
+          code == 2 and "allowlist" in out and chip_now() == blank and burns()[-1]["state"] == "stopped")
+    set_profiles(ic17=(P, img, {"adapter": None, "byte_order": None}))
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", **ic)
+    check("an incomplete profile (adapter, byte order unset): refused, saying what it needs",
+          code == 2 and "isn't complete" in out and "adapter" in out and "byte_order" in out and chip_now() == blank)
+    set_profiles(ic17=(P, img, {"package": "PLCC44"}))
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", **ic)
+    check("a profile whose package isn't the part's: refused", code == 2 and "package" in out and chip_now() == blank)
+    set_profiles(ic17=(P, img), ic17b=(P, img))
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", **ic)
+    check("two profiles name the part: refused until one is chosen", code == 2 and "which one" in out and chip_now() == blank)
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, "--profile", "nope", inp=P + "\n", **ic)
+    check("an unknown --profile: refused", code == 2 and "no burn profile 'nope'" in out and chip_now() == blank)
+
+    # the expected image: a mismatch is refused
+    set_profiles(ic17=(P, os.urandom(131072)))
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", **ic)
+    check("the image isn't the profile's expected one (SHA-256): refused, chip untouched",
+          code == 2 and "isn't the one profile ic17 expects" in out and chip_now() == blank
+          and burns()[-1]["expected"][0]["ok"] is False)
+    xml = f"{T}/listxml.xml"
+
+    def mame_xml(sha1, rom="epr-15787c.ic17"):
+        open(xml, "w").write('<?xml version="1.0"?>\n<mame build="0.276 (mame0276)">\n<machine name="sonic">'
+                             f'<description>x</description><rom name="{rom}" size="131072" crc="00000000" sha1="{sha1}"/>'
+                             '</machine>\n</mame>\n')
+    by_mame = {"expect": {"mame": "sonic", "rom": "epr-15787c.ic17"}}
+    mame_xml(hashlib.sha1(swap16(img)).hexdigest())
+    set_profiles(ic17=(P, img, by_mame))
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", FAKE_MAME_XML=xml, **ic)
+    check("MAME lists the chip byte-swapped, the profile says as-read: refused, and it says the order is the other one",
+          code == 2 and "other order" in out and "byte_order" in out and chip_now() == blank)
+    mame_xml(hashlib.sha1(img).hexdigest(), rom="epr-15787b.ic17")
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", FAKE_MAME_XML=xml, **ic)
+    check("MAME has no such chip: refused (the expected hash can't be known)",
+          code == 2 and "MAME has no hash for sonic/epr-15787c.ic17" in out and chip_now() == blank)
+    set_profiles(w=("27C020@DIP32", rom, {"byte_order": "swapped"}))
+    chip(b"\xff" * 262144)
+    open(f"{T}/rom27.bin", "wb").write(rom)
+    code, out = burn("--burn", f"{T}/rom27.bin", "-p", "27C020@DIP32", inp="27C020@DIP32\n", **ic)
+    check("byte_order swapped on a byte-wide part: refused", code == 2 and "byte-wide" in out)
+
+    # the preimage: the chip's own read must be all 0xFF, whatever the blank check said
+    set_profiles(ic17=(P, img))
+    other = os.urandom(131072)
+    chip(other)
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", FAKE_BLANK_LIES=1, **ic)
+    check("the blank check says blank but the chip's own read isn't all 0xFF: refused, chip untouched, its SHA-256 logged",
+          code == 2 and "isn't all 0xFF" in out and chip_now() == other
+          and burns()[-1]["preimage_sha256"] == hashlib.sha256(other).hexdigest() and burns()[-1]["written"] is False)
+
+    # good burns: as read, and with MAME's byte-swapped hash
+    mame_xml(hashlib.sha1(img).hexdigest())
+    set_profiles(ic17=(P, img, by_mame))
+    chip()
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, "--operator", "Tech A", "--board-rev", "837-8076",
+                     "--video-at", "clip 2 at 03:10", "--notes", "IC17 replacement", inp=P + "\n", FAKE_MAME_XML=xml, **ic)
+    last = burns()[-1]
+    sha256 = hashlib.sha256(img).hexdigest()
+    check("the IC17 burn: profile, MAME's hash as read, blank, preimage, write, 2 read-backs: VERIFIED",
+          code == 0 and "VERIFIED" in out and chip_now() == img and last["state"] == "verified")
+    check("... logged: the image's SHA-256, both read-backs' SHA-256, the preimage's, the profile, MAME's check, the firmware",
+          last["sha256"] == sha256 and last["readback_sha256"] == [sha256, sha256]
+          and last["preimage_sha256"] == hashlib.sha256(blank).hexdigest() and last["profile"] == "ic17"
+          and last["expected"][0]["ok"] is True and "MAME sonic/epr-15787c.ic17" in last["expected"][0]["what"]
+          and last["firmware"] == "00.1.32")
+    rid = last.get("run", "")
+    r = run_of(rid) if rid else {}
+    check("... its run: run.json read-only, verified, the hashes, the profile and the bench's words",
+          re.search(r"_burn(_\d+)?$", rid) and mode(f"{T}/roms/_runs/{rid}/run.json") == 0o444 and r["state"] == "done"
+          and r["verified"] is True and r["readback_sha256"] == [sha256, sha256] and r["profile"]["id"] == "ic17"
+          and r["operator"] == "Tech A" and r["board_rev"] == "837-8076" and r["video_at"] == "clip 2 at 03:10"
+          and r["notes"] == "IC17 replacement" and [x["step"] for x in r["steps"]][:3] == ["image", "profile", "expected image"])
+    mame_xml(hashlib.sha1(swap16(img)).hexdigest())
+    set_profiles(ic17=(P, img, dict(by_mame, byte_order="swapped")))
+    chip()
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp=P + "\n", FAKE_MAME_XML=xml, **ic)
+    check("byte_order swapped: MAME's hash checked against the image swapped; the file is written as it is",
+          code == 0 and "VERIFIED" in out and chip_now() == img)
+
+    # events after the job: power-on, warm reset, notes; appended, never rewritten
+    before = open(f"{T}/roms/_runs/{rid}/run.json", "rb").read()
+    code, out = dump("--note", rid, "--event", "power-on", "--result", "works", "--video-at", "clip 2 at 05:42",
+                     "--notes", "boots to the title")
+    code2, _ = dump("--note", rid, "--event", "warm-reset", "--result", "fails", "--notes", "hangs on the Sega logo")
+    ev = events(rid)
+    check("--note: a power-on and a warm reset, appended to events.jsonl with the result, the video time and the words",
+          code == 0 and code2 == 0 and [(e["event"], e["result"]) for e in ev] == [("power-on", "works"), ("warm-reset", "fails")]
+          and ev[0]["video_at"] == "clip 2 at 05:42" and ev[1]["notes"] == "hangs on the Sega logo")
+    check("... run.json is untouched", open(f"{T}/roms/_runs/{rid}/run.json", "rb").read() == before)
+    bad = [dump("--note", "../x", "--event", "note", "--notes", "x")[0], dump("--note", "20990101T000000Z_burn", "--event", "note",
+                                                                             "--notes", "x")[0],
+           dump("--note", rid, "--event", "note")[0]]
+    check("--note refuses a bad run name, a run that isn't there, and a note with no words", bad == [2, 2, 2] and len(events(rid)) == 2)
+    st_before = open(f"{sp}/status.json", "rb").read()
+    json.dump({"id": "n1", "op": "note", "run": rid, "event": "warm-reset", "result": "works",
+               "fields": {"notes": "fine after the reset", "video_at": "clip 3"}}, open(f"{sp}/request.json", "w"))
+    code, _ = dump("--job", f"{sp}/request.json", "--status", f"{sp}/status.json")
+    note = json.load(open(f"{sp}/note.json"))
+    check("the job's note op: one more event, note.json says done, status.json (the last dump or burn) untouched",
+          code == 0 and note["state"] == "done" and note["run"] == rid and len(events(rid)) == 3
+          and events(rid)[-1]["notes"] == "fine after the reset" and open(f"{sp}/status.json", "rb").read() == st_before
+          and not os.path.exists(f"{sp}/request.json"))
+    json.dump({"id": "n2", "op": "note", "run": "nope", "event": "power-on"}, open(f"{sp}/request.json", "w"))
+    dump("--job", f"{sp}/request.json", "--status", f"{sp}/status.json")
+    check("... a note for no such run: note.json says stopped, nothing appended",
+          json.load(open(f"{sp}/note.json"))["state"] == "stopped" and len(events(rid)) == 3)
+
+    # the dashboard's jobs keep runs too, with the bench's words from the request
+    chip()
+    now = __import__("time").time()
+    json.dump({"id": "r1", "op": "burn", "image": f"{T}/roms/_images/diag.bin", "part": "27C020@DIP32",
+               "armed": {"by": "screen", "at": now - 60, "until": now - 30}, "run": {"operator": "  Tech   B ", "notes": 7}},
+              open(f"{sp}/request.json", "w"))
+    burn("--job", f"{sp}/request.json", "--status", f"{sp}/status.json")
+    st = json.load(open(f"{sp}/status.json"))
+    r = run_of(st["run"]) if st.get("run") else {}
+    check("a dashboard burn that stops (the arm expired) keeps its run: stopped, the operator (spaces folded), no non-text",
+          st["state"] == "stopped" and re.search(r"_burn(_\d+)?$", st["run"]) and r.get("state") == "stopped"
+          and r.get("operator") == "Tech B" and "notes" not in r)
+
+    # byte order, from a 16-bit dump
+    code, out = dump("-p", P, "-l", "EPR-15787C", "-m", "i5a", FAKE_ROM=f"{T}/ic17.bin", FAKE_MAME_MATCH="epr-15787c.ic17 sonic SegaSonic",
+                     FAKE_MAME_SHA1=hashlib.sha1(img).hexdigest(), **ic)
+    check("a 16-bit dump MAME knows as read: byte_order_seen as-read", code == 0 and sidecar("i5a")["byte_order_seen"] == "as-read")
+    code, out = dump("-p", P, "-l", "EPR-15787C", "-m", "i5b", FAKE_ROM=f"{T}/ic17.bin", FAKE_MAME_MATCH="epr-15787c.ic17 sonic SegaSonic",
+                     FAKE_MAME_SHA1=hashlib.sha1(swap16(img)).hexdigest(), **ic)
+    s5 = sidecar("i5b")
+    check("a 16-bit dump MAME knows only byte-swapped: byte_order_seen swapped, the match kept, and it says so",
+          code == 0 and s5["romident"]["match"] is False and s5["byte_order_seen"] == "swapped"
+          and s5["romident_swapped"]["matches"][0]["rom"] == "epr-15787c.ic17" and "swapped" in out)
+
+    # the shipped profile file: it loads, IC17 names minipro's part, and it stays refused until the owner fills its blanks
+    sys.path.insert(0, os.path.join(REPO, "backend"))
+    from gatboxlib import burnprofiles
+    shipped = burnprofiles.load(os.path.join(REPO, "data", burnprofiles.FILE))
+    pid, p = burnprofiles.pick(shipped, "AM27C1024@DIP40")
+    gaps = burnprofiles.gaps("AM27C1024@DIP40", p, True)
+    check("data/gatbox-burn-profiles.json: segasonic-ic17 is AM27C1024@DIP40 against MAME sonic/epr-15787c.ic17",
+          pid == "segasonic-ic17" and p["expect"] == {"mame": "sonic", "rom": "epr-15787c.ic17"} and p["package"] == "DIP40")
+    check("... its adapter and byte order are blank until the owner confirms them, so a burn of it is refused",
+          len(gaps) == 2 and gaps[0].startswith("adapter") and gaps[1].startswith("byte_order")
+          and [x["complete"] for x in burnprofiles.listing(shipped)] == [False])
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp="AM27C1024@DIP40\n",
+                     GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE), **ic)
+    check("... and gatbox-dump says which blanks, before it touches the chip",
+          code == 2 and "isn't complete" in out and "adapter" in out and "byte_order" in out)
+
+
 def burn_web(w, call, B):
     """gatbox-web's BURN API: the images it offers, BLANK CHECK, and the burn itself (the Pi's own screen only, after a
     recent blank check of the same image and part). The runner stands in for gatbox-dump.path."""
@@ -396,6 +676,7 @@ def burn_web(w, call, B):
     img = os.urandom(262144)
     sha = hashlib.sha1(img).hexdigest()
     open(f"{w}/roms/segasonic-the-hedgehog/EPR-15781C_{sha[:8]}.bin", "wb").write(img)
+    set_profiles(f"{w}/data/gatbox-burn-profiles.json", ic18=("27C020@DIP32", img))
     json.dump({"label": "EPR-15781C", "sha1": sha, "size": 262144,
                "romident": {"match": True, "matches": [{"set": "sonic", "rom": "epr-15781c.ic18", "description": "x"}]}},
               open(f"{w}/roms/segasonic-the-hedgehog/EPR-15781C_{sha[:8]}.json", "w"))
@@ -432,6 +713,73 @@ def burn_web(w, call, B):
         except urllib.error.HTTPError as e:
             code = e.code
         check("burn from the network (a phone) -> 403: only the Pi's own screen arms", code == 403)
+
+    # the burn profiles (the allowlist): gatbox-web checks before it queues, with the job's own rules
+    code, r = call("GET", "/api/burn/profiles")
+    check("profiles: listed with what each lacks (ic18 complete)",
+          code == 200 and r["error"] is None and [(x["id"], x["complete"], x["gaps"]) for x in r["profiles"]] == [("ic18", True, [])])
+    pf = f"{w}/data/gatbox-burn-profiles.json"
+    good = open(pf).read()
+    d = json.loads(good)
+    d["profiles"]["ic19"] = dict(d["profiles"]["ic18"], part="AM27C020@DIP32", adapter=None, byte_order=None)
+    json.dump(d, open(pf, "w"))
+    code, r = call("GET", "/api/burn/profiles")
+    ic19 = next((x for x in r.get("profiles", []) if x["id"] == "ic19"), {})
+    check("... an incomplete one says which fields", ic19.get("complete") is False and len(ic19.get("gaps", [])) == 2)
+    res = [call("POST", "/api/burn/blank", b) for b in ({"image": rel, "part": "TMS27C020@DIP32"},
+                                                         {"image": rel, "part": "27C020@DIP32", "profile": "nope"},
+                                                         {"image": rel, "part": "AM27C020@DIP32"},
+                                                         {"image": rel, "part": "27C020@DIP32", "profile": "ic19"})]
+    check("blank check: a part with no profile, an unknown profile, an incomplete one, another part's -> 409 each, saying why",
+          [c for c, _ in res] == [409] * 4 and "allowlist" in res[0][1]["error"] and "no burn profile" in res[1][1]["error"]
+          and "isn't complete" in res[2][1]["error"] and "is for AM27C020@DIP32" in res[3][1]["error"])
+    open(pf, "w").write(good)
+    res = [call("POST", "/api/burn/blank", dict({"image": rel, "part": "27C020@DIP32"}, run=x))[0]
+           for x in ("Tech A", {"who": "x"}, {"operator": 5})]
+    check("blank check: run must be an object of the four fields, text only -> 400 each", res == [400, 400, 400])
+    os.remove(pf)
+    code, r = call("GET", "/api/burn/profiles")
+    code2, r2 = call("POST", "/api/burn/blank", {"image": rel, "part": "27C020@DIP32"})
+    check("no profiles file: the listing says so (200), and a blank check is refused (409)",
+          code == 200 and r["profiles"] == [] and "no burn profiles" in r["error"] and code2 == 409)
+    open(pf, "w").write(good)
+
+    # a run, read back, and the bench's events after it (the job appends them; the T48 isn't needed)
+    rid = "20261216T120000Z_burn"
+    os.makedirs(f"{w}/roms/_runs/{rid}")
+    json.dump({"op": "burn", "state": "done", "operator": "Tech A", "sha256": "ab" * 32}, open(f"{w}/roms/_runs/{rid}/run.json", "w"))
+    code, r = call("GET", f"/api/dump/run/{rid}")
+    codes = [call("GET", p)[0] for p in ("/api/dump/run/..%2Fetc", "/api/dump/run/20261216T120001Z_burn")]
+    check("GET /api/dump/run/<id>: run.json and no events yet; a bad name -> 400, none there -> 404",
+          code == 200 and r["run"]["operator"] == "Tech A" and r["events"] == [] and codes == [400, 404])
+    bad = [call("POST", "/api/dump/note", b)[0] for b in ({"run": "x", "event": "power-on"}, {"run": rid, "event": "boot"},
+                                                           {"run": rid, "event": "power-on", "result": "maybe"},
+                                                           {"run": rid, "event": "note"}, {"run": rid, "event": "note", "notes": 3})]
+    check("note: a bad run, event, result, a note with no words, words not text -> 400 each", bad == [400] * 5)
+    code, r = call("POST", "/api/dump/note", {"run": rid, "event": "power-on", "result": "works", "video_at": "clip 4 at 01:10",
+                                              "notes": "  boots,   attract mode "})
+    note = None
+    for _ in range(100):
+        _, st = call("GET", "/api/dump")
+        note = st.get("note")
+        if note and note.get("state") in ("done", "stopped") and not st["busy"]:
+            break
+        time.sleep(0.1)
+    code2, r2 = call("GET", f"/api/dump/run/{rid}")
+    ev = r2["events"][-1] if r2.get("events") else {}
+    check("note: 202, queued without the T48, the job appends it, /api/dump's note says done, the run lists it",
+          code == 202 and r["op"] == "note" and note and note["state"] == "done" and len(r2["events"]) == 1
+          and (ev["event"], ev["result"], ev["video_at"], ev["notes"]) == ("power-on", "works", "clip 4 at 01:10", "boots, attract mode"))
+    if lan:
+        req = urllib.request.Request(B.replace("127.0.0.1", lan) + "/api/dump/note", method="POST",
+                                     data=json.dumps({"run": rid, "event": "note", "notes": "x"}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=10)
+            code = 200
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check("a note from the network (a phone) -> 403: notes are made on the Pi's own screen", code == 403)
     if not t48_present():
         print("  skip  (the T48 isn't plugged in: blank checks and burns are refused without it)")
         return
@@ -520,7 +868,7 @@ def web_side():
                                env=dict(fake, GATBOX_MINIPRO=os.path.join(REPO, "tests/fake-minipro"),
                                         GATBOX_MAME=os.path.join(REPO, "tests/fake-mame"), GATBOX_ROMS=f"{w}/roms",
                                         GATBOX_API=B, FAKE_ROM=f"{T}/rom.bin", FAKE_MAME_MATCH="epr-15781c.ic18 sonic SegaSonic",
-                                        **chip),
+                                        GATBOX_BURN_PROFILES=f"{w}/data/gatbox-burn-profiles.json", **chip),
                                capture_output=True, timeout=60)
             time.sleep(0.2)
     threading.Thread(target=runner, daemon=True).start()

@@ -11,6 +11,7 @@ Temp dirs and spare ports only; a synthetic two-entry roster stands in for the r
     python3 tests/test-dash.py [SCREENSHOT_DIR]      (no dir: the screenshots are taken, then thrown away)
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -906,6 +907,14 @@ def main():
         print("DUMP (M7; a runner stands in for gatbox-dump.path):")
         if any(open(p_).read().strip() == "a466" for p_ in __import__("glob").glob("/sys/bus/usb/devices/*/idVendor")):
             done = threading.Event()
+            # the burn allowlist (data/gatbox-burn-profiles.json, 2026-12-16): a complete profile for each part the burns below
+            # use, expecting its image. gatbox-web reads it when the tab opens; the runner's job reads the same file.
+            img, one = os.urandom(262144), os.urandom(131072)
+            json.dump({"profiles": {k: {"part": part, "package": "DIP32", "adapter": "none", "byte_order": "as-read",
+                                        "expect": {"sha256": hashlib.sha256(data).hexdigest()}}
+                                    for k, (part, data) in {"diag": ("27C020@DIP32", img), "m1000": ("27C1000@DIP32", one),
+                                                            "m301": ("27C301@DIP32", one)}.items()}},
+                      open(f"{T}/data/gatbox-burn-profiles.json", "w"))
 
             def runner():
                 while not done.is_set():
@@ -920,6 +929,7 @@ def main():
                                        env=dict(os.environ, GATBOX_MINIPRO=os.path.join(REPO, "tests/fake-minipro"),
                                                 GATBOX_MAME=os.path.join(REPO, "tests/fake-mame"), GATBOX_ROMS=f"{T}/roms",
                                                 GATBOX_API=B, FAKE_ROM=f"{T}/rom.bin", FAKE_ID=os.environ.get("FAKE_ID_NEXT", ""),
+                                                GATBOX_BURN_PROFILES=f"{T}/data/gatbox-burn-profiles.json",
                                                 FAKE_MAME_MATCH="epr-15781c.ic18 sonic SegaSonic The Hedgehog (Japan, rev. C)",
                                                 **({"FAKE_CHIP": f"{T}/chip.bin"} if op in ("blank", "burn") else {})))
                     time.sleep(0.2)
@@ -955,7 +965,6 @@ def main():
 
             print("BURN (armed by a hold on the Pi's own screen):")
             os.makedirs(f"{T}/roms/_images", exist_ok=True)
-            img = os.urandom(262144)
             open(f"{T}/roms/_images/diag.bin", "wb").write(img)
             open(f"{T}/chip.bin", "wb").write(b"\xff" * 262144)
             q("[...document.querySelectorAll('#du-body .seg button')].find(b => b.textContent === 'BURN').click()")
@@ -1050,7 +1059,7 @@ def main():
                 c.wait(READY, 15)
 
             print("BURN: a non-JEDEC confirmation covers that part only; a stop after the write says so:")
-            open(f"{T}/roms/_images/one-mbit.bin", "wb").write(os.urandom(131072))
+            open(f"{T}/roms/_images/one-mbit.bin", "wb").write(one)
             open(f"{T}/chip.bin", "wb").write(b"\xff" * 131072)
             c.open(B + "/dash/", 1024, 600)
             c.wait(READY, 15)
@@ -1102,6 +1111,101 @@ def main():
             done.set()
         else:
             print("  skip  (the T48 isn't plugged in)")
+
+        print("DUMP: the burn allowlist, the run's words, and the run after the job (no T48 needed):")
+        os.makedirs(f"{T}/roms/_images", exist_ok=True)
+        open(f"{T}/roms/_images/ic17-test.bin", "wb").write(os.urandom(131072))
+        pf = f"{T}/data/gatbox-burn-profiles.json"
+        json.dump({"profiles": {"ic-test": {"label": "Test board IC17", "part": "27C1000@DIP32", "package": "DIP32", "adapter": None,
+                                            "byte_order": None, "expect": {"mame": "sonic", "rom": "epr-15787c.ic17"}}}}, open(pf, "w"))
+        c.open(B + "/dash/", 1024, 600)
+        c.wait(READY, 15)
+        click('[data-view="dump"]')
+        c.wait("document.querySelectorAll('#du-body .seg button').length === 2", 15)
+        q("[...document.querySelectorAll('#du-body .seg button')].find(b => b.textContent === 'BURN').click()")
+        c.wait("document.querySelector('#du-body').textContent.includes('1 · IMAGE')", 10)
+        q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent.startsWith('PICK AN IMAGE')).click()")
+        c.wait("[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent.includes('ic17-test.bin'))", 10)
+        q("[...document.querySelectorAll('#pane .picklist .row')].find(r => r.textContent.includes('ic17-test.bin')).click()")
+        c.wait("document.querySelector('#du-body').textContent.includes('IMAGE: ic17-test.bin')", 10)
+
+        def pick_part(name):
+            q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'SEARCH').click()")
+            c.wait("document.querySelector('#pane .kp-field')")
+            tap_keys(name.split("@")[0])
+            c.wait(f"[...document.querySelectorAll('#pane .picklist .row')].some(r => r.textContent === {json.dumps(name)})", 10)
+            q(f"[...document.querySelectorAll('#pane .picklist .row')].find(r => r.textContent === {json.dumps(name)}).click()")
+            c.wait(f"document.querySelector('#du-body').textContent.includes({json.dumps(name)})", 10)
+        bc_off = "[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'BLANK CHECK').disabled"
+        pick_part("27C1000@DIP32")
+        c.wait("document.querySelector('#du-body').textContent.includes('PROFILE ic-test')", 10)
+        check("PROFILE: the part's profile, NOT COMPLETE, what it lacks (adapter, byte order) and that it isn't burned; no BLANK CHECK",
+              "Test board IC17 · NOT COMPLETE" in text("#du-body") and "expects MAME sonic/epr-15787c.ic17" in text("#du-body")
+              and "adapter not set · byte order not set" in text("#du-body") and "It needs adapter" in text("#du-body")
+              and "isn't burned" in text("#du-body") and q(bc_off) is True)
+        shot("19g-burn-profile-incomplete")
+        q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'CHANGE').click()")
+        c.wait("document.querySelectorAll('#du-body .tile').length === 14", 10)
+        pick_part("27C010@DIP32")
+        check("a part no profile names: NOT ON THE BURN ALLOWLIST, and no BLANK CHECK",
+              settles(c, "document.querySelector('#du-body').textContent.includes('NOT ON THE BURN ALLOWLIST: no burn profile names 27C010@DIP32')")
+              and q(bc_off) is True)
+        shot("19h-burn-not-allowed")
+
+        q("[...document.querySelectorAll('#du-body .btnrow button')].find(b => b.textContent === 'OPERATOR').click()")
+        c.wait("document.querySelector('#pane .kp-field')")
+        tap_keys("TECH-A")
+        c.wait("[...document.querySelectorAll('#du-body .btnrow button')].some(b => b.textContent === 'OPERATOR: TECH-A')", 10)
+        q("[...document.querySelectorAll('#du-body .btnrow button')].find(b => b.textContent === 'BOARD REV').click()")
+        c.wait("document.querySelector('#pane .kp-field')")
+        tap_keys("837-8076")
+        check("RUN: OPERATOR and BOARD REV typed in, the operator's name a private value (PRIVACY covers it)",
+              settles(c, "[...document.querySelectorAll('#du-body .btnrow button')].some(b => b.textContent === 'BOARD REV: 837-8076')")
+              and q("[...document.querySelectorAll('#du-body .btnrow button')].find(b => b.textContent === 'OPERATOR: TECH-A')"
+                    ".querySelector('.pv').textContent") == "TECH-A")
+
+        rid = "20261216T120000Z_burn"
+        os.makedirs(f"{T}/roms/_runs/{rid}", exist_ok=True)
+        json.dump({"op": "burn", "state": "done", "operator": "TECH-A"}, open(f"{T}/roms/_runs/{rid}/run.json", "w"))
+        with open(f"{T}/roms/_runs/{rid}/events.jsonl", "w") as f:
+            f.write(json.dumps({"epoch": 1790000760.0, "event": "power-on", "result": "works", "notes": "boots to the title",
+                                "video_at": "clip 2 at 05:42"}) + "\n")
+        sha = hashlib.sha256(b"x").hexdigest()
+        json.dump({"op": "burn", "state": "done", "verified": True, "image": f"{T}/roms/_images/ic17-test.bin", "part": "27C1000@DIP32",
+                   "size": 131072, "sha1": "b" * 40, "sha256": sha, "readback_sha256": [sha, sha], "vpp": "12.5V", "run": rid,
+                   "profile": {"id": "ic-test"}, "expected": [{"what": "MAME sonic/epr-15787c.ic17 (SHA-1)", "ok": True}],
+                   "preimage_sha256": hashlib.sha256(b"\xff" * 131072).hexdigest(), "finished_at": time.time()},
+                  open(f"{T}/spool/.st.tmp", "w"))
+        os.replace(f"{T}/spool/.st.tmp", f"{T}/spool/status.json")
+        c.wait(f"document.querySelector('#du-body').textContent.includes('RUN {rid}')", 10)
+        check("a burn's result: VERIFIED, its SHA-256, the profile and the image it expects, written onto an all-0xFF chip",
+              settles(c, "document.querySelector('#du-body').textContent.includes('POWER-ON WORKS · boots to the title')")
+              and f"SHA-256 {sha}" in text("#du-body")
+              and "profile ic-test · the image is the one it expects (MAME sonic/epr-15787c.ic17 (SHA-1))" in text("#du-body")
+              and "written onto an all-0xFF chip" in text("#du-body"))
+        check("... its run: what the bench noted, and POWER-ON / WARM RESET / NOTE buttons on the Pi's own screen",
+              "video clip 2 at 05:42" in text("#du-body") and q("['POWER-ON WORKS', 'POWER-ON FAILS', 'WARM RESET WORKS', 'WARM RESET FAILS', "
+                                                                "'NOTE'].every(t => [...document.querySelectorAll('#du-body button')].some(b => b.textContent === t))"))
+        shot("19i-burn-run")
+        q("[...document.querySelectorAll('#du-body button')].find(b => b.textContent === 'WARM RESET FAILS').click()")
+        c.wait("document.querySelector('#pane .kp-field') && document.querySelector('#pane').textContent.includes('WARM RESET FAILS')", 10)
+        tap_keys("CLIP-3")
+        for _ in range(50):
+            if os.path.exists(f"{T}/spool/request.json"):
+                break
+            time.sleep(0.1)
+        req = json.load(open(f"{T}/spool/request.json")) if os.path.exists(f"{T}/spool/request.json") else {}
+        check("WARM RESET FAILS: queued as a note for the run (no T48), with the video's time and the operator",
+              (req.get("op"), req.get("run"), req.get("event"), req.get("result")) == ("note", rid, "warm-reset", "fails")
+              and req.get("fields") == {"operator": "TECH-A", "video_at": "CLIP-3"})
+        subprocess.run(["python3", os.path.join(REPO, "tools/gatbox-dump"), "--job", f"{T}/spool/request.json", "--status",
+                        f"{T}/spool/status.json"], capture_output=True, timeout=60, env=dict(os.environ, GATBOX_ROMS=f"{T}/roms"))
+        check("... the job appends it, and the run lists it under the power-on",
+              settles(c, "document.querySelector('#du-body').textContent.includes('WARM RESET FAILS · video CLIP-3')")
+              and text("#du-body").index("POWER-ON WORKS · boots") < text("#du-body").index("WARM RESET FAILS · video CLIP-3"))
+        shot("19j-burn-run-noted")
+        os.remove(pf)
+        os.remove(f"{T}/spool/status.json")
 
         for v in ("system", "devices", "dump"):
             click(f'[data-view="{v}"]')

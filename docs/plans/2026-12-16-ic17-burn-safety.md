@@ -30,7 +30,7 @@ Step 6 (the IC17 procedure card and its pinout on the screen) waits until she na
    with the expected image refuses the burn. After minipro's blank check, the job reads the chip once more: its SHA-256 must be
    the all-0xFF one, the one image a write may start from.
 4. **The IC17 profile.** `segasonic-ic17`: `AM27C1024@DIP40` (the name `minipro -L` gave on the Pi, BRINGUP M7), package DIP40,
-   expecting MAME's `sonic` set, `epr-15787c.ic17`. Its **adapter and byte order are blank** on purpose (rule 12): until they are
+   expecting MAME's `sonic` set, `epr-15787c.ic17`. Its **adapter and byte order were blank** on purpose (rule 12; the adapter was filled on 2026-12-18, below): until they are
    filled in, every burn of that part is refused, and the DUMP tab says which two fields it needs.
 5. **A run folder per job.** Every dump, BLANK CHECK and burn gets `/srv/gatbox/roms/_runs/<UTC start>_<op>/run.json`, written once,
    read-only, kept when the job stops: the outcome, the hashes, the firmware, and the bench's words (operator, board revision,
@@ -115,6 +115,14 @@ off, so IC9 gets a new chip: the owner's AMD AM27C020-120DC, verified blank (her
   `/srv/gatbox/roms/_images/` as a `.bin`. The burn refuses any file whose hash isn't MAME's.
 - `AM27C020@DIP32` now has a profile, so a burn of any other image onto that part (EPR-15781C for IC18, say) is refused until a
   second profile names it; then the screen asks which.
+
+**IC17's adapter and the IC8 read (2026-12-18).** The owner's plan that evening: read IC8, burn IC17 and IC9. IC17's profile
+gets adapter `none`: her `minipro -q t48 -d AM27C1024@DIP40` (2026-12-17) says `Package: DIP40` and names no adapter, and the
+40-pin chip fills the T48's socket. Its byte order waits for IC8 (EPR-15786C): MAME 0.276 loads `epr-15787c.ic17` and
+`epr-15786c.ic8` with the same macro (`ROM_LOAD_x4`), and both chips are ST 40-pin parts (the owner's photo), so the order IC8 reads in is IC17's. IC8 reads
+as `M27C1024@DIP40` (minipro 0.7.4: ST's chip ID `0x20008c00`; `AM27C1024@DIP40` expects AMD's `0x01008c00`, same voltages,
+pin map and package). test-dump's IC17 check follows the profile's `byte_order` value, so setting it is the whole change. The
+laptop agent's steps, with who does what: `docs/runbooks/2026-12-18-segasonic-chips.md`.
 
 ## Tests
 

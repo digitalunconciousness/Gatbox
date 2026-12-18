@@ -236,10 +236,12 @@ M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on 
 checks passed that day.** 2026-12-18: the chip to replace first is IC9 (EPR-15780C, a pin broken off), onto an AM27C020; its
 profile `segasonic-ic9` is complete (BRINGUP). The owner's audit for the
 SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a hash mismatch, keep power manual, build steps 1 to 5
-(Components, gatbox-dump, above). The IC17 profile's adapter is `none` (her `minipro -d`, 2026-12-17); its byte order stays blank
-(rule 12) until her read of IC8, IC17's twin (2026-12-18 plan), says which. Every part now needs a profile to be burned. No system
-config. Step 6 (the procedure card and pinout) waits for the datasheet she names. Still to do: the IC8 read, IC17's byte order,
-install, the images, both burns (the laptop agent's runbook: `docs/runbooks/2026-12-18-segasonic-chips.md`).
+(Components, gatbox-dump, above). The IC17 profile is complete: adapter `none` (her `minipro -d`, 2026-12-17), `as-read` from
+her IC8 read (2026-12-17), and, since this board is a desuicided conversion, it expects the repaired image's SHA-256 rather than
+MAME's stock chip (the image is on the Pi in `_images/`). IC18 (bent pins) may get a new AM27C020 too: profile `segasonic-ic18`, MAME's stock
+`epr-15781c.ic18` (the board's IC18 matched it in September), on the same part as IC9, so a burn names its profile. Every part now needs a profile to be burned. No system config. Step 6
+(the procedure card and pinout) waits for the datasheet she names. Still to do: install, the IC9 image, the burns (the laptop
+agent's runbook: `docs/runbooks/2026-12-18-segasonic-chips.md`).
 
 **PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), not installed yet.** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,

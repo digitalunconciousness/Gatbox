@@ -3,6 +3,17 @@
 For a Claude agent on the owner's laptop that can `ssh gatbox`. The owner is at the bench with the T48 and the 7" screen.
 Read all of this before the first command. Do the parts in order and stop at every **STOP**.
 
+**Update (IC8 read, IC17 profile complete).** IC8 was read on the T48 on 2026-12-17, two jobs, identical, SHA-256 `a2933f98…`:
+the board's own conversion IC8, not MAME's stock chip. This board is a desuicided conversion, so IC17 does **not** get MAME's
+`epr-15787c.ic17`. Its profile `segasonic-ic17` is now complete: `as-read`, expecting only the repaired image's SHA-256
+`2850d4f23d0ade3104a7a82e3b412752f7d542f190e52816b4d42a54818c1a2b` (131072 bytes, CRC32 82B00210). That image is already on the
+Pi as `_images/IC17-fixup-a-v1-cc74.bin`, read-only. So for IC17: skip Parts 2 and 3, copy nothing in Part 5, and pick that
+image in Part 7. Parts 4 (the install), 6 (IC9), 7 and 8 stand.
+
+**Update (IC18).** IC18's original has bent pins, so it may get a new chip too: Part 6b. Its profile `segasonic-ic18` shares
+the part `AM27C020@DIP32` with IC9's, so the 7" now asks **WHICH BURN PROFILE?** for both, and each profile refuses the other's
+image. IC18's chip is MAME's stock one, so its image is the September dump already in the archive: copy nothing for it.
+
 ## What the job is
 
 The board is a Sega System 32 ROM board (MAME's `sonic` set; MAME's comment calls it ROM BD 837-8393-01). Its four program
@@ -10,9 +21,9 @@ chips are out of their sockets:
 
 | Socket | Chip | MAME file | Size | SHA-1 (MAME 0.276) | Tonight |
 |---|---|---|---|---|---|
-| IC17 | EPR-15787C (ST, 40 pin) | `epr-15787c.ic17` | 131072 | `8f173cd5c7c817dcccdcad9be5781cfaa081d73e` | burn a new chip: AMD AM27C1024-150DC |
+| IC17 | EPR-15787C (ST, 40 pin) | `epr-15787c.ic17` (stock; not this board's: the update above) | 131072 | `8f173cd5c7c817dcccdcad9be5781cfaa081d73e` | burn a new chip: AMD AM27C1024-150DC, the repaired image |
 | IC8 | EPR-15786C (ST, 40 pin) | `epr-15786c.ic8` | 131072 | `8020e734704a8f989919ee5ad92f70035de717f0` | read it (it says the byte order) |
-| IC18 | EPR-15781C | `epr-15781c.ic18` | 262144 | `9f524012a7adbc71737f90fc556f0ce9adc2bcf8` | nothing (read and matched in September) |
+| IC18 | EPR-15781C (TI 27C020, 32 pin) | `epr-15781c.ic18` | 262144 | `9f524012a7adbc71737f90fc556f0ce9adc2bcf8` | bent pins: burn a new AM27C020 if the owner has a third blank (Part 6b) |
 | IC9 | EPR-15780C (TI TMS27C020, 32 pin) | `epr-15780c.ic9` | 262144 | `54582c0d5977649a38fc3a2c0fe4d7b1959abc76` | burn a new chip: AMD AM27C020-120DC (the original has a pin broken off) |
 
 Both new chips are windowed AMD EPROMs the owner verified blank.
@@ -228,38 +239,22 @@ a new empty folder and check before anything leaves the laptop:
 
 ```bash
 W=$(mktemp -d) && cd "$W"
-unzip -p /PATH/TO/sonic.zip epr-15780c.ic9  > EPR-15780C.bin
-unzip -p /PATH/TO/sonic.zip epr-15787c.ic17 > EPR-15787C.bin
-sha1sum EPR-15780C.bin EPR-15787C.bin; wc -c EPR-15780C.bin EPR-15787C.bin
+unzip -p /PATH/TO/sonic.zip epr-15780c.ic9 > EPR-15780C.bin
+sha1sum EPR-15780C.bin; wc -c EPR-15780C.bin
 ```
 
-| File | Size | SHA-1 |
-|---|---|---|
-| `EPR-15780C.bin` | 262144 | `54582c0d5977649a38fc3a2c0fe4d7b1959abc76` |
-| `EPR-15787C.bin` | 131072 | `8f173cd5c7c817dcccdcad9be5781cfaa081d73e` |
+It must be 262144 bytes, SHA-1 `54582c0d5977649a38fc3a2c0fe4d7b1959abc76`. Anything else: **STOP**. The burn refuses it anyway.
+IC17's image is already on the Pi (the update at the top): copy nothing for it.
 
-Any other size or SHA-1: **STOP**. The burn refuses it anyway.
-
-If IC17's byte order is `swapped`, the file on the Pi must hold each word's bytes the other way round. Make that copy, and
-check that swapping it back gives MAME's SHA-1:
+Copy and place it. No `sudo` is needed: the archive's group is `gatbox-dump` and the folder is setgid.
 
 ```bash
-python3 -c "import sys; d=bytearray(open(sys.argv[1],'rb').read()); d[0::2],d[1::2]=d[1::2],d[0::2]; open(sys.argv[2],'wb').write(d)" EPR-15787C.bin EPR-15787C-swapped.bin
-python3 -c "import hashlib,sys; d=bytearray(open(sys.argv[1],'rb').read()); d[0::2],d[1::2]=d[1::2],d[0::2]; print(hashlib.sha1(d).hexdigest())" EPR-15787C-swapped.bin
-```
-
-The second command must print `8f173cd5…`. Then copy the swapped file as `EPR-15787C.bin`. With `as-read`, copy MAME's file
-as it is.
-
-Copy and place them. No `sudo` is needed: the archive's group is `gatbox-dump` and the folder is setgid.
-
-```bash
-scp EPR-15780C.bin EPR-15787C.bin gatbox:/tmp/
-ssh gatbox 'test -d /srv/gatbox/roms/_images || install -d -m 2775 /srv/gatbox/roms/_images; install -m 0444 /tmp/EPR-15780C.bin /tmp/EPR-15787C.bin /srv/gatbox/roms/_images/ && rm /tmp/EPR-15780C.bin /tmp/EPR-15787C.bin && ls -l /srv/gatbox/roms/_images/ && sha1sum /srv/gatbox/roms/_images/*.bin'
+scp EPR-15780C.bin gatbox:/tmp/
+ssh gatbox 'test -d /srv/gatbox/roms/_images || install -d -m 2775 /srv/gatbox/roms/_images; install -m 0444 /tmp/EPR-15780C.bin /srv/gatbox/roms/_images/ && rm /tmp/EPR-15780C.bin && ls -l /srv/gatbox/roms/_images/ && sha256sum /srv/gatbox/roms/_images/*.bin'
 ssh gatbox 'curl -s http://127.0.0.1/api/burn/images'
 ```
 
-Both files must be listed. Delete the laptop's temporary folder: `rm -r "$W"`.
+`EPR-15780C.bin` and `IC17-fixup-a-v1-cc74.bin` must both be listed, the second with SHA-256 `2850d4f2…1a2b`. Delete the laptop's temporary folder: `rm -r "$W"`.
 
 ## Part 6. Burn IC9 (the owner, on the 7")
 
@@ -268,7 +263,8 @@ Tell the owner:
 1. Seat the blank **AM27C020-120DC** (32 pin) in the T48 the way IC18's chip sat in September, notch toward the lever,
    lever down.
 2. **DUMP → BURN → 1 · IMAGE → PICK AN IMAGE (the archive, _images/)** → `EPR-15780C.bin`.
-3. **2 · PART**: `AM27C020@DIP32`. The profile line must read `segasonic-ic9`. If it says NOT COMPLETE: **STOP**.
+3. **2 · PART**: `AM27C020@DIP32`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic9`. The profile line
+   must read `PROFILE segasonic-ic9`. If it says NOT COMPLETE: **STOP**.
 4. The RUN row: **OPERATOR**, and **BOARD REV** as printed on the board. **VIDEO** too, if she is filming.
 5. **3 · BLANK CHECK**.
 6. Within 5 minutes: **HOLD 3 S TO BURN EPR-15780C.bin → AM27C020@DIP32**.
@@ -296,9 +292,38 @@ Note the run folder's name for Part 8.
 If it stops: report the error and hint word for word. If it says the chip was written, the chip may be partly programmed.
 Nothing is retried without the owner.
 
+## Part 6b. Burn IC18 (the owner, on the 7")
+
+Only if she has a blank 32-pin chip for it: her two blanks go to IC9 and IC17. One shortcut first: the AM27C020 this T48 burned
+with IC18's image on 2026-09-29, verified, if she still has it. Then she reads it on the 7" (**DUMP → READ**, part
+`AM27C020@DIP32`, label `EPR-15781C`): a MATCH for `sonic/epr-15781c.ic18` means it is ready, and nothing is burned.
+
+Find the image in the archive (read-only):
+
+```bash
+ssh gatbox 'sha1sum /srv/gatbox/roms/*/*.bin 2>/dev/null | grep 9f524012a7adbc71737f90fc556f0ce9adc2bcf8'
+```
+
+It prints the September dump's path. If it prints nothing: **STOP** and report. The image comes from the archive or her own
+MAME set, never the web.
+
+Then tell the owner:
+
+1. Seat the blank AM27C020 (32 pin) as for IC9, notch toward the lever, lever down.
+2. **DUMP → BURN → 1 · IMAGE → PICK AN IMAGE (the archive, _images/)** → the file the command above printed.
+3. **2 · PART**: `AM27C020@DIP32`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic18`. The profile line must
+   read `PROFILE segasonic-ic18`.
+4. The RUN row as before.
+5. **3 · BLANK CHECK**.
+6. Within 5 minutes: **HOLD 3 S TO BURN** that file **→ AM27C020@DIP32**.
+7. Wait for **VERIFIED**.
+8. Put an opaque label over the window.
+
+Check `tail -1 /srv/gatbox/roms/burns.jsonl` as in Part 6, with `profile` `segasonic-ic18`.
+
 ## Part 7. Burn IC17 (the owner, on the 7")
 
-Only when `/api/burn/profiles` shows `segasonic-ic17` complete (Part 3 merged and installed).
+Only when `/api/burn/profiles` shows `segasonic-ic17` complete, expecting SHA-256 `2850d4f2…` (installed from main).
 
 One thing for the owner to decide before the hold:
 
@@ -317,30 +342,30 @@ One thing for the owner to decide before the hold:
 Then tell the owner:
 
 1. Seat the blank **AM27C1024-150DC** (40 pin, fills the socket), notch toward the lever, lever down.
-2. **DUMP → BURN → 1 · IMAGE** → `EPR-15787C.bin`.
+2. **DUMP → BURN → 1 · IMAGE** → `IC17-fixup-a-v1-cc74.bin`.
 3. **2 · PART**: `AM27C1024@DIP40`. The profile line must read `segasonic-ic17`.
 4. The RUN row as before.
 5. **3 · BLANK CHECK**.
-6. Within 5 minutes: **HOLD 3 S TO BURN EPR-15787C.bin → AM27C1024@DIP40**.
+6. Within 5 minutes: **HOLD 3 S TO BURN IC17-fixup-a-v1-cc74.bin → AM27C1024@DIP40**.
 7. Wait for **VERIFIED**.
 8. Put an opaque label over the window.
 
 Check `tail -1 /srv/gatbox/roms/burns.jsonl` as in Part 6, with `profile` `segasonic-ic17`.
 
-If it stops with "the image matches with its bytes in the other order": the byte order in the profile and the file in
-`_images/` disagree. **STOP** and report. Never change the file to make it pass.
+If it stops with "the image isn't the one profile segasonic-ic17 expects": the picked file's SHA-256 isn't `2850d4f2…1a2b`.
+**STOP** and report. Never change the file or the profile to make it pass.
 
 ## Part 8. Fit and power (the owner)
 
 The owner:
 
-1. Fits all four program chips: the new IC17, the original IC8, the original IC18, the new IC9. Each one notch the way the
+1. Fits all four program chips: the new IC17, the original IC8, IC18 (the new one, or the original if it stays), the new IC9. Each one notch the way the
    board's silkscreen shows.
 2. Powers the cabinet herself. Nothing in GATBOX switches a board on (hard rule 8).
 3. Notes POWER-ON (does the game boot) and WARM RESET (does it come back).
 
 She taps the result on the 7", in each burn's run panel: **POWER-ON WORKS / FAILS**, **WARM RESET WORKS / FAILS**, **NOTE**.
-One power-on tests both chips, so the same result goes on both runs.
+One power-on tests every new chip, so the same result goes on each burn's run.
 
 If she tells you the result instead, add it yourself. `umask 0007` keeps the file writable by the job's group:
 

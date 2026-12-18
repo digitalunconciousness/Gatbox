@@ -124,10 +124,26 @@ as `M27C1024@DIP40` (minipro 0.7.4: ST's chip ID `0x20008c00`; `AM27C1024@DIP40`
 pin map and package). test-dump's IC17 check follows the profile's `byte_order` value, so setting it is the whole change. The
 laptop agent's steps, with who does what: `docs/runbooks/2026-12-18-segasonic-chips.md`.
 
+**IC17's profile completed (the owner, 2026-12-17/18).** IC8 read on the T48 in two separate jobs, identical, SHA-256
+`a2933f98d4869b349ec813af9c07646c614bb5ab429bf81f80aa5c40476e09ea`: the board's conversion IC8, not MAME's stock one, so its
+order is the board's chips' order, `as-read`. This board is a desuicided conversion: its original IC17 reads SHA-256
+`7c6eb3acd5f821829877ae5ad229f9469c00e125a95179296d801f01dd2a190b` (CRC32 CA8A12CF), so MAME's stock `epr-15787c.ic17` is the
+wrong image for it. The profile's `expect` is the repaired replacement's SHA-256 alone,
+`2850d4f23d0ade3104a7a82e3b412752f7d542f190e52816b4d42a54818c1a2b` (131072 bytes, CRC32 82B00210): every key in `expect` must
+match, so the MAME keys came out. With no MAME key, `byte_order` changes no check; it records how the image relates to the chip.
+The image is on the Pi as `_images/IC17-fixup-a-v1-cc74.bin`, read-only, and never in git.
+
+**IC18 (the owner, 2026-12-18).** The original EPR-15781C has bent pins, so IC18 may get a new AM27C020. Unlike IC8 and IC17,
+this board's IC18 is MAME's stock chip (the 2026-09-28 read matched `sonic/epr-15781c.ic18`, SHA-1 `9f524012…`), and this T48
+burned and verified exactly that image onto `AM27C020@DIP32` on 2026-09-29. Profile `segasonic-ic18`: that part, DIP32, adapter
+`none`, `as-read`, MAME `sonic` / `epr-15781c.ic18`. Two profiles now name `AM27C020@DIP32`, so a burn of that part names one
+(`--profile`, or the 7"'s WHICH BURN PROFILE?), and each refuses the other's image (test-dump).
+
 ## Tests
 
-`tests/test-dump.py` 121 (2026-12-18: the shipped IC9 profile is complete; a burn of it refuses an image that isn't MAME's
-`epr-15780c.ic9` and verifies one that is). Before that, 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
+`tests/test-dump.py` 125 (2026-12-18: the shipped IC9, IC17 and IC18 profiles are complete; IC17 expects only the repaired
+image's SHA-256; a burn of AM27C020@DIP32 must name IC9's or IC18's profile, and each refuses the other's image and verifies its
+own). Before that, 121 (the IC9 profile). Before that, 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
 by MAME in both byte orders, the preimage, runs and events, the shipped profile staying refused; and the web routes),
 `tests/test-writelog.py` 51 (the new record rows), `tests/test-dash.py` (the PROFILE line, the RUN row and its privacy, the run
 panel and a WARM RESET FAILS taken through the job). The T48-only parts of test-dash and test-dump skip off the Pi; their burns now

@@ -10,9 +10,11 @@ the board's own conversion IC8, not MAME's stock chip. This board is a desuicide
 Pi as `_images/IC17-fixup-a-v1-cc74.bin`, read-only. So for IC17: skip Parts 2 and 3, copy nothing in Part 5, and pick that
 image in Part 7. Parts 4 (the install), 6 (IC9), 7 and 8 stand.
 
-**Update (IC18).** IC18's original has bent pins, so it may get a new chip too: Part 6b. Its profile `segasonic-ic18` shares
-the part `AM27C020@DIP32` with IC9's, so the 7" now asks **WHICH BURN PROFILE?** for both, and each profile refuses the other's
-image. IC18's chip is MAME's stock one, so its image is the September dump already in the archive: copy nothing for it.
+**Update (IC8).** IC8's original has bent pins, so it gets a new chip too: Part 7b. Like IC17, it is the conversion's chip, so
+its image is the owner's own read of it (SHA-256 `a2933f98…`), already in the archive: copy nothing. Its profile
+`segasonic-ic8` shares the part `AM27C1024@DIP40` with IC17's, so the 7" asks **WHICH BURN PROFILE?** for both, and each
+profile refuses the other's image. The profile assumes the blank is another AMD AM27C1024: if the owner's blank is any other
+part, the burn is refused; report its part name and stop.
 
 ## What the job is
 
@@ -22,8 +24,8 @@ chips are out of their sockets:
 | Socket | Chip | MAME file | Size | SHA-1 (MAME 0.276) | Tonight |
 |---|---|---|---|---|---|
 | IC17 | EPR-15787C (ST, 40 pin) | `epr-15787c.ic17` (stock; not this board's: the update above) | 131072 | `8f173cd5c7c817dcccdcad9be5781cfaa081d73e` | burn a new chip: AMD AM27C1024-150DC, the repaired image |
-| IC8 | EPR-15786C (ST, 40 pin) | `epr-15786c.ic8` | 131072 | `8020e734704a8f989919ee5ad92f70035de717f0` | read it (it says the byte order) |
-| IC18 | EPR-15781C (TI 27C020, 32 pin) | `epr-15781c.ic18` | 262144 | `9f524012a7adbc71737f90fc556f0ce9adc2bcf8` | bent pins: burn a new AM27C020 if the owner has a third blank (Part 6b) |
+| IC8 | EPR-15786C (ST, 40 pin) | `epr-15786c.ic8` (stock; not this board's) | 131072 | `8020e734704a8f989919ee5ad92f70035de717f0` | read (done 2026-12-17); bent pins: burn a new chip with that read (Part 7b) |
+| IC18 | EPR-15781C | `epr-15781c.ic18` | 262144 | `9f524012a7adbc71737f90fc556f0ce9adc2bcf8` | nothing (read and matched in September) |
 | IC9 | EPR-15780C (TI TMS27C020, 32 pin) | `epr-15780c.ic9` | 262144 | `54582c0d5977649a38fc3a2c0fe4d7b1959abc76` | burn a new chip: AMD AM27C020-120DC (the original has a pin broken off) |
 
 Both new chips are windowed AMD EPROMs the owner verified blank.
@@ -263,8 +265,7 @@ Tell the owner:
 1. Seat the blank **AM27C020-120DC** (32 pin) in the T48 the way IC18's chip sat in September, notch toward the lever,
    lever down.
 2. **DUMP → BURN → 1 · IMAGE → PICK AN IMAGE (the archive, _images/)** → `EPR-15780C.bin`.
-3. **2 · PART**: `AM27C020@DIP32`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic9`. The profile line
-   must read `PROFILE segasonic-ic9`. If it says NOT COMPLETE: **STOP**.
+3. **2 · PART**: `AM27C020@DIP32`. The profile line must read `segasonic-ic9`. If it says NOT COMPLETE: **STOP**.
 4. The RUN row: **OPERATOR**, and **BOARD REV** as printed on the board. **VIDEO** too, if she is filming.
 5. **3 · BLANK CHECK**.
 6. Within 5 minutes: **HOLD 3 S TO BURN EPR-15780C.bin → AM27C020@DIP32**.
@@ -292,35 +293,6 @@ Note the run folder's name for Part 8.
 If it stops: report the error and hint word for word. If it says the chip was written, the chip may be partly programmed.
 Nothing is retried without the owner.
 
-## Part 6b. Burn IC18 (the owner, on the 7")
-
-Only if she has a blank 32-pin chip for it: her two blanks go to IC9 and IC17. One shortcut first: the AM27C020 this T48 burned
-with IC18's image on 2026-09-29, verified, if she still has it. Then she reads it on the 7" (**DUMP → READ**, part
-`AM27C020@DIP32`, label `EPR-15781C`): a MATCH for `sonic/epr-15781c.ic18` means it is ready, and nothing is burned.
-
-Find the image in the archive (read-only):
-
-```bash
-ssh gatbox 'sha1sum /srv/gatbox/roms/*/*.bin 2>/dev/null | grep 9f524012a7adbc71737f90fc556f0ce9adc2bcf8'
-```
-
-It prints the September dump's path. If it prints nothing: **STOP** and report. The image comes from the archive or her own
-MAME set, never the web.
-
-Then tell the owner:
-
-1. Seat the blank AM27C020 (32 pin) as for IC9, notch toward the lever, lever down.
-2. **DUMP → BURN → 1 · IMAGE → PICK AN IMAGE (the archive, _images/)** → the file the command above printed.
-3. **2 · PART**: `AM27C020@DIP32`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic18`. The profile line must
-   read `PROFILE segasonic-ic18`.
-4. The RUN row as before.
-5. **3 · BLANK CHECK**.
-6. Within 5 minutes: **HOLD 3 S TO BURN** that file **→ AM27C020@DIP32**.
-7. Wait for **VERIFIED**.
-8. Put an opaque label over the window.
-
-Check `tail -1 /srv/gatbox/roms/burns.jsonl` as in Part 6, with `profile` `segasonic-ic18`.
-
 ## Part 7. Burn IC17 (the owner, on the 7")
 
 Only when `/api/burn/profiles` shows `segasonic-ic17` complete, expecting SHA-256 `2850d4f2…` (installed from main).
@@ -343,7 +315,8 @@ Then tell the owner:
 
 1. Seat the blank **AM27C1024-150DC** (40 pin, fills the socket), notch toward the lever, lever down.
 2. **DUMP → BURN → 1 · IMAGE** → `IC17-fixup-a-v1-cc74.bin`.
-3. **2 · PART**: `AM27C1024@DIP40`. The profile line must read `segasonic-ic17`.
+3. **2 · PART**: `AM27C1024@DIP40`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic17`. The profile line must
+   read `PROFILE segasonic-ic17`.
 4. The RUN row as before.
 5. **3 · BLANK CHECK**.
 6. Within 5 minutes: **HOLD 3 S TO BURN IC17-fixup-a-v1-cc74.bin → AM27C1024@DIP40**.
@@ -352,6 +325,58 @@ Then tell the owner:
 
 Check `tail -1 /srv/gatbox/roms/burns.jsonl` as in Part 6, with `profile` `segasonic-ic17`.
 
+## Part 7b. Burn IC8 (the owner, on the 7")
+
+Only when `/api/burn/profiles` shows `segasonic-ic8` complete, expecting SHA-256 `a2933f98…`. IC8 needs its own blank 40-pin
+chip: the AM27C1024 from the photos goes to IC17.
+
+Find the image (the read of 2026-12-17) in the archive, read-only:
+
+```bash
+ssh gatbox 'sha256sum /srv/gatbox/roms/*/*.bin 2>/dev/null | grep a2933f98d4869b349ec813af9c07646c614bb5ab429bf81f80aa5c40476e09ea'
+```
+
+If it prints nothing: **STOP** and report.
+
+The original has bent pins, so check that read before it becomes the master. A pin with no contact gives two identical reads
+that are both wrong.
+
+First, the read's sidecar (the `.json` beside the `.bin`) must say `"pin_check": "ok"`. "not supported for this part" means
+minipro couldn't check, so the next check carries the weight:
+
+```bash
+ssh gatbox 'python3 - /srv/gatbox/roms/SLUG/EPR-15786C_XXXXXXXX.bin' <<'EOF'
+import sys
+d = open(sys.argv[1], "rb").read()
+w = [d[i] | d[i + 1] << 8 for i in range(0, len(d), 2)]
+o, a = 0, 0xFFFF
+for x in w:
+    o, a = o | x, a & x
+print("data bits never 1:", [b for b in range(16) if not (o >> b) & 1])
+print("data bits never 0:", [b for b in range(16) if (a >> b) & 1])
+n = len(w)
+print("address lines that change nothing:", [k for k in range(16) if (1 << k) < n and all(w[i] == w[i ^ (1 << k)] for i in range(n))])
+EOF
+```
+
+All three lists must be empty. A data bit stuck at 0 or 1 is a data pin with no contact. An address line that changes nothing
+(the image repeats across it) is an address pin with no contact. Either one: **STOP**, show the owner, and burn nothing. She
+straightens the pins and reads IC8 again.
+
+Then tell the owner:
+
+1. Seat the blank 40-pin chip, notch toward the lever, lever down.
+2. **DUMP → BURN → 1 · IMAGE** → the file the first command printed.
+3. **2 · PART**: `AM27C1024@DIP40`, then **PICK A PROFILE (2) → WHICH BURN PROFILE?** → `segasonic-ic8`. The profile line must
+   read `PROFILE segasonic-ic8`.
+4. The RUN row as before.
+5. **3 · BLANK CHECK**.
+6. Within 5 minutes: **HOLD 3 S TO BURN** that file **→ AM27C1024@DIP40**.
+7. Wait for **VERIFIED**.
+8. Put an opaque label over the window.
+
+Check `tail -1 /srv/gatbox/roms/burns.jsonl` as in Part 6, with `profile` `segasonic-ic8`.
+
 If it stops with "the image isn't the one profile segasonic-ic17 expects": the picked file's SHA-256 isn't `2850d4f2…1a2b`.
 **STOP** and report. Never change the file or the profile to make it pass.
 
@@ -359,7 +384,7 @@ If it stops with "the image isn't the one profile segasonic-ic17 expects": the p
 
 The owner:
 
-1. Fits all four program chips: the new IC17, the original IC8, IC18 (the new one, or the original if it stays), the new IC9. Each one notch the way the
+1. Fits all four program chips: the new IC17, the new IC8, the original IC18, the new IC9. Each one notch the way the
    board's silkscreen shows.
 2. Powers the cabinet herself. Nothing in GATBOX switches a board on (hard rule 8).
 3. Notes POWER-ON (does the game boot) and WARM RESET (does it come back).

@@ -232,11 +232,13 @@ Bring-up done 2026-09-23 (BRINGUP.md "Bring-up 1/2"). Phase 0 and Phase 1 (rail 
 first cabinet log 2026-09-25 (Gauntlet Legends). **Phase 2 started 2026-09-28**: progress checklist in BRINGUP.md.
 M0–M7 done 2026-09-29 (the first real burn from the 7″ that evening); M8 on hold.
 
-**IC17 burn safety, built 2026-12-16 on `claude/ic17-burn-safety-1797451912`, not merged, not installed.** The owner's audit for the
+**IC17 burn safety, built 2026-12-16 on `claude/ic17-burn-safety-1797451912`, merged 2026-12-17 (#125); the Pi's firmware and part
+checks passed that day.** 2026-12-18: the chip to replace first is IC9 (EPR-15780C, a pin broken off), onto an AM27C020; its
+profile `segasonic-ic9` is complete (BRINGUP). The owner's audit for the
 SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a hash mismatch, keep power manual, build steps 1 to 5
 (Components, gatbox-dump, above). The IC17 profile's adapter and byte order are blank until she fills them (rule 12): dump the
 original IC17 first, its record says the byte order. Every part now needs a profile to be burned. No system config. Step 6 (the
-procedure card and pinout) waits for the datasheet she names. Still to do: merge, install, the Pi checks in BRINGUP, the first burn.
+procedure card and pinout) waits for the datasheet she names. Still to do: install, the IC9 image and burn, the IC17 dump.
 
 **PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), not installed yet.** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,

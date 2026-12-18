@@ -86,9 +86,40 @@ she burns needs its profile first. That is the allowlist she asked for, and it i
 6. Burn: BURN → the image → `AM27C1024@DIP40` → the PROFILE line reads complete → BLANK CHECK → the hold. Then POWER-ON WORKS or
    FAILS, and WARM RESET, under the result.
 
+## On the Pi, 2026-12-17 and 2026-12-18
+
+**Steps 2 and 3 (the owner, 2026-12-17), read against minipro's source at the Pi's commit (0.7.4, `3808aec`):**
+- `minipro --version`: `Found T48 00.1.32 (0x120)`, the pin. Supply 4.88 V (the self-test of 2026-09-28 read 5.03 V).
+- minipro prints that `Found` line on stderr before every read, write, blank check and pin check (`main.c:3116` calls
+  `minipro_print_system_info`, `minipro.c:534`), and gatbox-dump reads stderr: the pin sees it on every chip operation. The line
+  after it, `Warning: T48 support is not yet complete!`, is printed for every T48 command (`minipro.c:538`); it was there for
+  the burns of 2026-09-29.
+- `-L AM27C1024`: `AM27C1024@DIP40` and `AM27C1024@PLCC44`. `-d AM27C1024@DIP40`: 65536 Words, `Package: DIP40`, protocol 0x09,
+  buffers 1024 / 128 bytes, VPP 13 V, VDD 6.5 V while writing, VCC 5 V to verify, 100 µs pulses.
+- Its `Available on: TL866A/CS` is how minipro prints, not what its database says: that line lists the newer programmers only when
+  the programmer is a TL866II+, and prints `TL866A/CS` for any other (`main.c:531`). The protocol and buffer sizes shown are the
+  TL866II+ / T48 database's entry (`infoic.xml:5831`), which has no "only on" flag and no adapter (minipro would print an
+  `AdapterNNN.JPG` name in place of `DIP40`).
+- The replacement AM27C1024-150DC is marked `12.75V PGM`; minipro programs that part at 13 V. Step 6 (the datasheet) checks the
+  allowed range before a 40-pin burn.
+
+**IC9 (the owner's photos, 2026-12-18).** The board's four program EPROMs are out of their sockets. MAME 0.276 (`segas32.cpp`,
+`sonic`) places them: `epr-15787c.ic17` and `epr-15786c.ic8` (128 KB, 40-pin, ST-made on this board), `epr-15781c.ic18` and
+`epr-15780c.ic9` (256 KB, 32-pin, the two bytes of one 16-bit word). The original EPR-15780C, a TI TMS27C020-15, has a pin broken
+off, so IC9 gets a new chip: the owner's AMD AM27C020-120DC, verified blank (her "MT" label).
+- minipro's T48 entry `AM27C020@DIP32` (`infoic.xml:5579`): 256 KB, byte-wide, no adapter, no "only on" flag.
+- This T48 burned and verified an `AM27C020@DIP32` with EPR-15781C, IC9's twin, on 2026-09-29 (BRINGUP M7), straight in the socket.
+- So the profile `segasonic-ic9` is complete: `AM27C020@DIP32`, DIP32, adapter `none`, `as-read` (a byte-wide chip has no words
+  to swap), and the image MAME lists, `sonic` / `epr-15780c.ic9` (CRC `2db66fd2`, SHA-1 `54582c0d…`), checked when the burn runs.
+- The image: the archive's own copy if a dump of this chip is there (its SHA-1 is MAME's), else a file the owner supplies, put in
+  `/srv/gatbox/roms/_images/` as a `.bin`. The burn refuses any file whose hash isn't MAME's.
+- `AM27C020@DIP32` now has a profile, so a burn of any other image onto that part (EPR-15781C for IC18, say) is refused until a
+  second profile names it; then the screen asks which.
+
 ## Tests
 
-`tests/test-dump.py` 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
+`tests/test-dump.py` 121 (2026-12-18: the shipped IC9 profile is complete; a burn of it refuses an image that isn't MAME's
+`epr-15780c.ic9` and verifies one that is). Before that, 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
 by MAME in both byte orders, the preimage, runs and events, the shipped profile staying refused; and the web routes),
 `tests/test-writelog.py` 51 (the new record rows), `tests/test-dash.py` (the PROFILE line, the RUN row and its privacy, the run
 panel and a WARM RESET FAILS taken through the job). The T48-only parts of test-dash and test-dump skip off the Pi; their burns now

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "GATBOX burn profiles: the T48's write allowlist",
-    "updated": "2026-12-16",
+    "updated": "2026-12-18",
     "note": "A burn needs a complete profile for its part (gatboxlib/burnprofiles.py says what complete means). A null field is one the owner hasn't confirmed: until it is set, every burn of that part is refused. Fill adapter from how the chip sits on the T48, and byte_order from a dump of the original chip (its record's byte order line)."
   },
   "profiles": {
@@ -13,6 +13,15 @@
       "byte_order": null,
       "expect": {"mame": "sonic", "rom": "epr-15787c.ic17"},
       "why": "The IC17 repair (2026-12-16). The part name is from minipro -L on the Pi (BRINGUP M7). The image is MAME's sonic set, epr-15787c.ic17, checked against MAME's own list when the burn runs."
+    },
+    "segasonic-ic9": {
+      "label": "SegaSonic ROM board IC9 (EPR-15780C)",
+      "part": "AM27C020@DIP32",
+      "package": "DIP32",
+      "adapter": "none",
+      "byte_order": "as-read",
+      "expect": {"mame": "sonic", "rom": "epr-15780c.ic9"},
+      "why": "2026-12-18: the original EPR-15780C (a TI TMS27C020) has a pin broken off, so IC9 gets a new chip: the owner's AMD AM27C020-120DC, verified blank. AM27C020@DIP32 is the part this T48 burned and verified on 2026-09-29 (EPR-15781C, IC9's twin in IC18), straight in the socket; minipro 0.7.4's T48 entry names no adapter for it. Byte-wide, so the image goes on as read. The image is MAME's sonic set, epr-15780c.ic9 (256 KB), checked against MAME's own list when the burn runs."
     }
   }
 }

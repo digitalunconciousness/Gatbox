@@ -238,8 +238,8 @@ profile `segasonic-ic9` is complete (BRINGUP). The owner's audit for the
 SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a hash mismatch, keep power manual, build steps 1 to 5
 (Components, gatbox-dump, above). The IC17 profile is complete: adapter `none` (her `minipro -d`, 2026-12-17), `as-read` from
 her IC8 read (2026-12-17), and, since this board is a desuicided conversion, it expects the repaired image's SHA-256 rather than
-MAME's stock chip (the image is on the Pi in `_images/`). IC18 (bent pins) may get a new AM27C020 too: profile `segasonic-ic18`, MAME's stock
-`epr-15781c.ic18` (the board's IC18 matched it in September), on the same part as IC9, so a burn names its profile. Every part now needs a profile to be burned. No system config. Step 6
+MAME's stock chip (the image is on the Pi in `_images/`). IC8 (bent pins) gets a new chip too: profile `segasonic-ic8`,
+expecting her own read of the conversion IC8, on the same part as IC17, so a burn names its profile. Every part now needs a profile to be burned. No system config. Step 6
 (the procedure card and pinout) waits for the datasheet she names. Still to do: install, the IC9 image, the burns (the laptop
 agent's runbook: `docs/runbooks/2026-12-18-segasonic-chips.md`).
 

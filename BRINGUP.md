@@ -341,15 +341,15 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       AM27C020-120DC. The profile `segasonic-ic9` is complete: `AM27C020@DIP32` (the part this T48 burned and verified on
       2026-09-29), DIP32, no adapter, as read, MAME `sonic` / `epr-15780c.ic9`. [x] the profile [ ] installed [ ] the image in the
       archive or `_images/` (MAME's SHA-1) [ ] the IC9 burn, with its run and record [ ] POWER-ON and WARM RESET on the board.
-      **IC18 (2026-12-18):** the original EPR-15781C (TI 27C020, MAME's stock chip: the 2026-09-28 read matched
-      `sonic/epr-15781c.ic18`) has bent pins, so it may get a new AM27C020 too (the owner). The profile `segasonic-ic18` is complete:
-      `AM27C020@DIP32`, DIP32, no adapter, as read, MAME `sonic` / `epr-15781c.ic18`; it shares the part with `segasonic-ic9`, so a
-      burn names its profile (the 7": WHICH BURN PROFILE?). The image is the September dump in the archive. [x] the profile [ ]
-      installed [ ] a blank chip for it (or the AM27C020 burned 2026-09-29, read to a MATCH) [ ] the IC18 burn, with its run and
-      record.
+      **IC8 (2026-12-18):** the original EPR-15786C has bent pins, so it gets a new chip too (the owner; 2026-12-18 she first said
+      IC18, then corrected it to IC8, so the IC18 profile of #127 came out again). Like IC17 it is the conversion's chip, so the
+      profile `segasonic-ic8` expects her own read of it (2026-12-17, two jobs, identical, SHA-256 `a2933f98…`), in the archive:
+      `AM27C1024@DIP40`, DIP40, no adapter, as read. It shares the part with `segasonic-ic17`, so a burn names its profile (the 7":
+      WHICH BURN PROFILE?). The part assumes another AMD AM27C1024 blank: hers to confirm. [x] the profile [ ] installed [ ] her
+      blank's part confirmed [ ] the read checked for a dead pin (the runbook's Part 7b) [ ] the IC8 burn, with its run and record.
       PHILOSOPHY.md's definition of done: not met until it has run on the T48 with the record kept. The rest is met or doesn't
       apply (the note's last section).
-      Tests: `test-dump.py` 125 (with the IC9, IC17 and IC18 profiles, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
+      Tests: `test-dump.py` 124 (with the IC9, IC17 and IC8 profiles, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

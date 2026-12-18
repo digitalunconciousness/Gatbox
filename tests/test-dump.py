@@ -647,7 +647,7 @@ def ic17(sp):
           code == 0 and s5["romident"]["match"] is False and s5["byte_order_seen"] == "swapped"
           and s5["romident_swapped"]["matches"][0]["rom"] == "epr-15787c.ic17" and "swapped" in out)
 
-    # the shipped profile file: it loads, IC17 names minipro's part, and it stays refused until the owner fills its blanks
+    # the shipped profile file: it loads, IC17 names minipro's part, and it stays refused until its byte order is known
     sys.path.insert(0, os.path.join(REPO, "backend"))
     from gatboxlib import burnprofiles
     shipped = burnprofiles.load(os.path.join(REPO, "data", burnprofiles.FILE))
@@ -655,13 +655,52 @@ def ic17(sp):
     gaps = burnprofiles.gaps("AM27C1024@DIP40", p, True)
     check("data/gatbox-burn-profiles.json: segasonic-ic17 is AM27C1024@DIP40 against MAME sonic/epr-15787c.ic17",
           pid == "segasonic-ic17" and p["expect"] == {"mame": "sonic", "rom": "epr-15787c.ic17"} and p["package"] == "DIP40")
-    check("... its adapter and byte order are blank until the owner confirms them, so a burn of it is refused",
-          len(gaps) == 2 and gaps[0].startswith("adapter") and gaps[1].startswith("byte_order")
-          and [x["complete"] for x in burnprofiles.listing(shipped)] == [False])
-    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp="AM27C1024@DIP40\n",
-                     GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE), **ic)
-    check("... and gatbox-dump says which blanks, before it touches the chip",
-          code == 2 and "isn't complete" in out and "adapter" in out and "byte_order" in out)
+    # its byte order comes from the IC8 read (2026-12-18): blank until then, and a burn of it refused; once set, complete.
+    # Data-driven, so filling the value in is the whole change.
+    ic17_bo = p["byte_order"]
+    check("... its adapter is none (minipro -d names no adapter), and it is complete exactly when its byte order is set",
+          p["adapter"] == "none" and ic17_bo in (None, "as-read", "swapped")
+          and [g.split(" ")[0] for g in gaps] == ([] if ic17_bo else ["byte_order"])
+          and [x["complete"] for x in burnprofiles.listing(shipped) if x["id"] == "segasonic-ic17"] == [ic17_bo is not None])
+    if ic17_bo is None:
+        code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp="AM27C1024@DIP40\n",
+                         GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE), **ic)
+        check("... and while it is blank, gatbox-dump says so before it touches the chip",
+              code == 2 and "isn't complete" in out and "byte_order" in out)
+
+    # IC9 (2026-12-18): the original EPR-15780C lost a pin, so it gets a new AM27C020. Its shipped profile is complete,
+    # and the burn still takes only the image MAME lists for sonic/epr-15780c.ic9.
+    pid, p = burnprofiles.pick(shipped, "AM27C020@DIP32")
+    check("data/gatbox-burn-profiles.json: segasonic-ic9 is AM27C020@DIP32 (DIP32, no adapter, as read) against MAME "
+          "sonic/epr-15780c.ic9, and complete",
+          pid == "segasonic-ic9" and p["expect"] == {"mame": "sonic", "rom": "epr-15780c.ic9"}
+          and (p["package"], p["adapter"], p["byte_order"]) == ("DIP32", "none", "as-read")
+          and burnprofiles.gaps("AM27C020@DIP32", p, False) == []
+          and {x["id"]: x["complete"] for x in burnprofiles.listing(shipped)} == {"segasonic-ic17": ic17_bo is not None,
+                                                                              "segasonic-ic9": True})
+    ic9 = dict(FAKE_PARTS="AM27C020@DIP32", FAKE_SIZES="AM27C020@DIP32=262144",
+               GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE))
+    img9 = os.urandom(262144)
+    open(f"{T}/ic9.bin", "wb").write(img9)
+
+    def sonic_xml(sha1):
+        """A one-set MAME list for this check: epr-15780c.ic9 with SHA1 (MAME 0.276's own is 54582c0d…)."""
+        path = f"{T}/sonic-ic9.xml"
+        open(path, "w").write('<?xml version="1.0"?><mame build="0.276 (mame0276)"><machine name="sonic">'
+                              f'<rom name="epr-15780c.ic9" size="262144" crc="2db66fd2" sha1="{sha1}"/></machine></mame>')
+        return path
+
+    open(f"{T}/chip.bin", "wb").write(b"\xff" * 262144)
+    code, out = burn("--burn", f"{T}/ic9.bin", "-p", "AM27C020@DIP32", inp="AM27C020@DIP32\n",
+                     FAKE_MAME_XML=sonic_xml("54582c0d5977649a38fc3a2c0fe4d7b1959abc76"), **ic9)
+    check("IC9: an image that isn't MAME's epr-15780c.ic9 is refused, the blank chip untouched",
+          code == 2 and "epr-15780c.ic9" in out and open(f"{T}/chip.bin", "rb").read() == b"\xff" * 262144
+          and burns()[-1]["written"] is False)
+    code, out = burn("--burn", f"{T}/ic9.bin", "-p", "AM27C020@DIP32", inp="AM27C020@DIP32\n",
+                     FAKE_MAME_XML=sonic_xml(hashlib.sha1(img9).hexdigest()), **ic9)
+    check("IC9: the image MAME lists goes onto a blank AM27C020 and is VERIFIED, under the profile segasonic-ic9",
+          code == 0 and open(f"{T}/chip.bin", "rb").read() == img9 and burns()[-1]["state"] == "verified"
+          and burns()[-1]["profile"] == "segasonic-ic9")
 
 
 def burn_web(w, call, B):

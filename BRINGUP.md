@@ -319,19 +319,29 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` 484 and the logic desk 10, `test-dash-load.sh` 15 (SYSTEM and FILES, on and off).
 - [ ] **IC17 burn safety** (the owner, 2026-12-16: an audit for the SegaSonic IC17 repair, then "pin 00.1.32, refuse on hash
       mismatch" and "start steps 1 to 5, keep power manual"; note `docs/plans/2026-12-16-ic17-burn-safety.md`; built on
-      `claude/ic17-burn-safety-1797451912`, **not merged, not installed**). SHA-256 for every image, read and read-back; minipro
+      `claude/ic17-burn-safety-1797451912`, merged 2026-12-17 (#125)). SHA-256 for every image, read and read-back; minipro
       held to the options gatbox-dump needs and the T48 pinned to firmware 00.1.32 (another version, or none named, stops the job);
       the burn allowlist (`data/gatbox-burn-profiles.json`, rules in `gatboxlib/burnprofiles.py`): a complete profile per part with
       the image it must get, a mismatch refused, the chip read all 0xFF before the write; the IC17 profile (`AM27C1024@DIP40`,
       MAME `sonic` / `epr-15787c.ic17`) with its adapter and byte order blank, so it is refused until she fills them; a run folder
       per job in `/srv/gatbox/roms/_runs/` with the bench's words and POWER-ON / WARM RESET events; the archive's new files
       read-only. Every part now needs a profile to be burned. Power stays manual (rule 8). No system config.
-      [x] code and tests [ ] merged [ ] installed [ ] `minipro --version` says 00.1.32 on the Pi [ ] the original IC17 read: its
-      byte order [ ] the profile's adapter and byte order filled in [ ] the first IC17 burn, with its run and record
-      [ ] step 6, the procedure card and pinout (waits for the datasheet she names).
+      [x] code and tests [x] merged (2026-12-17, #125) [ ] installed [x] `minipro --version` says 00.1.32 on the Pi (2026-12-17;
+      minipro's source shows that line before every chip operation, so the pin sees it) [x] `minipro -L` / `-d`:
+      `AM27C1024@DIP40`, 65536 Words, no adapter (its "Available on: TL866A/CS" is minipro's print with `-q t48`, not its
+      database: the note's "On the Pi" section) [x] the IC17 profile's adapter: none (2026-12-18, from that `-d` output) [ ] the
+      IC8 read (EPR-15786C, `M27C1024@DIP40`: the owner's plan of 2026-12-18; MAME loads IC8 and IC17 alike, so its byte order is
+      IC17's) [ ] the IC17 profile's byte order filled in from it [ ] the image in `_images/` (MAME's SHA-1, in that order) [ ] the
+      first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record [ ] step 6, the procedure card and pinout (waits
+      for the datasheet she names; the chip says 12.75V PGM, minipro programs it at VPP 13 V).
+      The laptop agent's runbook for the three chips (IC8 read, IC9 and IC17 burns): `docs/runbooks/2026-12-18-segasonic-chips.md`.
+      **IC9 (2026-12-18):** the original EPR-15780C (TI TMS27C020) has a pin broken off, so IC9 gets the owner's blank AMD
+      AM27C020-120DC. The profile `segasonic-ic9` is complete: `AM27C020@DIP32` (the part this T48 burned and verified on
+      2026-09-29), DIP32, no adapter, as read, MAME `sonic` / `epr-15780c.ic9`. [x] the profile [ ] installed [ ] the image in the
+      archive or `_images/` (MAME's SHA-1) [ ] the IC9 burn, with its run and record [ ] POWER-ON and WARM RESET on the board.
       PHILOSOPHY.md's definition of done: not met until it has run on the T48 with the record kept. The rest is met or doesn't
       apply (the note's last section).
-      Tests: `test-dump.py` 118, `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
+      Tests: `test-dump.py` 121 (with the IC9 profile, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
       [x] installed (d578961) [x] each machine's ROM checklist from MAME's own hash data, no ROM sets downloaded

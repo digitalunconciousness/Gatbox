@@ -124,6 +124,15 @@ as `M27C1024@DIP40` (minipro 0.7.4: ST's chip ID `0x20008c00`; `AM27C1024@DIP40`
 pin map and package). test-dump's IC17 check follows the profile's `byte_order` value, so setting it is the whole change. The
 laptop agent's steps, with who does what: `docs/runbooks/2026-12-18-segasonic-chips.md`.
 
+**IC17's profile completed (the owner, 2026-12-17/18).** IC8 read on the T48 in two separate jobs, identical, SHA-256
+`a2933f98d4869b349ec813af9c07646c614bb5ab429bf81f80aa5c40476e09ea`: the board's conversion IC8, not MAME's stock one, so its
+order is the board's chips' order, `as-read`. This board is a desuicided conversion: its original IC17 reads SHA-256
+`7c6eb3acd5f821829877ae5ad229f9469c00e125a95179296d801f01dd2a190b` (CRC32 CA8A12CF), so MAME's stock `epr-15787c.ic17` is the
+wrong image for it. The profile's `expect` is the repaired replacement's SHA-256 alone,
+`2850d4f23d0ade3104a7a82e3b412752f7d542f190e52816b4d42a54818c1a2b` (131072 bytes, CRC32 82B00210): every key in `expect` must
+match, so the MAME keys came out. With no MAME key, `byte_order` changes no check; it records how the image relates to the chip.
+The image is on the Pi as `_images/IC17-fixup-a-v1-cc74.bin`, read-only, and never in git.
+
 ## Tests
 
 `tests/test-dump.py` 121 (2026-12-18: the shipped IC9 profile is complete; a burn of it refuses an image that isn't MAME's

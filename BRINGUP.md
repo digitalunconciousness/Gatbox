@@ -329,10 +329,12 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [x] code and tests [x] merged (2026-12-17, #125) [ ] installed [x] `minipro --version` says 00.1.32 on the Pi (2026-12-17;
       minipro's source shows that line before every chip operation, so the pin sees it) [x] `minipro -L` / `-d`:
       `AM27C1024@DIP40`, 65536 Words, no adapter (its "Available on: TL866A/CS" is minipro's print with `-q t48`, not its
-      database: the note's "On the Pi" section) [x] the IC17 profile's adapter: none (2026-12-18, from that `-d` output) [ ] the
-      IC8 read (EPR-15786C, `M27C1024@DIP40`: the owner's plan of 2026-12-18; MAME loads IC8 and IC17 alike, so its byte order is
-      IC17's) [ ] the IC17 profile's byte order filled in from it [ ] the image in `_images/` (MAME's SHA-1, in that order) [ ] the
-      first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record [ ] step 6, the procedure card and pinout (waits
+      database: the note's "On the Pi" section) [x] the IC17 profile's adapter: none (2026-12-18, from that `-d` output) [x] the
+      IC8 read (EPR-15786C, 2026-12-17: two jobs, identical, SHA-256 `a2933f98…`: the board's conversion IC8, not MAME's stock
+      chip) [x] the IC17 profile completed from it: `as-read`, and, since this board is a desuicided conversion, the repaired
+      image's SHA-256 `2850d4f2…1a2b` (131072 bytes, CRC32 82B00210) in place of MAME's stock `epr-15787c.ic17`; the original IC17
+      reads `7c6eb3ac…` (CRC32 CA8A12CF) [x] the image in `_images/` (`IC17-fixup-a-v1-cc74.bin`, read-only, never in git) [ ]
+      installed [ ] the first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record [ ] step 6, the procedure card and pinout (waits
       for the datasheet she names; the chip says 12.75V PGM, minipro programs it at VPP 13 V).
       The laptop agent's runbook for the three chips (IC8 read, IC9 and IC17 burns): `docs/runbooks/2026-12-18-segasonic-chips.md`.
       **IC9 (2026-12-18):** the original EPR-15780C (TI TMS27C020) has a pin broken off, so IC9 gets the owner's blank AMD

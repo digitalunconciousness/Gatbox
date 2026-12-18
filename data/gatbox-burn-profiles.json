@@ -10,9 +10,9 @@
       "part": "AM27C1024@DIP40",
       "package": "DIP40",
       "adapter": "none",
-      "byte_order": null,
-      "expect": {"mame": "sonic", "rom": "epr-15787c.ic17"},
-      "why": "The IC17 repair (2026-12-16). The part name is from minipro -L on the Pi (BRINGUP M7). The image is MAME's sonic set, epr-15787c.ic17, checked against MAME's own list when the burn runs. Adapter none (2026-12-18): minipro -d AM27C1024@DIP40 on the Pi, 2026-12-17, says Package: DIP40 and names no adapter, so the chip sits straight in the T48's 40-pin socket. byte_order stays blank until a read of IC8 (EPR-15786C) says which: MAME loads IC8 and IC17 the same way (ROM_LOAD_x4, the same chip family), so IC8's order is IC17's."
+      "byte_order": "as-read",
+      "expect": {"sha256": "2850d4f23d0ade3104a7a82e3b412752f7d542f190e52816b4d42a54818c1a2b"},
+      "why": "The IC17 repair (2026-12-16). The part name is from minipro -L on the Pi (BRINGUP M7). Adapter none (2026-12-18): minipro -d AM27C1024@DIP40 on the Pi, 2026-12-17, says Package: DIP40 and names no adapter, so the chip sits straight in the T48's 40-pin socket. 2026-12-17: IC8 (EPR-15786C) was read on the T48, two separate jobs, identical both times, SHA-256 a2933f98d4869b349ec813af9c07646c614bb5ab429bf81f80aa5c40476e09ea. That is the conversion IC8, not MAME's stock one, so its order is the board's chips' order: as-read. The expected image is no longer MAME's stock epr-15787c.ic17: this board is a desuicided conversion whose original IC17 reads as SHA-256 7c6eb3acd5f821829877ae5ad229f9469c00e125a95179296d801f01dd2a190b (CRC32 CA8A12CF); the repaired replacement has SHA-256 2850d4f2…1a2b, 131072 bytes (CRC32 82B00210)."
     },
     "segasonic-ic9": {
       "label": "SegaSonic ROM board IC9 (EPR-15780C)",

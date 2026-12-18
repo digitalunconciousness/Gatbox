@@ -133,10 +133,17 @@ wrong image for it. The profile's `expect` is the repaired replacement's SHA-256
 match, so the MAME keys came out. With no MAME key, `byte_order` changes no check; it records how the image relates to the chip.
 The image is on the Pi as `_images/IC17-fixup-a-v1-cc74.bin`, read-only, and never in git.
 
+**IC18 (the owner, 2026-12-18).** The original EPR-15781C has bent pins, so IC18 may get a new AM27C020. Unlike IC8 and IC17,
+this board's IC18 is MAME's stock chip (the 2026-09-28 read matched `sonic/epr-15781c.ic18`, SHA-1 `9f524012…`), and this T48
+burned and verified exactly that image onto `AM27C020@DIP32` on 2026-09-29. Profile `segasonic-ic18`: that part, DIP32, adapter
+`none`, `as-read`, MAME `sonic` / `epr-15781c.ic18`. Two profiles now name `AM27C020@DIP32`, so a burn of that part names one
+(`--profile`, or the 7"'s WHICH BURN PROFILE?), and each refuses the other's image (test-dump).
+
 ## Tests
 
-`tests/test-dump.py` 121 (2026-12-18: the shipped IC9 profile is complete; a burn of it refuses an image that isn't MAME's
-`epr-15780c.ic9` and verifies one that is). Before that, 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
+`tests/test-dump.py` 125 (2026-12-18: the shipped IC9, IC17 and IC18 profiles are complete; IC17 expects only the repaired
+image's SHA-256; a burn of AM27C020@DIP32 must name IC9's or IC18's profile, and each refuses the other's image and verifies its
+own). Before that, 121 (the IC9 profile). Before that, 118 (the IC17 rules: firmware pin, option allowlist, every profile refusal, the expected image by SHA-256 and
 by MAME in both byte orders, the preimage, runs and events, the shipped profile staying refused; and the web routes),
 `tests/test-writelog.py` 51 (the new record rows), `tests/test-dash.py` (the PROFILE line, the RUN row and its privacy, the run
 panel and a WARM RESET FAILS taken through the job). The T48-only parts of test-dash and test-dump skip off the Pi; their burns now

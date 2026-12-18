@@ -22,6 +22,15 @@
       "byte_order": "as-read",
       "expect": {"mame": "sonic", "rom": "epr-15780c.ic9"},
       "why": "2026-12-18: the original EPR-15780C (a TI TMS27C020) has a pin broken off, so IC9 gets a new chip: the owner's AMD AM27C020-120DC, verified blank. AM27C020@DIP32 is the part this T48 burned and verified on 2026-09-29 (EPR-15781C, IC9's twin in IC18), straight in the socket; minipro 0.7.4's T48 entry names no adapter for it. Byte-wide, so the image goes on as read. The image is MAME's sonic set, epr-15780c.ic9 (256 KB), checked against MAME's own list when the burn runs."
+    },
+    "segasonic-ic18": {
+      "label": "SegaSonic ROM board IC18 (EPR-15781C)",
+      "part": "AM27C020@DIP32",
+      "package": "DIP32",
+      "adapter": "none",
+      "byte_order": "as-read",
+      "expect": {"mame": "sonic", "rom": "epr-15781c.ic18"},
+      "why": "2026-12-18: the original EPR-15781C (a TI 27C020) has bent pins, so IC18 may get a new chip too (the owner). Unlike IC8 and IC17, this board's IC18 is MAME's stock chip: read on the T48 on 2026-09-28, it matched sonic/epr-15781c.ic18 (SHA-1 9f524012...), and that dump is in the archive. AM27C020@DIP32 is the part this T48 burned and verified with exactly that image on 2026-09-29, straight in the socket. Byte-wide, so as read. It shares the part with segasonic-ic9, so a burn names which profile, and each one refuses the other's image."
     }
   }
 }

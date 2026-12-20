@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The MAME CHD check (docs/plans/2026-11-02-disk-imaging.md §7, Task 3): gatbox-disk `mame` and `chd`, gatboxlib/chd.py, against
 the fake machine of tests/fakedisk.py and tests/fake-chdman (no real drive, no real CHD).
 

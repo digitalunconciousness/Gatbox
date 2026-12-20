@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The invented deck the library's tests run against: a roster, a manuals list with sidecars and a hand-dropped PDF, the
 specs file, a confirmed limit, MAME lists and a dump archive (Widget Wars; nothing real). Shared by test-seed.py and
 test-library-web.py."""

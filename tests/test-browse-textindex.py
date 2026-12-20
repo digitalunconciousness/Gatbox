@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's content search (docs/plans/2026-11-15-drive-browser.md), F3b: the text phase of gatboxlib/browseindex.py,
 against an invented ext4 image holding documents of every kind the readers handle, and ones they cannot read. Nothing real is
 opened or mounted.

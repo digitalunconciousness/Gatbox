@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Wi-Fi requests: parse a scanned code, and ask gatbox-wifi to act.
 
 This process cannot change the network. gatbox-web runs DynamicUser with

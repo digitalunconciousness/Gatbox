@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Games for the hubs' machines (docs/plans/2026-11-17-hub-games.md; the owner, 2026-11-17: new cabcrawl and tracker games should
 reach the archive without her going to it).
 

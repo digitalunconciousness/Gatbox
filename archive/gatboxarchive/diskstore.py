@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Disk images from the deck, kept apart from the library (docs/plans/2026-11-17-disk-image-drain.md).
 
 The owner, 2026-11-17: every image goes to the archive, over the home network only, never the tunnel. So these calls are on the

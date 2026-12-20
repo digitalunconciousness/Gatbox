@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The MAME CHD check (docs/plans/2026-11-02-disk-imaging.md §7, Task 3): is a drive image the hard disk MAME knows for its game?
 
 A raw image's SHA-1 never equals MAME's: MAME's hash for a `<disk>` is a CHD's combined SHA-1, which covers the data and the CHD's

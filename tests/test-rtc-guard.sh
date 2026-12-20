@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The bootstrap's RTC charging guard: rtc_guard_cfg on sample config.txt files, and the env checks that
 # refuse GATBOX_RTC_BATTERY and any GATBOX_RTC_CHARGE other than ML2020 (they run before the root check,
 # so this works as a normal user and changes nothing).

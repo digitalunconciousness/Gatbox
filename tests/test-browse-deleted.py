@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser (docs/plans/2026-11-15-drive-browser-f4.md, section 2), F4b: deleted files, on images where files really were
 deleted (mdel and mdeltree on a FAT32 volume, debugfs on ext4), so the markers, the bytes that come back and the cases where
 nothing does are sleuthkit's own answers and not guesses.

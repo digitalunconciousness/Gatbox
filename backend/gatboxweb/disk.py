@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The DISK flow (docs/plans/2026-11-02-disk-imaging.md). gatbox-web never opens a block device and never serves image
 bytes: it lists disks from sysfs (gatboxlib.disks), reads the store's sidecars, and queues jobs.
 

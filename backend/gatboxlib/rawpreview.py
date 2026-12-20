@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The picture inside a camera raw file (a Nikon NEF, and the other raws that are TIFF files underneath).
 
 The raw data cannot be drawn, but the file carries pictures that can: usually a JPEG preview, sometimes several of different

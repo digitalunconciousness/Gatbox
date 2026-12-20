@@ -1,0 +1,51 @@
+GATBOX
+Copyright 2026 Greybard Diagnostic and Design
+https://github.com/digitalunconciousness/Gatbox
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License, version 3 only, as published by the Free Software Foundation,
+with the additional term below. The licence's full text is in LICENSE.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+Affero General Public License for more details.
+
+
+Additional term under section 7(b) of the GNU Affero General Public License, version 3
+--------------------------------------------------------------------------------------
+
+Every copy and every modified version of this program, and every work containing it, must keep the
+attribution "GATBOX by Greybard Diagnostic and Design", with a link to
+https://github.com/digitalunconciousness/Gatbox, in the Appropriate Legal Notices it displays.
+In this program those notices are the About card on the dashboard's SYSTEM tab and the footer of
+the phone pages. A modified version may move them, but must keep them where its users can see them.
+
+Each source file names this file in a one-line header, as section 7 of the licence asks.
+
+
+Files under other licences
+--------------------------
+
+- .claude/skills/antislop*/ and docs/antislop/: antislop, MIT License (docs/antislop/LICENSE).
+  The web-quality parts of antislop-human and antislop-ui are under the MIT License in
+  LICENSE-web-quality-skills in each of those two folders.
+- bootstrap/files/minipro-0.7.4/: udev rules from minipro 0.7.4, GNU General Public License,
+  version 3 or later (the header of each file).
+
+The fonts, Chakra Petch and Share Tech Mono, are not in this repository: the bootstrap downloads them
+with their SIL Open Font License files.
+
+GATBOX runs minipro, sigrok-cli, MAME, chdman, sleuthkit and other tools as separate programs. It
+contains none of their code, and their licences apply to them alone.
+
+
+Documents
+---------
+
+The documents (the Markdown files, and everything under docs/ except the code in it:
+docs/history/payload/ and docs/contract/checksums.sh) are licensed under Creative Commons
+Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/), credited to
+"GATBOX by Greybard Diagnostic and Design". The files under other licences above keep theirs.
+
+That includes the documents and JSON examples of contract v1 and library-v1 (docs/contract/), so
+another program can implement the contract without taking on the AGPL.

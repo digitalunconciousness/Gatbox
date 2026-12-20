@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase D2: how the archive's pages hold up in a real browser (headless Chromium over tests/cdp.py), at phone, tablet and
 desktop widths and at the width a 200% zoom leaves a phone: no sideways scroll, every control at least 44 px, every
 image with its text alternative, no content-security-policy violation or script error, the fonts the pages ask for

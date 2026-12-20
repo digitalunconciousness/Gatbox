@@ -1,3 +1,4 @@
+/* Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE. */
 /* GATBOX chart: one series of meter readings over time, on a canvas. No libraries (hard rule 10).
  *
  *   const c = new Chart(canvas, {onSelect, onView});

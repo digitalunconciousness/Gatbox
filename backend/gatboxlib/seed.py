@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The library's first fill, and imports (design §7, docs/plans/2026-11-03-phase-b-library.md).
 
 Today's knowledge sits in the roster, the manuals list and its sidecars, the specs files, the MAME lists and the dump

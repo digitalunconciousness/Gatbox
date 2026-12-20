@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-wifi — the only thing that changes which network this box is on.
 
 gatbox-web cannot do this itself. It runs DynamicUser with ProtectSystem=strict and has no

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """tools/gatbox-logic-desk, the LOGIC tab on a laptop, against drift from the Pi's:
 
     - every /api/logic route gatbox-web's routes table has, the desk has too (same path, same method);

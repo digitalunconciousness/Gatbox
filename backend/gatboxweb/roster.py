@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Roster entries for the dashboard's MACHINE panel. The roster is data of record shared with the owner's
 maintenance app: read only, never reshaped on disk. Entries are merged here, in the response only, with:
   * their platform (meta.platforms[entry.platform]): desc, faults, parts, pm

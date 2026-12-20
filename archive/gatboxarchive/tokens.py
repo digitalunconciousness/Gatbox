@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Tokens for the archive: a device token for the deck and a read-only reader token for each app.
 
 The same shape as the hubs' device tokens (`gbx_<public_id>.<secret>`): the public id is stored in the clear and picks the

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Measurement profiles, per-machine rail specs, the roster, and the writable state that picks among them.
 
 Data (read-only): profiles.json, gatbox-machine-specs.json, gatbox-barcade-roster.json (the roster is optional:

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser (docs/plans/2026-11-15-drive-browser-f4.md, section 6), F4d: COPY TO THE STORE, on invented ext4 and FAT images.
 
 What is checked is what the owner relies on, because this is the one place the browser writes: a file and a folder come out of an

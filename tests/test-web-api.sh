@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-web's JSON API (M4d) against a real gatbox-raillog driven by tools/gatbox-replay, plus every URL from
 # before the API. Covers: the SSE stream (hello, backlog, samples as the replay produces them, session rollovers,
 # the spike / alarm rule, heartbeats), /api/meter, profile / alarm switch / machine changes (and the new files they

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The session files in LOGDIR: names, a quick per-file summary (the phone list), and /api/rail/sessions."""
 import math
 import os

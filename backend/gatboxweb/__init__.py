@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-web, the one server on :80: the phone view (HTML) and the dashboard's JSON API.
 
     server.py    the handler and the routes table (every URL is listed there)

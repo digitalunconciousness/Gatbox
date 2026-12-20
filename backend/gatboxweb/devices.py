@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """GET /api/devices: the USB devices GATBOX works with, from sysfs (no device is opened; the logger owns the port).
 
 USB IDs read off this Pi with lsusb (2026-09-28), not guessed:

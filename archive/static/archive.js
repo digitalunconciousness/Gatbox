@@ -1,3 +1,4 @@
+/* Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE. */
 // The one script the archive's pages use: sending a PDF. A form with data-upload names where it goes; the file is sent as it
 // is in one request (the tunnel takes 100 MB a request; the pages cap a PDF at 90 MB), and the page reloads to show it.
 // Nothing is kept in the browser.

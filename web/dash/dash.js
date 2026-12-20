@@ -1,3 +1,4 @@
+/* Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE. */
 /* GATBOX dashboard (M5): the 7" kiosk's main screen, also usable on a phone.
  * Live data comes from gatbox-web's SSE stream (/api/rail/live); everything else from the JSON API. No framework,
  * no CDN, no browser storage (hard rule 10): state lives in this page's memory, so a reload starts clean (and may

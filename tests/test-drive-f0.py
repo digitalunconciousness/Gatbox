@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's F0 script (docs/plans/2026-11-15-drive-browser-f0.py) against invented images built here: an ext4
 volume and a swap partition behind a DOS table, a FAT32 volume with a volume label, and a file of random bytes. What is
 checked is what the owner will rely on when she pastes the report from her Pi: the numbers are right, the report never

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-rtc-sync — set the Pi 5's RTC from the system clock, but only while that clock is NTP-synced,
 # and stamp each write in /var/lib/gatbox/rtc-synced as "<epoch> <iso>".
 #

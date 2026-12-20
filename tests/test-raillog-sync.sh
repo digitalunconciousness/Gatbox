@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-raillog flushes the session file to the card every SYNC_EVERY samples and at session end.
 # A fake `sync` first on PATH records its arguments (then runs the real one); a fake sigrok-cli sends
 # 45 readings and exits (= meter switched off). Temp dir only, like test-raillog-clock.sh.

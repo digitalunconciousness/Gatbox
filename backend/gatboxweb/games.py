@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The game library's games, for the LIBRARY view (docs/plans/2026-11-03-phase-b-library.md, slice B4).
 
 GET /api/library lists every game with what the library holds for it (documents fetched or not, limits and how many are

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase D3: the deck's library sync, end to end with nothing stubbed: the real archive (archive/gatboxarchive, on a spare
 port), the real gatbox-web on an invented deck (tests/fakedeck.py, seeded), and the real gatbox-sync script and gatboxlib.libsync
 between them. The merge's own cases are tests/test-libsync.py; this proves the wiring: the unseeded deck, the dry run that is

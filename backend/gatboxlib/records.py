@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """RECORDS: a printable record for every procedure (docs/plans/2026-12-08-write-log-and-records.md).
 
 A record is what the DISK tab's job record (the bench procedure's Appendix B) already is: a title and sections of rows, each row

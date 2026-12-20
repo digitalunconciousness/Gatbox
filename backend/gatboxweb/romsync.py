@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """What gatbox-sync sends a hub of the dump archive (phase C): the dumps, the burns, and their images.
 
 gatbox-sync has no access to /srv/gatbox/roms (its sandbox is one loopback socket, one credential and its own

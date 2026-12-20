@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The dashboard after a load that went wrong. 2026-11-05: an install wrote the dashboard's files, the open 7" page saw
 the new version and reloaded at once, and its stylesheet and script requests met gatbox-web restarting a second or two
 later. The page came up with neither: no stylesheet, so the SHUT DOWN overlay (hidden only by .hide) covered the screen

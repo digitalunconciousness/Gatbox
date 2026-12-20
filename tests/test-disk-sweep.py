@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-disk-sweep (docs/plans/2026-12-08-sweep-and-fixtures.md): the real tool over a fake image store (tests/fakedisk.py) and the
 fake chdman. Images that match, one with a flipped byte, a short one, a sparse one, one with no sidecar, a sidecar with no image, one
 that can't be read, CHDs that verify and one that doesn't; what is due and when; SWEEP NOW; the stop for a disk job; an unplugged

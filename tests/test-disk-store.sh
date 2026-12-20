@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # docs/plans/2026-11-02-disk-imaging-store.sh, the script that ERASES the image store's drive. It is run on a stand-in machine:
 # lsblk, stat, getent, id and every command that changes a drive are replaced by stubs that read their facts from variables
 # and log what they were asked to do, so what is tested is the one thing that matters: nothing destructive runs unless every

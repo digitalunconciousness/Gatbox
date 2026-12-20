@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # Unit tests for gatbox-raillog's session clock label (ntp / rtc / unverified), through --clock-label.
 # Fakes the RTC sysfs, /dev/rtc0, the gatbox-rtc-sync stamp and NTP state with the logger's test-only env
 # overrides. Runs as a normal user and touches nothing outside a temp dir.

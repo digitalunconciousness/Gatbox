@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The LOGIC tab's analysis (docs/plans/2026-12-07-logic.md): pure stdlib, no sigrok calls.
 
 Everything here works on sample indices. A capture is a sample rate, a sample count and,

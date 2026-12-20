@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-raillog — GDD-GAT/01 rail flight recorder (appliance mode)
 #
 # Waits for the UT61E chain (UT-D02 -> PL-2303 -> /dev/gatbox-dmm), logs every

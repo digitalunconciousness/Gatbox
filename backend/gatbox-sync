@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-sync — push finished rail sessions to the hubs (arcade-tracker, and any other).
 
 One direction only. This reads from gatbox-web on loopback and writes to the hub; the hub

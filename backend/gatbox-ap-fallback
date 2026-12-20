@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-ap-fallback — keep the Pi reachable. If no known network is up, raise the GATBOX
 # hotspot so a phone or laptop can still reach it inside a cabinet; and when a saved network
 # comes back into range, drop the hotspot again so NetworkManager rejoins it.

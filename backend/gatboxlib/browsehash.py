@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """COMPARE (a follow-up to F4c's possible duplicates): read the files of one duplicate group out of their images and say which are
 really the same file, by SHA-1.
 

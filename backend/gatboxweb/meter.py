@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The meter right now, and the state that says what it's measuring.
 
 gatbox-web is the only writer of this state (in $STATE_DIRECTORY, /var/lib/gatbox-web); gatbox-raillog (root)

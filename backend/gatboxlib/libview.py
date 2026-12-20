@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Today's data shapes, built from the library (docs/plans/2026-11-03-phase-b-library.md, slice B3).
 
 Once the deck is seeded the library is the source, but the readers (manuals, the spec sheet, the MAME chip list, the

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A stand-in for MAME's chdman, for the disk tests: `info -i X.chd`, `verify -i X.chd` and `extracthd -i X.chd -o OUT [-f]`.
 
 A "CHD" here is a small JSON file: {"raw": "<path of the disk's data>", "cyls": .., "heads": .., "secs": ..}. `info` prints what

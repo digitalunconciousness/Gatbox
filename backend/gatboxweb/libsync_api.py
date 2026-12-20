@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The sync's door into the deck (docs/plans/2026-11-04-phase-d-archive.md, D3): what gatbox-sync reaches on loopback.
 
 gatbox-sync runs as its own user and imports nothing from here, so it can't open the library's SQLite file or write the

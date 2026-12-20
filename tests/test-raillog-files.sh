@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-raillog's M4b behaviour, driven by tools/gatbox-replay: header lines (mode, profile, window, alarm_hi,
 # machine), one file per dial mode (the first reading after a turn becomes '# settling='), same-second file names,
 # /run/gatbox/mode, and marks from gatbox-web's spool (during a file, before a file, old ones not replayed).

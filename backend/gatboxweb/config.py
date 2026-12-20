@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Paths. Each has an environment override: the systemd unit sets the state and cache dirs, the tests set the rest."""
 import os
 import re

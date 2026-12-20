@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Capture points (bench profiles): the live reading plus a label, saved to the current machine.
 
 One CSV per machine in $STATE_DIRECTORY/captures/<slug>.csv (unassigned.csv when no machine is set):

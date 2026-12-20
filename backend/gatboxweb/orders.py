@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The order outbox: maintenance orders raised at the bench, waiting to go to the hub.
 
 Phase 6. `gatbox-sync` cannot read this process's files -- it runs as its own user under

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A stand-in for archive.org on localhost, and a PDF poppler reads, for the tests of FIND A MANUAL (test-library-web.py,
 test-dash.py): advancedsearch, one item's metadata, and downloads (one of them a web page). Nothing leaves the machine."""
 import json

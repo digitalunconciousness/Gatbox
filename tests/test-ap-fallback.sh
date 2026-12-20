@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-ap-fallback's predicate and its idempotence, against a stub nmcli.
 #
 # The predicate has to tell "connected to a real network" from "running our own hotspot",

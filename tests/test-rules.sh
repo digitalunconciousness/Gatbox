@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The shared agent rules: docs/agents/RULES.md matches its CHECKSUMS, every repository's
 # CLAUDE.md points at it, and the hubs' copies in sibling checkouts are byte-identical. GATBOX
 # owns the rules; cabcrawl and the tech tracker vendor them at docs/agents/.

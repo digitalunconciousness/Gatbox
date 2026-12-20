@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """WRITES and RECORDS (docs/plans/2026-12-08-write-log-and-records.md): a real gatbox-web on a spare port over an invented burn
 log, dump archive, image store and rail session. The merged log (newest first, the filter, a verify-only WRITE and broken lines
 left out, the store unplugged), each kind's record with its blanks, the ids the hubs know a burn by, the refusals, and that a

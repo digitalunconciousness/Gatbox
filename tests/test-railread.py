@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """READ LIMITS (gatboxlib/railread.py and the manuals job's read_limits): supply-rail limits read off a manual's pages, OCR for a
 page with no text. Every manual line here is invented; the PDFs are built by hand, and tesseract is tests/fake-tesseract.
 """

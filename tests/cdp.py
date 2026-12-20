@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Headless Chromium for the dashboard tests, driven over the DevTools protocol on a pipe (stdlib only).
 
 Talks CDP over --remote-debugging-pipe (JSON messages ending in NUL, written to the browser's fd 3 and read from

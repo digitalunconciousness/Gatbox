@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-disk-send (docs/plans/2026-11-17-disk-image-drain.md): the store's images to the archive, over the home network only.
 The real tool against the real archive server (archive/gatboxarchive) on a spare port, and a fake image store (tests/fakedisk.py).
 Every byte and name is invented.

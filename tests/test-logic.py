@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The LOGIC capture job (tools/gatbox-logic) against tests/fake-sigrok-cli: no analyzer, temp dirs only, invented
 machines. The request -> running -> status files as gatbox-logic.service runs them; captures filed, flagged short,
 refused (no firmware, busy, empty, hung, bad requests); scans; edits and moves that never overwrite; the lock; and

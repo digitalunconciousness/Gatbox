@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Each machine's ROM chips, from MAME (GET /api/mame/<slug>): every chip of the machine's MAME set, in every
 version MAME knows (the parent and its clones: revisions, regions), each ticked when a dump in the archive has its
 SHA-1, wherever it was archived. The checklist itself is built at install by gatbox-mame-roms from the Pi's own

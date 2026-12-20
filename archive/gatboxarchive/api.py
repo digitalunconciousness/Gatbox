@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's library calls, apart from the HTTP: the change feed (with a reader's `models=` filter), the batch of
 compare-and-set writes (with what a person on a phone may and may not change), and which files a reader may take.
 """

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's pages: a phone-first reference library for the two people who keep it (stdlib, no template engine).
 
 Games and search, one game (its manuals and the page viewer, rail limits, facts, MAME set and ROM list, ROM images and

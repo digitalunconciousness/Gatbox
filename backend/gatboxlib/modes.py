@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Meter modes from sigrok's unit + flags columns, and SI formatting.
 
 Shared by gatbox-web, gatbox-rail-report and gatbox-meta. gatbox-raillog has the same key rules in bash

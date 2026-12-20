@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's text readers (docs/plans/2026-11-15-drive-browser.md), F3: gatboxlib/browsetext.py, against files built
 here: text in three encodings, HTML, a PDF with a text layer and one without, Word, Excel, PowerPoint, OpenDocument and ePub
 files as zips, a zip bomb, a password-protected part, a damaged file, and stand-ins for poppler's and catdoc's programs. Nothing

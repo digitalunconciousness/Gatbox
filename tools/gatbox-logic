@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-logic: the LOGIC tab's capture job, and captures made on the laptop brought into the archive.
 
     gatbox-logic import DIR [--machine SLUG] [--dry-run]   copy the laptop tool's .sr + .json pairs into the archive

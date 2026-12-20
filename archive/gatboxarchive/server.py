@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's HTTP server (stdlib): the library protocol and the file calls, behind tokens.
 
 Two listeners, because the archive can't verify Cloudflare's signed Access token itself (stdlib only: no crypto library):

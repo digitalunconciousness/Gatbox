@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """FORMAT (docs/plans/2026-11-16-restore-and-format.md): gatbox-disk's quick format, against the fake machine of tests/fakedisk.py
 (a sysfs tree and plain files standing in for drives; no real block device is opened).
 

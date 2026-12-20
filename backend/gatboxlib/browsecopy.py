@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """COPY TO THE STORE (F4d of docs/plans/2026-11-15-drive-browser-f4.md): a file, or a folder and everything in it, out of a stored image
 into the store's own _exports folder, where it leaves the Pi by taking the drive to another computer.
 

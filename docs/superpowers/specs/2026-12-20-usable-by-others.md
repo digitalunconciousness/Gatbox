@@ -20,6 +20,10 @@ and none of the four can be self-hosted.
    integration plan (§14 there).
 3. **cabcrawl gets locations** (§4).
 4. **cabcrawl gets player labels** (§5) beside the coin-door label, which stays exactly as it is.
+5. **The copyright holder is Greybard Diagnostic and Design,** in every LICENSE and NOTICE
+   (`Copyright 2026 Greybard Diagnostic and Design`). Never a legal name (RULES §2.1).
+6. **cabcrawl should read Stern Insider Connected** (§9). The owner expects it to be the feature that
+   gets cabcrawl deployed, so it comes early in §6.
 
 ## 1. Who runs arcade machines
 
@@ -204,14 +208,16 @@ venue could stick that label on the outside of the cabinet, but the form was wri
 ## 6. Order of work
 
 1. This note: the owner's OK.
-2. **Licences:** three small PRs, once the owner names the copyright holder (§8).
+2. **Licences:** three small PRs, naming Greybard Diagnostic and Design.
 3. **cabcrawl running at the owner's venue.** Whatever blocks that comes before new features.
-4. **cabcrawl locations** (§4).
-5. **cabcrawl player labels** (§5). They can land before locations, with the install-wide switch.
-6. **First run and money settings** (§2, all three).
-7. **Route features** (splits, counted cash, receipts, decals), after §7.
-8. **The Tracker:** mail-in board repair, then service contracts.
-9. **GATBOX:** the build guide and image, then running without either app.
+4. **Stern Insider Connected, step 1** (§9): the weekly meter file and tech alerts. It is here because
+   it may be what gets item 3 approved. Steps 2 and 3 follow when their conditions are met.
+5. **cabcrawl locations** (§4).
+6. **cabcrawl player labels** (§5). They can land before locations, with the install-wide switch.
+7. **First run and money settings** (§2, all three).
+8. **Route features** (splits, counted cash, receipts, decals), after §7.
+9. **The Tracker:** mail-in board repair, then service contracts.
+10. **GATBOX:** the build guide and image, then running without either app.
 
 A follow-up for the shared rules: RULES §1 describes cabcrawl as "the floor app for the barcade where the
 owner works". Once §4 lands, it's a floor app for any venue, and the rule changes in all four
@@ -231,12 +237,59 @@ Places to ask: operators the owner knows, a local route operator, Pinside and KL
 
 ## 8. For the owner to decide
 
-1. **The copyright holder named in each LICENSE and NOTICE:** the GitHub name already on every commit
-   (`digitalunconciousness`), or Greybard Diagnostic and Design (already public in GATBOX). Never a
-   legal name (RULES §2.1).
+1. **Decided 2026-12-20:** the copyright holder is Greybard Diagnostic and Design (§0).
 2. **gdd-site:** CC BY 4.0 for the write-ups, to match? It's the fourth repository, not one of the three apps.
 3. **Player photos:** off by default, which keeps the 2026-10-25 decision. Public uploads mean storage
    and moderation.
 4. **Player reports wait for staff to confirm them:** yes by default (the inbox in §5).
 5. **The player-label switch:** per location with a per-machine off switch by default, or one switch
    for the whole install.
+
+## 9. cabcrawl and Stern Insider Connected
+
+Stern's connected pinball machines report to Insider Connected (insider.sternpinball.com). Its free and
+All-Access tiers are for players and home owners. Its commercial "Pro Operators" tier needs an
+application and, per its pricing page, manages machine locations, sends remote tech alerts and runs
+location leaderboards. Two of the four products in the comparison read it: Report Desk turns tech alerts
+into issues and imports play counts and cash audits (daily; cash audits weekly), and Pinventory imports
+code version, out-of-service state, last played, tech alerts and, for operator accounts, each machine's
+plays, coins and earnings.
+
+**What the research found about how they connect (2026-12-20):**
+- Stern publishes **no API, partner programme or export feature** on any page that could be read.
+- Pinventory's help page says the app **signs in with the operator's own Insider email and password,**
+  stores them encrypted, and only ever reads.
+- Report Desk says it "connects directly" without saying how.
+- Neither claims Stern's approval.
+- Pinventory says Stern publishes each location's meter readings as **one file per week, with a limit
+  on how many times it can be downloaded,** and keeps alert history for seven days.
+- Stern's terms for the Insider site weren't found, so whether an automatic sign-in is allowed is unknown.
+- A Pinventory release note fixed a broken Stern sign-in: an undocumented connection can break when
+  Stern changes its site.
+
+**Three steps, from safest to riskiest:**
+1. **Import what the venue downloads.** A staff member downloads the weekly meter file from the Pro
+   portal and uploads it to cabcrawl. Each Stern machine gets a Stern serial number field. The file's
+   plays and earnings land in that machine's play history, and the round checks flag odd readings,
+   just as they do for collection rounds. This is the venue reading its own data through Stern's own
+   portal, so nothing unofficial is involved. Tech alerts, if Stern sends them by email or the IC app,
+   are typed or pasted into the player-report inbox (§5) until step 2 or 3 covers them.
+2. **Ask Stern.** The venue's operator account asks Stern support whether operators can get their data
+   through an API or export for their own software. An official answer either opens a clean route or
+   says plainly that it isn't allowed.
+3. **An automatic, read-only sync,** as Pinventory and Report Desk do it, only once the venue's owner
+   agrees to put the account's login into cabcrawl and Stern's terms don't forbid it:
+   - the login is stored encrypted, with a DISCONNECT button that deletes it;
+   - it reads every few hours and never writes back;
+   - tech alerts land in the §5 inbox as their own source, where staff confirm them into work orders;
+   - alerts are kept past Stern's seven-day window;
+   - each weekly meter file is downloaded once and kept, since downloads are limited.
+
+**What building step 1 needs from the venue, read off the real thing (CLAUDE.md hard rule 12):**
+- the operator account's tier, and which machines are online and registered to the location;
+- one weekly meter file's column layout. The file itself stays out of git; the tests use an invented
+  file with the same columns;
+- how Stern delivers tech alerts (portal, email, app) and what one says.
+
+**Tests:** the invented meter file imports onto the right machines by serial number; a file imported
+twice changes nothing; an unknown serial is listed rather than guessed; odd readings are flagged.

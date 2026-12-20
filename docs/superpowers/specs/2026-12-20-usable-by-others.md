@@ -15,12 +15,12 @@ and none of the four can be self-hosted.
 1. **All three apps aim to be usable by whoever needs them in their niche,** not only by the barcade
    and the side business. Up to now they were built for the owner's own work. §1 outlines the other
    niches, and §7 is how to check that outline.
-2. **Licences: as permissive as possible, picking whichever best gets others to credit the apps.**
-   That is Apache-2.0 with a NOTICE file (§3). It replaces the AGPL-3.0 recommendation in the
-   integration plan (§14 there).
+2. **Licences: AGPL-3.0 plus a credit term under its §7(b), in all three** (§3).
+   Nobody may use or build on the code without keeping the credit, and nobody may run a closed copy as a
+   paid service. This keeps the integration plan's AGPL recommendation (§14 there) and adds the credit.
 3. **cabcrawl gets locations** (§4).
 4. **cabcrawl gets player labels** (§5) beside the coin-door label, which stays exactly as it is.
-5. **The copyright holder is Greybard Diagnostic and Design,** in every LICENSE and NOTICE
+5. **The copyright holder is Greybard Diagnostic and Design,** in every NOTICE and source header
    (`Copyright 2026 Greybard Diagnostic and Design`). Never a legal name (RULES §2.1).
 6. **cabcrawl should read Stern Insider Connected** (§9). The owner expects it to be the feature that
    gets cabcrawl deployed, so it comes early in §6.
@@ -79,32 +79,61 @@ standards.
 
 ## 3. Licences
 
-**The choice: Apache-2.0, with a NOTICE file, in all three repositories,** including the shared files
-GATBOX owns (the rules, contract v1, the privacy check).
+**The choice (the owner, 2026-12-20): AGPL-3.0 plus one added term that keeps the credit, in all three
+repositories.** The owner's two goals: nobody uses or builds on the code without
+crediting it, and nobody takes it to run a paid hosted app. An earlier draft of this note chose Apache-2.0
+from "as permissive as possible". Her clarification the same day replaced it, because Apache lets anyone
+host a closed paid copy.
 
-Why Apache-2.0:
-- It is as permissive as MIT: anyone may use, change, sell and host the code, closed or open.
-- Its §4(d) makes credit stick better. Anyone who **redistributes** the code, changed or not, must
-  carry the NOTICE file's text, in a NOTICE file, the documentation, or wherever the product shows
-  third-party notices. MIT only requires keeping the copyright line inside the copied source.
-- It also grants a patent licence, which MIT doesn't spell out.
+What AGPL-3.0 does:
+- **Anyone may use, change, share and host the code,** including a business running it for its own
+  venues. That covers the barcade and any operator.
+- **Anyone who runs a changed version for users over a network must offer those users the complete
+  source, under the same licence** (its §13). A closed paid clone is not allowed.
+- **What it doesn't stop:** someone charging to host it who publishes their source and keeps the credit.
+  The Elastic License 2.0 would stop that too, but it isn't open source, and the owner chose to stay
+  open source.
+- **Version 3 only** (this note's suggestion, §8): without a version named, AGPL §14 lets anyone pick
+  any version the FSF ever publishes. Naming 3 only keeps a future version from changing the terms
+  without her.
 
-What no permissive licence can do: **require credit when the app is only hosted and never handed over.**
-A company running cabcrawl for its own venues distributes nothing, so neither Apache nor MIT asks
-anything of it. Two ways to cover that:
-- **A visible credit line by default:** "Built with cabcrawl" in the footer and on the About page,
-  the Tracker's app pages (not its printed customer documents) and the deck's SYSTEM page. The licence
-  doesn't force anyone to keep it, but most people leave a default alone.
-- A licence that requires credit on a hosted copy exists (CPAL, for one), but it's copyleft, so it
-  isn't permissive. Noted here, not chosen.
+**The credit term.** AGPL §7(b) allows "requiring preservation of specified reasonable legal notices or
+author attributions in that material or in the Appropriate Legal Notices displayed by works containing
+it". Each repository adds:
 
-What changes for cabcrawl, today AGPL-3.0:
-- Anyone, a competitor included, may now run it as a closed hosted service without sharing changes.
-  This is the cost of the decision, and it was accepted on 2026-12-20.
-- Copies already published under AGPL stay AGPL for whoever has them. New versions are Apache-2.0.
+> Additional term under section 7(b) of the GNU Affero General Public License, version 3: every copy
+> and every modified version of this program, and every work containing it, must keep the attribution
+> "<app> by Greybard Diagnostic and Design", with a link to <its repository>, in the Appropriate Legal
+> Notices it displays. In this program those notices are in <where, below>.
 
-Who can relicense: the integration plan (§14.3, the owner, 2026-10-28) records that the only authors are
-the owner and AI agents. The history agrees: the owner's noreply address, AI agents, and one other
+The AGPL lets a recipient remove "further restrictions", but a §7(b) term is one of the additional terms
+it permits, so the credit stays.
+
+**What each app shows.** Its Appropriate Legal Notices (AGPL §0) are a copyright line, a no-warranty
+line, a link to the licence and, under §13, a link to the source:
+- **cabcrawl:** its footer already shows "Source code · AGPL-3.0" (`templates/layout.html`), and adds
+  "Runs on Cabcrawl" only when a venue sets its own branding. It becomes "cabcrawl by Greybard
+  Diagnostic and Design · Source code · AGPL-3.0" on every page, branded or not, plus an About page
+  with the warranty line.
+- **The Tracker:** the same footer and About page on its app pages. Printed customer documents carry
+  nothing; they stay print-first.
+- **GATBOX:** SYSTEM → About on the dashboard, and the phone view's footer.
+
+**Where the terms are written.** AGPL §7 asks for added terms in the relevant source files, or a notice
+there saying where to find them. Each repository gets:
+- `LICENSE`: the AGPL-3.0 text, unchanged;
+- `NOTICE`: `Copyright 2026 Greybard Diagnostic and Design`, the version, the §7(b) term, and the
+  third-party files below;
+- a one-line header in each source file: `Copyright Greybard Diagnostic and Design. AGPL-3.0 with an
+  attribution term: see NOTICE.`
+
+**Per repository:**
+- **cabcrawl:** already AGPL-3.0. It gains the term, the NOTICE, the headers and the credit on every page.
+- **The Tracker:** from view-only to AGPL-3.0 with the term.
+- **GATBOX:** from no licence to AGPL-3.0 with the term.
+
+**Who can license it:** the integration plan (§14.3, the owner, 2026-10-28) records that the only authors
+are the owner and AI agents. The history agrees: the owner's noreply address, AI agents, and one other
 address in GATBOX and the Tracker and two in cabcrawl, all of them from before 2026-12-14. Those addresses
 aren't repeated here because they may be personal. The owner checks they are hers, in each repository:
 
@@ -112,7 +141,11 @@ aren't repeated here because they may be personal. The owner checks they are her
 git log --format='%an %ae' | sort -u
 ```
 
-Files that keep their own licence, listed by path in each NOTICE:
+As the only author she can also sell a separate licence to anyone who wants a closed version (integration
+plan §14). Code from any other contributor needs their sign-off for that.
+
+**Files that keep their own licence,** listed by path in each NOTICE (MIT and OFL both sit fine inside
+an AGPL project):
 - the antislop skills (`.claude/skills/antislop*`, `docs/antislop/`): MIT;
 - vendored scripts such as Chart.js in the Tracker: MIT;
 - the fonts (Chakra Petch, Share Tech Mono): SIL Open Font License.
@@ -120,16 +153,22 @@ Files that keep their own licence, listed by path in each NOTICE:
 GATBOX runs minipro, sigrok-cli and MAME as separate programs and includes none of their code, so their
 GPL licences don't reach it.
 
-Docs, wikis and guides: **CC BY 4.0** (free to share and change, with credit), the matching choice
-for prose.
+**Docs, wikis and guides: CC BY 4.0** (free to share and change, with credit). So are contract v1's
+documents and JSON examples, so another app can implement the contract without taking on the AGPL. The
+contract's code (its checksum script and tests) stays AGPL.
 
-The work, one PR per repository: `LICENSE` (Apache-2.0), `NOTICE`, the README's licence line, the
-default credit line, and a test that fails if `NOTICE` misses a vendored path. cabcrawl and the Tracker
-need adding to a cloud session's repositories before their PRs.
+**The work, one PR per repository:**
+- the `LICENSE`, `NOTICE` and source headers;
+- the README's licence line;
+- the credit in the app's UI;
+- tests: every source file carries the header, `NOTICE` lists every vendored path, and the credit shows
+  on every page (cabcrawl, the Tracker) or on SYSTEM (GATBOX).
+
+cabcrawl and the Tracker need adding to a cloud session's repositories before their PRs.
 
 The employer: the integration plan's advice (§14.3) still stands, and matters more if the barcade's
-company ever runs cabcrawl more widely. Put a short note in writing that the code is the owner's and that the
-company uses it under its licence. This note isn't legal advice.
+company ever runs cabcrawl more widely. Put a short note in writing that the code is the owner's and that
+the company uses it under its licence. This note isn't legal advice.
 
 ## 4. cabcrawl locations
 
@@ -208,7 +247,7 @@ venue could stick that label on the outside of the cabinet, but the form was wri
 ## 6. Order of work
 
 1. This note: the owner's OK.
-2. **Licences:** three small PRs, naming Greybard Diagnostic and Design.
+2. **Licences:** three PRs (§3): the NOTICE, the source headers and the credit in each app.
 3. **cabcrawl running at the owner's venue.** Whatever blocks that comes before new features.
 4. **Stern Insider Connected, step 1** (§9): the weekly meter file and tech alerts. It is here because
    it may be what gets item 3 approved. Steps 2 and 3 follow when their conditions are met.
@@ -244,6 +283,8 @@ Places to ask: operators the owner knows, a local route operator, Pinside and KL
 4. **Player reports wait for staff to confirm them:** yes by default (the inbox in §5).
 5. **The player-label switch:** per location with a per-machine off switch by default, or one switch
    for the whole install.
+6. **The AGPL version:** "version 3 only" (suggested, §3), or "version 3 or later", which lets the FSF's
+   future versions apply too.
 
 ## 9. cabcrawl and Stern Insider Connected
 

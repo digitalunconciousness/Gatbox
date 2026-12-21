@@ -98,7 +98,7 @@ Nothing in `tests/` touches the live logger, its serial port, port 80 or `/var/l
 ## Licence
 
 GATBOX by Greybard Diagnostic and Design. The code is free software under the GNU Affero General
-Public License, version 3 only ([`LICENSE`](LICENSE)), with one added term under its section 7(b):
+Public License, version 3 or any later version ([`LICENSE`](LICENSE)), with one added term under its section 7(b):
 every copy, changed or not, keeps the credit "GATBOX by Greybard Diagnostic and Design" and a link
 to this repository where it shows its legal notices (the dashboard's SYSTEM tab and the phone pages'
 footer). If you run a changed copy for other people over a network, offer them its source.

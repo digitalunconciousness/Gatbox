@@ -3,8 +3,9 @@ Copyright 2026 Greybard Diagnostic and Design
 https://github.com/digitalunconciousness/Gatbox
 
 This program is free software: you can redistribute it and/or modify it under the terms of the
-GNU Affero General Public License, version 3 only, as published by the Free Software Foundation,
-with the additional term below. The licence's full text is in LICENSE.
+GNU Affero General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version, with the additional term below. The
+licence's full text is in LICENSE.
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
 even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
@@ -19,6 +20,8 @@ attribution "GATBOX by Greybard Diagnostic and Design", with a link to
 https://github.com/digitalunconciousness/Gatbox, in the Appropriate Legal Notices it displays.
 In this program those notices are the About card on the dashboard's SYSTEM tab and the footer of
 the phone pages. A modified version may move them, but must keep them where its users can see them.
+
+The term goes with the program under version 3 and under any later version you choose.
 
 Each source file names this file in a one-line header, as section 7 of the licence asks.
 

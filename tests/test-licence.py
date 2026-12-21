@@ -61,7 +61,7 @@ def main():
         notice = f.read()
     flat = " ".join(notice.split())
     check("Copyright 2026 Greybard Diagnostic and Design" in notice, "NOTICE names the copyright holder")
-    check("GNU Affero General Public License, version 3 only" in flat, "NOTICE names the licence and version")
+    check("either version 3 of the License, or (at your option) any later version" in flat, "NOTICE names the licence and version")
     check("Additional term under section 7(b)" in notice and f'"{CREDIT}"' in flat and SOURCE in flat,
           "NOTICE carries the attribution term")
     for p in (".claude/skills", "docs/antislop/LICENSE", "bootstrap/files/minipro-0.7.4"):

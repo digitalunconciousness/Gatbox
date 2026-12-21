@@ -93,9 +93,9 @@ What AGPL-3.0 does:
 - **What it doesn't stop:** someone charging to host it who publishes their source and keeps the credit.
   The Elastic License 2.0 would stop that too, but it isn't open source, and the owner chose to stay
   open source.
-- **Version 3 only** (this note's suggestion, §8): without a version named, AGPL §14 lets anyone pick
-  any version the FSF ever publishes. Naming 3 only keeps a future version from changing the terms
-  without her.
+- **Version 3 or any later version** (the owner, 2026-12-20, §8): a recipient may follow version 3 or
+  any later version the FSF publishes. Each NOTICE says the credit term goes with the program under a
+  later version too.
 
 **The credit term.** AGPL §7(b) allows "requiring preservation of specified reasonable legal notices or
 author attributions in that material or in the Appropriate Legal Notices displayed by works containing
@@ -135,11 +135,7 @@ there saying where to find them. Each repository gets:
 **Who can license it:** the integration plan (§14.3, the owner, 2026-10-28) records that the only authors
 are the owner and AI agents. The history agrees: the owner's noreply address, AI agents, and one other
 address in GATBOX and the Tracker and two in cabcrawl, all of them from before 2026-12-14. Those addresses
-aren't repeated here because they may be personal. The owner checks they are hers, in each repository:
-
-```bash
-git log --format='%an %ae' | sort -u
-```
+aren't repeated here because they may be personal. The owner's answer (2026-12-20): they are AI agents too.
 
 As the only author she can also sell a separate licence to anyone who wants a closed version (integration
 plan §14). Code from any other contributor needs their sign-off for that.
@@ -283,8 +279,7 @@ Places to ask: operators the owner knows, a local route operator, Pinside and KL
 4. **Player reports wait for staff to confirm them:** yes by default (the inbox in §5).
 5. **The player-label switch:** per location with a per-machine off switch by default, or one switch
    for the whole install.
-6. **The AGPL version:** "version 3 only" (suggested, §3), or "version 3 or later", which lets the FSF's
-   future versions apply too.
+6. **Decided 2026-12-20:** the AGPL version is "version 3 or any later version" (§3).
 
 ## 9. cabcrawl and Stern Insider Connected
 

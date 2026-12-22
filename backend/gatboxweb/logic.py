@@ -285,14 +285,18 @@ def summary(cid):
     parts = logicio.preset_parts(m)
     lines = L.line_states(cap)
     at = L.trigger_point(cap, m.get("trigger"))
-    return {"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
+    try:
+        pr = logicio.load_presets().get(m.get("preset") or "") or {}
+    except (OSError, ValueError):
+        pr = {}
+    return L.annotate({"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
             "checks": L.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
             "readings": L.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
             "pins": parts["pins"], "expect": parts["expect"],
             "lines": lines, "issues": L.expectations(lines, names, parts["expect"]),
             "quiet": not any(v["state"] == "moving" for v in lines.values()),
-            "truncated": cap.truncated, "max_edges": MAX_EDGES}
+            "truncated": cap.truncated, "max_edges": MAX_EDGES}, m.get("checks"), pr)
 
 
 def view(cid, q):

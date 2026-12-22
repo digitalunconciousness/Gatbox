@@ -417,6 +417,8 @@ def capture(S, cmp=None, names=None, labels="1-8", preset_name=None, archived=No
         if c.get("note"):
             txt += f" ({c['note']})"
         checks.append(row(nm, txt, ok=False if c.get("fail") else True if tot else None))
+        if c.get("source_text"):
+            checks.append(row("  Limit from", c["source_text"]))
 
     reads = []
     for s in S.get("readings") or []:
@@ -427,6 +429,8 @@ def capture(S, cmp=None, names=None, labels="1-8", preset_name=None, archived=No
         reads.append(row(nm, f"{s.get('n', 0):,} reading{'' if s.get('n') == 1 else 's'}" + (f" in {s['bursts']} bursts" if s.get("slotted") else "")
                          + (f"; {', '.join(s['flags'])}" if s.get("flags") else "") + ("; some bits not clipped" if s.get("partial") else ""),
                          ok=False if s.get("flags") else None))
+        if s.get("source_text"):
+            reads.append(row("  Read as", s["source_text"]))
         for x in (s.get("slots") or [])[:16]:
             if x.get("n"):
                 reads.append(row(f"  {x.get('name')}", f"{x.get('min')} to {x.get('max')}" + (" (never changed)" if x.get("still") else "")))

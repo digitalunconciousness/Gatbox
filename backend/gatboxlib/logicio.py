@@ -153,7 +153,7 @@ def clean_channels(ch):
     return out
 
 
-PRESET_COPIES = ("checks", "readings", "pins", "expect")     # what a capture's sidecar keeps of its preset
+PRESET_COPIES = ("checks", "readings", "pins", "expect", "expect_source")   # what a capture's sidecar keeps of its preset
 
 
 def from_preset(pr):
@@ -274,6 +274,19 @@ def load_presets(path=None):
 # CLIP CHECK (C6): a short capture that isn't kept, to see which hooks are on something before the real one.
 CLIPCHECK_RATE, CLIPCHECK_MS = 4_000_000, 100
 CLIPCHECK_FRESH_S = 600       # a clip check this recent goes into the next capture's sidecar (the owner's Q2)
+
+# Where each of the job's limits comes from (v4a B3), in logic.source_text's kinds. tests/test_logic.py checks them.
+THRESHOLDS = {
+    "max_ms": {"value": MAX_MS, "source": {
+        "kind": "field", "date": "2026-12-09", "record": "LOGIC v2's Task 0 on the Pi (BRINGUP.md)",
+        "what": "written to /tmp, every rate up to 16 MHz came back whole at 10 s, and 24 MHz at 2 s"}},
+    "clipcheck": {"value": (CLIPCHECK_RATE, CLIPCHECK_MS), "source": {
+        "kind": "gatbox", "why": "100 ms at 4 MHz: long enough to see a strobe that runs every few ms, short enough to "
+                                 "answer at once."}},
+    "clipcheck_fresh_s": {"value": CLIPCHECK_FRESH_S, "source": {
+        "kind": "gatbox", "why": "a CLIP CHECK from the last 10 minutes goes into the next capture's sidecar (the "
+                                 "owner's answer to LOGIC v2's Q2)."}},
+}
 
 
 # ------------------------------------------------------------------------------------------------ .sr files

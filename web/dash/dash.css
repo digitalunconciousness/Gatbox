@@ -589,6 +589,11 @@ button.lg-ch.lg-miss{border-color:var(--bad)}
 .lg-pane>*{flex:none}
 .lg-main.lg-tall .lg-pane{flex-basis:205px}
 .lg-why{margin-top:6px}
+.lg-src{margin-top:4px;font-size:12px}
+.lg-next{margin-top:6px}
+.lg-next .lg-why{margin:2px 0 0 1.2em;font-size:12px}
+.lg-morebtn{margin-top:4px;min-height:36px;padding:2px 12px}
+.lg-more>div{margin-top:4px}
 .lg-chk{border-bottom:1px solid var(--line);padding-bottom:8px}
 .lg-chk:last-child{border-bottom:0;padding-bottom:0}
 .lg-chk .lg-row{margin-bottom:2px}
@@ -622,7 +627,8 @@ html.box .lg-slothead{flex-basis:195px}
 .lg-rdnav button{min-width:var(--tap);padding:6px 10px}
 .lg-bits{margin-top:6px}
 html.box .lg-sub,html.box .lg-nums,html.box .lg-readout,html.box .lg-l2,html.box .lg-flag,
-html.box .lg-slothead .mut{font-size:14px}
+html.box .lg-slothead .mut,html.box .lg-next .lg-why,html.box .lg-src{font-size:14px}
+html.box .lg-morebtn{min-height:48px}
 @media (max-width:760px){
   #v-logic.on{flex-direction:column}
   .lg-side{width:auto}

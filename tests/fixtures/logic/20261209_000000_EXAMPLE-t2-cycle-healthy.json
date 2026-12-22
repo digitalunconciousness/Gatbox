@@ -72,7 +72,15 @@
           "Gun 2 Y"
         ]
       },
-      "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms."
+      "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms.",
+      "source": {
+        "kind": "field",
+        "record": "the T2 troubleshooting record",
+        "date": "2026-12-09",
+        "machine": null,
+        "capture": null,
+        "what": "The result is on the bus 77 to 109 µs into each cycle; four readings a burst, a burst every 18.3 ms."
+      }
     }
   ],
   "pins": {
@@ -95,6 +103,14 @@
     "DB5": "moves",
     "DB6": "moves",
     "DB7": "moves"
+  },
+  "expect_source": {
+    "kind": "field",
+    "record": "the T2 troubleshooting record",
+    "date": "2026-12-09",
+    "machine": null,
+    "capture": null,
+    "what": "On a working T2 board /WR moves, and DB1 to DB7 move while the guns sweep."
   },
   "decoder": ""
 }

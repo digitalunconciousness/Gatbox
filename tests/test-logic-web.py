@@ -169,6 +169,12 @@ def main():
               [(r["name"], r["error"], r["n"]) for r in s["readings"]]
               == [("Result", "no data line is clipped", 0), ("Channel select", "no data line is clipped", 0)]
               and s["expect"]["/WR"] == "moves" and s["pins"] == {})
+        c0 = s["checks"][0]
+        check("v4a: the FAIL's next steps, the preset's own words first, then the table's; the limit's source in words",
+              c0["kind"] == "check_fail" and c0["next"][0]["why"] == "" and len(c0["next"]) >= 2
+              and "SNAS523D" in (c0.get("source_text") or "") and "page 4" in c0["source_text"])
+        check("... the stuck line's next step names it, and the expectations say where they come from",
+              "/INTR" in s["issues"][0]["next"][0]["do"] and s["expect_source_text"].startswith("a GATBOX default"))
         code, s, _ = call("GET", f"/api/logic/capture/{FLAT}")
         check("not one edge anywhere: quiet (the tab's banner: board off, or every hook off?)",
               code == 200 and s["quiet"] is True and {v["state"] for v in s["lines"].values()} == {"low", "high"})
@@ -288,6 +294,7 @@ def main():
               and cap.get("Archive", {}).get("value") == "not on the archive yet"
               and str(cap.get("Trigger", {}).get("value", "")).startswith("none"))
         check("... and the bench's blanks are blanks", all(r["value"] is None for r in secs.get("ON THE BENCH", {}).values()))
+        check("... and READINGS says how each set is read, and where that comes from", "  Read as" in secs.get("READINGS", {}))
         code, rec, _ = call("GET", f"/api/record?kind=logic&id={CYC_OK}")
         kg = {r["label"]: r for x in rec.get("sections", []) if x["title"] == "KNOWN GOOD" for r in x["rows"]}
         check("the known-good capture's own record says it is the reference", code == 200 and any(

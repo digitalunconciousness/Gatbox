@@ -273,12 +273,11 @@ Places to ask: operators the owner knows, a local route operator, Pinside and KL
 ## 8. For the owner to decide
 
 1. **Decided 2026-12-20:** the copyright holder is Greybard Diagnostic and Design (§0).
-2. **gdd-site:** CC BY 4.0 for the write-ups, to match? It's the fourth repository, not one of the three apps.
-3. **Player photos:** off by default, which keeps the 2026-10-25 decision. Public uploads mean storage
-   and moderation.
-4. **Player reports wait for staff to confirm them:** yes by default (the inbox in §5).
-5. **The player-label switch:** per location with a per-machine off switch by default, or one switch
-   for the whole install.
+2. **Decided 2026-12-22: no.** gdd-site's write-ups don't take CC BY 4.0; that repository stays as it is.
+3. **Decided 2026-12-22:** player photos stay off, which keeps the 2026-10-25 decision.
+4. **Decided 2026-12-22:** player reports wait for staff to confirm them (the inbox in §5).
+5. **Decided 2026-12-22:** the player-label switch is per location, with an off switch per machine
+   (install-wide until locations land, §5).
 6. **Decided 2026-12-20:** the AGPL version is "version 3 or any later version" (§3).
 
 ## 9. cabcrawl and Stern Insider Connected

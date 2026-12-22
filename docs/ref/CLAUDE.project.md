@@ -166,7 +166,7 @@ dock (own PSU), a 4 TB WD external drive (bus-powered: the image store), UUGear 
 (on its own 5 V supply), a Waveshare USB 2.0 hub HAT, a 12 V buck converter for
 cabinets without an easy AC plug (make and rating not recorded: read them off it
 before anything relies on them), and an FX2 logic analyzer (a Saleae Logic clone from
-Amazon, arrived 2026-12-06). A CF reader is on order. Everything else below is **planned,
+Amazon, arrived 2026-12-06, $19.99 paid). CF cards go through the CF-to-IDE adapter on the dock for now. Everything else below is **planned,
 not purchased**. Don't write code that assumes it's attached, and don't tell the
 owner to test against it.
 - EPROM: XGecu T48 via `minipro`, exact part names only (never auto-detected). The
@@ -216,7 +216,9 @@ owner to test against it.
 - Board under test is external, always. BOARD POWER is a guarded rail — never
   auto-energize it.
 - **Never suggest wiring anything from the cabinet to the Pi.** The meter's optical
-  link is the only connection.
+  link is the only connection. One exception (the owner, 2026-12-22): the logic
+  analyzer's hooks on the board under test, in a powered machine. Treat its GND hook
+  as the Pi's ground and clip it on the board's logic ground first.
 - **The dashboard's only hardware writes are a T48 burn and a disk write** (WRITE,
   RESTORE, FORMAT), each armed at the Pi (a hold through Raspberry Pi Connect's screen
   sharing counts as the Pi's own screen), checked first and verified. sigrok loading

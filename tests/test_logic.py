@@ -1053,5 +1053,81 @@ class ReferenceOrder(unittest.TestCase):
         self.assertEqual(logic.reference_order([], "x", "p", "a"), [])
 
 
+
+# sigrok's VCD header as sigrok-cli 0.7.2 writes it, and a body with two lines at 1 MHz (100 ns per tick).
+VCD = """$date Tue Dec 22 07:13:47 2026 $end
+$version libsigrok 0.5.2 $end
+$comment
+  Acquisition with 3/8 channels at 1 MHz
+$end
+$timescale 100 ns $end
+$scope module libsigrok $end
+$var wire 1 ! D0 $end
+$var wire 1 " D1 $end
+$var wire 1 # D2 $end
+$upscope $end
+$enddefinitions $end
+#0 1! 0" 0#
+#10 0!
+#30 1"
+#30 1!
+#50
+""".splitlines(keepends=True)
+
+
+class Export(unittest.TestCase):
+    META = {"id": "20261222_000000", "machine": "widget-wars", "samplerate": 1_000_000, "samples": 5,
+            "created": "2026-12-22T01:02:03-06:00", "clock": "ntp", "channels": {"D0": "/WR", "D1": "gun x"}}
+
+    def test_created_in_utc(self):
+        self.assertEqual(logic.export_created("2026-12-22T01:02:03-06:00"), "2026-12-22T07:02:03Z")
+        self.assertEqual(logic.export_created("2026-12-22T01:02:03"), "2026-12-22T01:02:03 (no time zone recorded)")
+        self.assertEqual(logic.export_created(None), "not recorded")
+        self.assertEqual(logic.export_created("yesterday $end"), "yesterday end (as recorded)")
+
+    def test_vcd(self):
+        out = "".join(logic.export_vcd(VCD, self.META))
+        self.assertTrue(out.startswith("$date 2026-12-22T07:02:03Z $end\n$comment\n  GATBOX: an export of a LOGIC capture\n"))
+        self.assertNotIn("Tue Dec 22", out)                         # sigrok's local-time $date is gone
+        self.assertIn("  capture: 20261222_000000\n  machine: widget-wars\n", out)
+        self.assertIn("$var wire 1 ! /WR $end\n$var wire 1 \" gun_x $end\n$var wire 1 # D2 $end\n", out)
+        self.assertTrue(out.endswith("$enddefinitions $end\n#0 1! 0\" 0#\n#10 0!\n#30 1\"\n#30 1!\n#50\n"))
+        self.assertEqual(out.count("$comment"), 2)                  # GATBOX's, then sigrok's own
+        plain = "".join(logic.export_vcd(VCD, self.META, names=False))
+        self.assertIn("$var wire 1 ! D0 $end", plain)
+        self.assertIn("names: sigrok's channel ids D0 to D7", plain)
+
+    def test_vcd_names_stay_unique(self):
+        meta = dict(self.META, channels={"D0": "CLK", "D1": "clk", "D2": "D0"})
+        out = "".join(logic.export_vcd(VCD, meta))
+        self.assertIn("! CLK_D0 $end", out)
+        self.assertIn("\" clk_D1 $end", out)
+        self.assertIn("# D0 $end", out)
+
+    def test_csv(self):
+        rows = "".join(logic.export_csv(VCD, self.META)).splitlines()
+        head = [r for r in rows if r.startswith("#")]
+        body = [r for r in rows if not r.startswith("#")]
+        self.assertIn("# captured: 2026-12-22T07:02:03Z", head)
+        self.assertEqual(body, ["sample,time_s,/WR,gun_x,D2",
+                                "0,0.000000000,1,0,0",          # sample 0, where sigrok's own CSV says 1 µs
+                                "1,0.000001000,0,0,0",
+                                "3,0.000003000,1,1,0"])         # two changes at one time: one row
+        names0 = "".join(logic.export_csv(VCD, self.META, names=False)).splitlines()
+        self.assertIn("sample,time_s,D0,D1,D2", names0)
+
+    def test_csv_rate_from_vcd(self):
+        meta = dict(self.META, samplerate=None)
+        body = [r for r in "".join(logic.export_csv(VCD, meta)).splitlines() if not r.startswith("#")]
+        self.assertEqual(body[2], "1,0.000001000,0,0,0")
+
+    def test_short_said(self):
+        out = "".join(logic.export_vcd(VCD, dict(self.META, short="got 3 of 5 samples")))
+        self.assertIn("  SHORT: got 3 of 5 samples\n", out)
+
+    def test_broken_header(self):
+        with self.assertRaises(ValueError):
+            list(logic.export_csv(VCD[:5], self.META))
+
 if __name__ == "__main__":
     unittest.main()

@@ -1254,10 +1254,18 @@
           host.record ? btn("RECORD", null, () => host.record(m.id)) : null);
       pane.appendChild(acts);
       if (!BOX) {                                  // the kiosk has no way back from a download
-        const a = el("a", "btnlink", "DOWNLOAD THE .sr (opens in PulseView)");
-        a.href = "/logic/" + encodeURIComponent(m.id) + ".sr";
-        a.setAttribute("download", m.id + ".sr");
-        pane.appendChild(a);
+        // EXPORT (v4a B1): the same capture in three files, each named for what opens it. VCD and CSV carry the
+        // signal names and the capture's UTC time; the .sr is sigrok's own file, as captured.
+        pane.appendChild(el("h3", null, "EXPORT"));
+        const ex = el("div", "btnrow lg-row");
+        for (const [ext, words] of [["sr", ".sr for PulseView"], ["vcd", ".vcd for GTKWave or PulseView"],
+                                    ["csv", ".csv for a spreadsheet or a script"]]) {
+          const a = el("a", "btnlink", words);
+          a.href = "/logic/" + encodeURIComponent(m.id) + "." + ext;
+          a.setAttribute("download", m.id + "." + ext);
+          ex.appendChild(a);
+        }
+        pane.appendChild(ex);
       }
     }
 

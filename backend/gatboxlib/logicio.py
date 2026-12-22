@@ -437,6 +437,38 @@ def vcd(sr_path):
                             stderr=subprocess.PIPE, text=True, env=_env())
 
 
+EXPORTS = {"vcd": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8"}    # LOGIC v4a B1
+
+
+def export(sr_path, meta, fmt, names=True, timeout=120):
+    """A capture as VCD or CSV (logic.export_vcd / export_csv), text a line at a time, from a running sigrok-cli: never
+    held in memory, whatever its size. Raises RuntimeError when sigrok-cli fails, at the start or part-way through."""
+    if fmt not in EXPORTS:
+        raise ValueError("export as vcd or csv")
+    p = vcd(sr_path)
+    ok, bad = False, None
+    try:
+        if fmt == "vcd":
+            yield from logic.export_vcd(p.stdout, meta, names)
+        else:
+            yield from logic.export_csv(p.stdout, meta, names, samplerate=meta.get("samplerate"))
+        ok = True
+    except ValueError as e:
+        bad = str(e)
+    finally:
+        if p.poll() is None and not ok:
+            p.kill()                                  # the reader stopped (an error, or the download was cancelled)
+        p.stdout.close()
+        err = p.stderr.read()
+        p.stderr.close()
+        p.wait(timeout)
+    if p.returncode != 0 and (ok or bad):         # sigrok's own words first: they say why its output stopped
+        raise RuntimeError("sigrok-cli couldn't read %s: %s" % (os.path.basename(sr_path),
+                                                                 clean_err(err) or "exit %s" % p.returncode))
+    if bad:
+        raise RuntimeError("sigrok-cli's VCD for %s didn't read: %s" % (os.path.basename(sr_path), bad))
+
+
 def load(sr_path, samplerate=None, max_edges=None, timeout=120):
     """A capture file as a logic.Capture (through sigrok's VCD output, which lists only changes)."""
     p = vcd(sr_path)

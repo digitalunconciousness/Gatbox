@@ -217,6 +217,35 @@ def main():
               [call("GET", f"/logic/{x}.sr", raw=True)[0] for x in ("20260101_000000_out", "..%2Fx", "20991231_000000")]
               == [404, 400, 404])
 
+        print("EXPORT: VCD and CSV (v4a B1):")
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.vcd", raw=True)
+        txt = body.decode() if code == 200 else ""
+        check("VCD: an attachment, the capture's UTC time for $date, a $comment naming the capture",
+              code == 200 and f'filename="{CYC_OK}.vcd"' in hd.get("Content-Disposition", "")
+              and txt.startswith("$date 2026-12-09T00:00:00 (no time zone recorded) $end") and f"capture: {CYC_OK}" in txt
+              and "machine: widget-wars" in txt)
+        check("... the signal names in the $var lines, sigrok's body as it was", "$var wire 1 ! /WR $end" in txt
+              and "$var wire 1 ( DB7 $end" in txt and "\n#0 1! 1\" 1# 1$ 1% 1& 1' 1(\n" in txt)
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.vcd?names=0", raw=True)
+        check("?names=0 keeps D0 to D7", code == 200 and b"$var wire 1 ! D0 $end" in body and b"/WR" not in body)
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.csv", raw=True)
+        rows = [r for r in body.decode().splitlines() if not r.startswith("#")] if code == 200 else []
+        check("CSV: a header row of the names, then the first row at sample 0 (sigrok's own CSV says 1 sample late)",
+              code == 200 and hd.get("Content-Type", "").startswith("text/csv")
+              and rows[:3] == ["sample,time_s,/WR,DB1,DB2,DB3,DB4,DB5,DB6,DB7", "0,0.000000000,1,1,1,1,1,1,1,1",
+                               "58,0.000014500,1,0,0,1,1,1,0,0"])
+        check("... one row per change: as many rows as the VCD has times with a change", len(rows) - 1 == sum(
+            1 for l in txt.splitlines() if l.startswith("#") and len(l.split()) > 1))
+        bad = os.path.join(ROOT, "_unassigned", "20261222_000000_damaged.sr")
+        open(bad, "wb").write(b"not a capture")
+        code, d, _ = call("GET", "/logic/20261222_000000_damaged.csv")
+        os.unlink(bad)
+        check("a file sigrok can't read: an error with sigrok's own words, not an empty download",
+              code == 500 and "sigrok-cli couldn't read" in d.get("error", ""))
+        check("a link out of the archive, a bad id, an unknown id: never exported",
+              [call("GET", f"/logic/{x}.{e}", raw=True)[0] for x in ("20260101_000000_out", "..%2Fx", "20991231_000000")
+               for e in ("vcd", "csv")] == [404, 404, 400, 400, 404, 404])
+
         print("KNOWN GOOD, COMPARE and a capture's RECORD (v3):")
         code, c, _ = call("GET", f"/api/logic/compare/{CYC_DEAD}")
         check("no known-good capture yet: nothing to compare with", code == 200 and c == {"ref": None, "refs": [], "result": None})

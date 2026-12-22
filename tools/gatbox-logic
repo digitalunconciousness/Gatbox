@@ -6,6 +6,8 @@
     gatbox-logic scan                                      look for the analyzer, as the dashboard's SCAN does
     gatbox-logic report SR|DIR... [--preset ID]... [--names D0=/WR,...] [--json]
                                                            a capture's CHECKS and READINGS as text; writes nothing
+    gatbox-logic export ID --format vcd|csv [--names 0] [-o FILE]
+                                                           a capture as VCD or CSV, as /logic/<id>.vcd and .csv send it
     gatbox-logic --job REQUEST --status STATUS             gatbox-logic.service (gatbox-logic.path starts it)
 
 gatbox-web never opens the analyzer. It writes <spool>/request.json; gatbox-logic.path starts gatbox-logic.service as
@@ -630,6 +632,11 @@ def main():
                     help="take the checks, readings and expectations from this preset (repeat for several)")
     rp.add_argument("--names", help="these channel names instead of the sidecar's, e.g. D0=/WR,D1=/CS,D4=DB7")
     rp.add_argument("--json", action="store_true", help="the results as JSON")
+    ex = sub.add_parser("export", help="a capture as VCD or CSV (reads only)")
+    ex.add_argument("id", help="the capture's id, as the LOGIC tab shows it")
+    ex.add_argument("--format", choices=sorted(L.EXPORTS), required=True)
+    ex.add_argument("--names", choices=("0", "1"), default="1", help="0 keeps sigrok's D0 to D7 (default 1: the signal names)")
+    ex.add_argument("-o", "--output", help="write here (default: standard output)")
     args = ap.parse_args()
     # The archive is shared by the owner (import) and gatbox-logic.service, both in group gatbox-logic, and
     # /srv/gatbox/logic is setgid: a folder either one makes must stay writable by the other.
@@ -671,6 +678,23 @@ def main():
             else:
                 print("\n\n".join(report_text(r) if "error" not in r else "== %s: %s" % (r["file"], r["error"]) for r in res))
             return rc
+        if args.cmd == "export":
+            try:
+                L.check_id(args.id)
+                sr = L.find(args.id, root)[1]
+            except (ValueError, FileNotFoundError):
+                raise Stop("no capture %s in %s" % (args.id, root), "the LOGIC tab lists the captures, as does: ls %s/*/" % root)
+            meta = L.read_meta(args.id, root)
+            out = open(args.output, "w", encoding="utf-8", newline="") if args.output else sys.stdout
+            try:
+                for chunk in L.export(sr, meta, args.format, args.names == "1"):
+                    out.write(chunk)
+            except RuntimeError as e:
+                raise Stop(str(e), "open the .sr in PulseView to see whether the file itself is damaged")
+            finally:
+                if args.output:
+                    out.close()
+            return 0
         if args.cmd == "scan":
             with Lock(SPOOL if os.path.isdir(SPOOL) else "/tmp"):
                 r = L.scan()

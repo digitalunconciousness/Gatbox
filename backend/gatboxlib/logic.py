@@ -11,13 +11,17 @@ checkout (tools/gatbox-logic-desk). Keep it free of I/O beyond the text it is ha
 free of anything that isn't in the Python standard library.
 """
 
+import csv
+import datetime
+import io
+import re
 from array import array
 from bisect import bisect_left, bisect_right
 
 __all__ = [
     "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
     "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS", "readings", "run_readings",
-    "line_states", "expectations",
+    "line_states", "expectations", "export_facts", "export_vcd", "export_csv",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -169,6 +173,184 @@ def _parse_rate(s):
     if len(parts) == 2 and parts[1] in mult:
         return float(parts[0]) * mult[parts[1]]
     return None
+
+
+# ------------------------------------------------------------------------------------------------ export (v4a B1)
+# A capture leaves GATBOX as sigrok's own .sr (PulseView), as VCD (GTKWave, PulseView) or as CSV (a spreadsheet, a
+# script). Both text forms come from sigrok's VCD stream, a line at a time, so a large capture is never held in memory.
+# sigrok's VCD header has its own $date (the time of the conversion, in the machine's local time: no use to anyone), so
+# GATBOX writes the capture's own time in UTC there and adds a $comment that says which capture it is. Signal names come
+# from the capture's sidecar and are put into the $var lines here: sigrok's -C D0=/WR would drop every line not named.
+# sigrok's own CSV labels each row one sample late (read 2026-12-22, sigrok-cli 0.7.2), so the CSV is written here too.
+
+def _plain(v):
+    """A value safe inside a VCD $comment or a CSV comment line: one line, no '$'."""
+    return " ".join(str(v).replace("$", "").split())
+
+
+def export_created(created):
+    """A sidecar's 'created' (ISO 8601) in UTC, as 2026-12-09T05:00:00Z. One without a zone is shown as it was written,
+    saying so: it can't be converted without guessing."""
+    if not created:
+        return "not recorded"
+    try:
+        t = datetime.datetime.fromisoformat(str(created))
+    except ValueError:
+        return "%s (as recorded)" % _plain(created)
+    if t.tzinfo is None:
+        return "%s (no time zone recorded)" % t.isoformat(timespec="seconds")
+    return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def export_facts(meta, names=True):
+    """What both exports say about the capture, as (label, value) pairs, from its sidecar."""
+    rate = meta.get("samplerate")
+    facts = [("capture", meta.get("id") or "?"),
+             ("machine", meta.get("machine") or "none"),
+             ("label", meta.get("label") or ""),
+             ("rate", "%d Hz" % rate if rate else "not recorded"),
+             ("samples", meta.get("samples") if meta.get("samples") is not None else "not recorded"),
+             ("captured", export_created(meta.get("created"))),
+             ("clock", meta.get("clock") or "not recorded"),
+             ("source", meta.get("source") or "pi"),
+             ("names", "signal names from the capture" if names else "sigrok's channel ids D0 to D7")]
+    if meta.get("short"):
+        facts.append(("SHORT", meta["short"]))
+    return [(k, _plain(v)) for k, v in facts if v != ""]
+
+
+def _export_names(channels, names):
+    """{channel id: the name the export gives it}: the capture's signal names (whitespace becomes _, which VCD needs),
+    or nothing when names is False. A name two lines share gets its channel id added."""
+    out, seen = {}, {}
+    if not names:
+        return out
+    for cid, nm in (channels or {}).items():
+        nm = re.sub(r"\s+", "_", str(nm).strip().replace("$", ""))
+        if nm:
+            out[cid] = nm
+    for cid, nm in out.items():
+        seen.setdefault(nm.lower(), []).append(cid)
+    for nm, cids in seen.items():
+        if len(cids) > 1:
+            for cid in cids:
+                out[cid] = "%s_%s" % (out[cid], cid)
+    return out
+
+
+def _vcd_blocks(lines):
+    """sigrok's VCD as (kind, header tokens, raw text): each header keyword's block whole (they can span lines), then
+    each body line on its own as ('body', None, line)."""
+    in_header, pending = True, []
+    for raw in lines:
+        if not in_header:
+            yield "body", None, raw
+            continue
+        pending.append(raw)
+        tok = " ".join(l.strip() for l in pending).split()
+        if not tok:
+            pending = []
+            continue
+        if "$end" not in tok:
+            continue
+        text, pending = "".join(pending), []
+        if tok[0] == "$enddefinitions":
+            in_header = False
+        yield tok[0], tok, text
+    if in_header:
+        raise ValueError("VCD ended inside its header")
+
+
+def export_vcd(lines, meta, names=True):
+    """sigrok's VCD (`sigrok-cli -i x.sr -O vcd`) as GATBOX exports it, a line at a time: $date is the capture's time in
+    UTC, a $comment says which capture it is, and the $var lines carry the signal names. The body is sigrok's, as is."""
+    rename, used = _export_names(meta.get("channels"), names), set()
+    dated = False
+
+    def head():
+        yield "$date %s $end\n" % export_created(meta.get("created"))
+        yield "$comment\n" + "".join("  %s: %s\n" % kv for kv in [("GATBOX", "an export of a LOGIC capture")]
+                                     + export_facts(meta, names)) + "$end\n"
+
+    for kind, tok, text in _vcd_blocks(lines):
+        if kind == "body":
+            yield text
+        elif kind == "$date":
+            dated = True
+            yield from head()
+        elif kind == "$var" and len(tok) >= 6:
+            if not dated:
+                dated = True
+                yield from head()
+            nm = rename.get(tok[4], tok[4])
+            if nm.lower() in used:
+                nm = "%s_%s" % (nm, tok[4])
+            used.add(nm.lower())
+            yield " ".join(tok[:4] + [nm] + tok[5:]) + "\n"
+        else:
+            if not dated and kind in ("$timescale", "$scope", "$enddefinitions"):
+                dated = True
+                yield from head()
+            yield text
+
+
+def _csv_line(row):
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerow(row)
+    return buf.getvalue()
+
+
+def export_csv(lines, meta, names=True, samplerate=None):
+    """sigrok's VCD as a CSV, a line at a time: comment lines (#) with the capture's facts, a header row (sample, time_s,
+    then one column per line, named), then one row per sample where any line changes, starting at sample 0. A line
+    keeps its value until a row changes it. time_s is the sample number divided by the rate."""
+    rename = _export_names(meta.get("channels"), names)
+    rate = samplerate or meta.get("samplerate")
+    timescale, codes, order, cols = None, {}, [], []
+    cur, row_t, changed = {}, None, False
+
+    def row(t):
+        k = int(round(t * timescale * rate))
+        return _csv_line([k, "%.9f" % (k / rate)] + [cur.get(c, "") for c in order])
+
+    for kind, tok, text in _vcd_blocks(lines):
+        if kind == "$timescale":
+            num = "".join(tok[1:-1])
+            digits = "".join(ch for ch in num if ch.isdigit())
+            timescale = int(digits) * _UNITS[num[len(digits):]]
+        elif kind == "$comment" and not rate:
+            txt = " ".join(tok[1:-1])
+            if " at " in txt:
+                rate = _parse_rate(txt.rsplit(" at ", 1)[1])
+        elif kind == "$var" and len(tok) >= 6:
+            codes[tok[3]] = tok[4]
+            order.append(tok[3])
+            nm = rename.get(tok[4], tok[4])
+            cols.append(nm if nm.lower() not in {c.lower() for c in cols} else "%s_%s" % (nm, tok[4]))
+        elif kind == "$enddefinitions":
+            if not rate or not timescale:
+                raise ValueError("VCD has no samplerate/timescale")
+            for k, v in [("GATBOX", "an export of a LOGIC capture")] + export_facts(meta, names):
+                yield "# %s: %s\n" % (k, v)
+            yield "# time_s = sample / %d Hz. One row per sample where a line changes; a line keeps its value until " \
+                  "the next row that changes it.\n" % rate
+            yield _csv_line(["sample", "time_s"] + cols)
+        elif kind == "body":
+            for t in text.split():
+                if t[0] == "#":
+                    t_now = int(t[1:])
+                    if t_now == row_t:
+                        continue                        # the same time again: its changes join the same row
+                    if changed:
+                        yield row(row_t)
+                    row_t, changed = t_now, False
+                elif t[0] in "01" and t[1:] in codes:
+                    v = int(t[0])
+                    if cur.get(t[1:]) != v:
+                        cur[t[1:]] = v
+                        changed = True
+    if changed:
+        yield row(row_t)
 
 
 def _stats(vals):

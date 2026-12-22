@@ -254,6 +254,12 @@ procedure card and pinout) is skipped (the owner, 2026-12-22).
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,
 a PRIVACY ON mark (at the header's right end). No system config.
 
+**LOGIC v4, approved 2026-12-22 (`docs/plans/2026-12-22-logic-v4.md`); v4a built that day.** v4a: VCD and CSV export
+(`/logic/<id>.vcd|.csv`, `gatbox-logic export`), "check this next" on every finding (`logic.NEXT_STEPS`), a source on every
+limit (`logic.source_text`, `THRESHOLDS` in logic.py and logicio.py), `docs/modules/logic.md` (against PulseView and Saleae
+Logic) and `docs/build/logic-analyzer.md` (Level 1). No system config. Still to do: her check of the build doc's warnings,
+Task 0 A and B, and v4b (HUNT, glitch search, overlay; triggers on more than one line wait for Task 0 D).
+
 **LOGIC v3, built 2026-12-10 on `logic-v3`, merged 2026-12-11 (#117), installed on the Pi and the archive, Task 0 A to F done by 2026-12-22 (the owner's word, 2026-12-22).** The owner's ask that day: keep
 working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the
 choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network

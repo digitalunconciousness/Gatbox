@@ -23,5 +23,11 @@
   to the Pi", in CLAUDE.md and PHILOSOPHY.md: treat its GND hook as the Pi's ground, and clip it on the board's logic ground
   before any signal hook.
 - PHILOSOPHY.md §8 said no licence had been chosen; it now names the AGPL with the credit term.
-- Next: LOGIC v4a (export, the module doc, sources, next steps, the build doc); SegaSonic acceptance; Stern step 1 when she
-  gets to it.
+- LOGIC v4a built the same night. A capture exports as VCD (GTKWave, PulseView) or CSV, with the signal names in it and the
+  capture's UTC time in the header; sigrok's `-C` drops the lines it doesn't name, so GATBOX renames them in the VCD as it
+  streams past. Every finding the tab shows now says what to check next and why, from one table in `logic.py`. Every limit
+  says where it came from: TI's datasheet, the T2 record, or a GATBOX default said to be one. `docs/modules/logic.md`
+  compares LOGIC with PulseView and Saleae Logic from their own docs, read that night, and `docs/build/logic-analyzer.md` is
+  the Level 1 build doc. Its warnings wait for her check; its time and photos wait for Task 0 B.
+- Next: her check of the build doc's warnings, LOGIC v4a's Task 0 A and B, v4b (HUNT, glitch search, the overlay),
+  SegaSonic acceptance, and Stern step 1 when she gets to it.

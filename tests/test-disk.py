@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Disk imaging (docs/plans/2026-11-02-disk-imaging.md): gatbox-disk against a fake sysfs tree, plain files standing in
 for devices, a fake mount table and tests/fake-ddrescue. No test opens a real block device. Each check is one of the
 note's §1 lessons or a §5 guard: identity by the drive (not the dock's shared by-id name), empty slots, the image

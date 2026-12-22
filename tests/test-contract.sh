@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # GATBOX's end of contract v1: the vendored copy is unchanged, the uids the hub expects are
 # reproducible here, every field a rail_session carries has a source in the report JSON, and
 # report.verdict gives one answer for every state.

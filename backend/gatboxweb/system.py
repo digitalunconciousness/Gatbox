@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """GET /api/system: the Pi's health for the SYSTEM panel. Every field fails soft (null) on its own.
 
 Sources, read off this Pi (2026-09-28, Pi 5, Trixie):

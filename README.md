@@ -94,3 +94,13 @@ Nothing in `tests/` touches the live logger, its serial port, port 80 or `/var/l
   connection between the cabinet and the Pi.
 - The RTC backup cell is **not** rechargeable: charging stays off.
 - Pi GPIO is 3.3 V only.
+
+## Licence
+
+GATBOX by Greybard Diagnostic and Design. The code is free software under the GNU Affero General
+Public License, version 3 or any later version ([`LICENSE`](LICENSE)), with one added term under its section 7(b):
+every copy, changed or not, keeps the credit "GATBOX by Greybard Diagnostic and Design" and a link
+to this repository where it shows its legal notices (the dashboard's SYSTEM tab and the phone pages'
+footer). If you run a changed copy for other people over a network, offer them its source.
+The documents are under CC BY 4.0. [`NOTICE`](NOTICE) has the term and the files under other
+licences.

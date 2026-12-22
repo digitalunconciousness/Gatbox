@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-disk — image an IDE, SATA, CF or SD drive into the image store, and write an image back to a drive.
 
     gatbox-disk list                                        the USB disks, the empty slots and the image store

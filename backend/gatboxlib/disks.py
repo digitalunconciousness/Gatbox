@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The disks gatbox-disk works with, read from sysfs and the mount table. No device is ever opened here, so
 gatbox-web (whose sandbox has no /dev) lists them with this too (docs/plans/2026-11-02-disk-imaging.md §5).
 

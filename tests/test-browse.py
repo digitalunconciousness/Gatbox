@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser (docs/plans/2026-11-15-drive-browser.md), F1: gatboxlib/browse.py, the gatbox-browse service and
 gatbox-web's door to it, against invented images (tests/fakeimage.py): an ext4 volume and swap, a FAT32 volume with a label,
 random bytes, and images with a LUKS and a BitLocker header. Nothing real is opened and nothing is mounted.

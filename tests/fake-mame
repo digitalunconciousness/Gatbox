@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # A stand-in for MAME in the tests.
 #   -romident FILE   FAKE_MAME_MATCH="rom set description" = one match, printed the way MAME 0.276 prints it (seen
 #                    2026-09-28 on the SegaSonic dump); unset = NO MATCH. FAKE_MAME_SHA1: the match only for the file

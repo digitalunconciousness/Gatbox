@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The LIBRARY's title search (docs/plans/2026-11-03-phase-b-library.md, slice B5): MAME's own game list, offline.
 
 `gatbox-mame-roms --titles` writes it at install, once per MAME version: [set, description, year, maker, parent] for every game

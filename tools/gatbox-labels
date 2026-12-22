@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-labels — printable QR labels for the Eyoyo EY-H2: one per roster machine, plus a command card.
 
     gatbox-labels [-o gatbox-labels.pdf] [--only SLUG,SLUG] [--no-commands]

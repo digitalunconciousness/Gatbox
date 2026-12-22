@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Manuals and the spec sheet (2026-09-29), with made-up PDFs (matplotlib) served from a local web server:
   gatbox-manuals fetch: a real PDF only, allowed hosts only, the sha256 pinned then checked, sidecar + text, re-runs
     fetch nothing;

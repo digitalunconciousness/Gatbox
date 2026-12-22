@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """backend/gatboxlib/logic.py, the LOGIC tab's analysis. No analyzer, no sigrok for most of it.
 
     python3 -m unittest tests/test_logic.py        (bash tests/test-logic.sh runs it too)

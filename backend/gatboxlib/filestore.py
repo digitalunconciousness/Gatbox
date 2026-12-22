@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A content-addressed file store with resumable, part-by-part uploads (stdlib only).
 
 One file per SHA-256, kept at <root>/<aa>/<sha256>. This is the file side of the contract's `roms` calls (docs/contract/v1,

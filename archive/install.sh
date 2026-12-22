@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # archive/install.sh — the GATBOX archive, installed in its own container from a checkout of this repository.
 #
 #   git clone https://github.com/digitalunconciousness/Gatbox.git && cd Gatbox
@@ -34,7 +35,7 @@ for a in "$@"; do
     case "$a" in
         --check) CHECK=1 ;;
         --allow-unmounted) UNMOUNTED=1 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '3,21p' "$0"; exit 0 ;;
         *) echo "unknown option: $a" >&2; exit 2 ;;
     esac
 done

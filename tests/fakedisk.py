@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The fake machine the disk tests run against (tests/test-disk.py, tests/test-dash.py): a sysfs tree, plain files
 standing in for /dev nodes, a mount table and an image store with its marker. Nothing here, or anywhere in the tests,
 opens a real block device. Every name in it is invented (Widget Wars, the WIDGET drives).

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """M6: the barcode scanner. gatbox-scand's key decoder (US layout, shift, caps, keypad, Enter/Tab/LF suffixes, no
 suffix), the daemon end to end (key events from a file stand in for the grabbed EY-H2; codes posted to a test
 gatbox-web), POST /api/scan's rules (slug → machine, GATBOX:MARK, GATBOX:NEW, unknown, loopback only), the scanner

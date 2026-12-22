@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-status — one-screen health check for the GATBOX rail logger.
 #
 #   gatbox-status        snapshot: service, adapter, session, clock, power, disk, network

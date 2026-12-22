@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's F3 measurement script (docs/plans/2026-11-15-drive-browser-f3.py) against an invented ext4 image with
 documents of several kinds. What is checked is what the owner will rely on when she pastes the report from her Pi: the counts
 are right, the three runs and the projection are there, the text readers are timed, the report never carries a file name, a

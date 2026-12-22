@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The LOGIC tab (the logic analyzer). gatbox-web never opens the analyzer: its sandbox has no USB devices at all.
 
     dashboard → POST /api/logic/capture → gatbox-web checks it, writes <spool>/request.json

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-kiosk on|off|start|status — boot the Pi to the 7" dashboard, or to the plain desktop.
 #   on      kiosk from the next login (reboot, or log out and in; `start` for right now)
 #   off     plain desktop from the next login, and closes a running kiosk now

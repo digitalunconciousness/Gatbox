@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A synthetic T2 gun ADC cycle for the LOGIC tests (docs/plans/2026-12-09-logic-v2.md, Task 2).
 
 The timing is the cycle measured on a T2 driver board (the owner's T2 record of 2026-12-09), relative to /WR going

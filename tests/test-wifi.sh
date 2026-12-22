@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-wifi, the root helper that actually changes the network, against a stub nmcli.
 #
 # gatbox-web cannot do this itself: it runs DynamicUser with ProtectSystem=strict and has no

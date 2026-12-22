@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-web's LOGIC API (backend/gatboxweb/logic.py) against a real gatbox-web on a spare port, tools/gatbox-logic as
 the job (a runner thread stands in for gatbox-logic.path), tests/fake-sigrok-cli for the analyzer and a fake sysfs
 for its USB presence. No analyzer, temp dirs only, invented machines.

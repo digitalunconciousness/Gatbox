@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-rail-report runs, cached, so the numbers everywhere match the CLI; and the PDF.
 
 One run with --json gives the text report and the parsed sections; the PNG comes from the same run. Results are

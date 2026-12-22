@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The game library's store: what the owner knows about each game, in one SQLite file
 (docs/plans/2026-11-03-phase-b-library.md; the design is docs/superpowers/specs/2026-10-28-shared-game-library-design.md).
 

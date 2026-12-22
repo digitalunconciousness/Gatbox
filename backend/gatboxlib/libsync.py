@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The deck's side of the library's two-way sync with the archive (docs/plans/2026-11-04-phase-d-archive.md, slice D3).
 
 Stdlib only. gatbox-sync calls `run()` once per timer tick. The deck's own library is reached through gatbox-web on

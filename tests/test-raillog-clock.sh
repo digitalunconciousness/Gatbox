@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # End-to-end: run gatbox-raillog against a fake sigrok-cli and check the session file's clock lines.
 # Everything lives in a temp dir (log, run, ctrl, LED, port); the real service, /dev/gatbox-dmm and
 # /var/log/gatbox are never touched. Runs as a normal user.

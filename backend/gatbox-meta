@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-meta — what a rail session starting now is about: profile, window, alarm_hi, machine.
 
     gatbox-meta header     the header lines gatbox-raillog writes after '# clock=' and '# mode=' (once per file)

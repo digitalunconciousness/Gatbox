@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The live session: one thread follows gatbox-raillog's file, every client reads from it.
 
 gatbox-raillog writes the live file's path to /run/gatbox/current once the header is complete, and removes it when

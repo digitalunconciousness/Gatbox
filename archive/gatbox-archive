@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's launcher. Installed at /usr/local/bin/gatbox-archive; in a checkout it runs from archive/."""
 import os
 import sys

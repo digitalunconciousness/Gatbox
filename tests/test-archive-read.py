@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's end of the library's read-side contract (docs/contract/library-v1/read/): the real archive server, asked the way an
 app asks (a reader token, `models=`, `Range`), must give exactly what `examples/` says. The examples are the normative wire
 format; the apps' tests (cabcrawl, the Tech Tracker) serve the same files from a stub and read them with their own pull job, so

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The test-fixture library, REFERENCES (docs/plans/2026-12-08-sweep-and-fixtures.md): stored images the owner marked as known good
 ("this card ran the game"), and MAME's own disks in the store's _chd/ folder. Pure: what a reference is, whether the sweep still
 trusts it, which references a drive is checked against, and the answer in words. gatbox-disk reads the drive (its refcheck op) and

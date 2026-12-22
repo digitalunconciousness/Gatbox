@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-mame-roms — each machine's ROM chips, from the Pi's own MAME: what the dashboard's checklist ticks off.
 
 The machine -> MAME set list is gatbox-mame-sets.json (git-ignored next to the roster: it's the floor list), found

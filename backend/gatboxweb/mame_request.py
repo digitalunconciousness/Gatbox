@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Chip lists for games added after the seed (docs/plans/2026-11-04-phase-d-archive.md, slice D4).
 
 The seed built every game's ROM list from MAME. A game added later (FIND GAME on the 7", or the archive) has its MAME set noted

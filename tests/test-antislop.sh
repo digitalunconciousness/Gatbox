@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The antislop skills: a pinned copy of someone else's rules for agents (docs/antislop/PROVENANCE.md),
 # byte-identical in all three repositories, owned by GATBOX. This copy matches its CHECKSUMS, grants
 # its skills no standing permissions, and equals any sibling checkout's. DESIGN.md is the owner's

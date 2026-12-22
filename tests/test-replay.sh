@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # tools/gatbox-replay round trip: CSV -> sigrok lines -> gatbox-raillog (GATBOX_SIGROK=gatbox-replay) -> CSV, and the
 # value/unit/flags of every sample must come back identical. Covers a synthetic file with every awkward case (mode
 # switches, HOLD, REL, OL as "inf T…", Ω as U+2126, unit-less continuity, diode, Hz, %, µA) and copies of real logs

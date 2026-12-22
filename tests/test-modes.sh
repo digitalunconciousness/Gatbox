@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-raillog's bash mode_key must give the same key as gatboxlib/modes.py for every unit + flags: all SI
 # prefixes, OHM SIGN (U+2126) and Greek Ω, µ (U+00B5) and μ (U+03BC), OL's T prefix, flags in the unit column
 # (continuity), units the UT61E never sends, plus every combination in the real logs on this Pi.

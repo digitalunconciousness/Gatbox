@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Burn profiles: the T48's write allowlist (2026-12-16, the owner, for the SegaSonic IC17).
 
 A burn needs a profile that names its part, and the profile must be complete:

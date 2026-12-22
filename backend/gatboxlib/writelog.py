@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """WRITES: one list of the deck's hardware writes, merged from the logs the jobs already keep
 (docs/plans/2026-12-08-write-log-and-records.md).
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase B3: gatbox-web and the logger's limits read through the game library once the deck is seeded.
 A real gatbox-web on an invented deck (tests/fakedeck.py): its answers before and after the seed are the same, CONFIRM and
 UNCONFIRM go through the library and reach the logger as flat JSON, a change made from outside (the owner's CLI) reaches

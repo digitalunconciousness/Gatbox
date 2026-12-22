@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-web's write gate. A client at 127.0.0.2 stands in for a phone on the network: it is not the Pi's own screen
 (is_local() is 127.0.0.1 and ::1 only). Temp dirs and a spare port; the real logger, state and roster are never touched."""
 import http.client

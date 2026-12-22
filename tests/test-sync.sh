@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # shellcheck disable=SC2016,SC2034,SC2119,SC2120
 # (Each check's test is a single-quoted string that check() evals, so its $ expand then rather
 # than here (SC2016), a variable used only inside one looks unused (SC2034), and run/run2 get

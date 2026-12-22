@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A stand-in for sigrok-cli in the LOGIC tests: no analyzer, no libsigrok. Driven by the environment:
 
     FAKE_SIGROK_SCAN     ready (default) | none | nofw | busy: what a scan answers (the demo device is always there)

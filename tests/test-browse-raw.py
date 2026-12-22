@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Pictures inside camera raw files (gatboxlib/rawpreview.py, and gatboxlib/browse.py's use of it): the drive browser draws a
 Nikon NEF by its embedded preview instead of showing only the file's name.
 

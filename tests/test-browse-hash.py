@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser, COMPARE (a follow-up to F4c's possible duplicates): the files of one duplicate group are read out of their images,
 in full, and hashed, so the screen can say which really are the same file. On two invented ext4 images that share some files.
 

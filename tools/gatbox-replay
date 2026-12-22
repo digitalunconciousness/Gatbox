@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-replay — play a rail CSV back as the lines `sigrok-cli -O analog` printed when it was logged.
 
     gatbox-replay [--rate N | --speed X | --fast] [--from ISO] [--to ISO] FILE...

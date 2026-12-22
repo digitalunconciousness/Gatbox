@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase D3: the merge (backend/gatboxlib/libsync.py) over two real libraries, with no network between them. Every case the
 spec lists: first contact, one side changed, both changed, an edit against a delete, a lost reply, an unreachable archive, a
 record that moves while a run is working, a refused write that is judged again and never forced, a conflict kept and then

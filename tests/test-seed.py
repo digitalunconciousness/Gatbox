@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The library's seed (backend/gatboxlib/seed.py, tools/gatbox-library) against a fake deck: a roster, a manuals list with
 sidecars and a hand-dropped PDF, the specs file, a confirmed limit, MAME lists, and a dump archive, all invented
 (Widget Wars). The plan is read-only and flags what looks off; an edited plan is what's applied, in one transaction;

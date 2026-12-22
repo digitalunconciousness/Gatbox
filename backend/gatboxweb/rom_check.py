@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """CHECK: one dump, four comparisons, and the owner's known-good / known-bad marks
 (docs/plans/2026-11-03-phase-b-library.md, slice B6; design: integration plan §4.4, "hashes on the spot").
 

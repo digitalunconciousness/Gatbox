@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase D2: the archive's pages. The real server (archive/gatboxarchive) on a spare port over a temp data directory,
 driven over HTTP the way a phone does it (an Access identity header, forms with their CSRF field, a PDF as a request
 body). Every name, key and byte is invented.

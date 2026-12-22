@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """A stand-in for GNU ddrescue in the disk tests: no drive. `ddrescue [opts] SRC OUT MAP`, where SRC is a plain file
 standing in for the device. Driven by the environment:
 

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The DUMP flow (M7). gatbox-web never touches the T48: its sandbox can't even see the programmer.
 
     dashboard → POST /api/dump → gatbox-web validates, writes <spool>/request.json

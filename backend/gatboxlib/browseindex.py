@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's name index (F2 of docs/plans/2026-11-15-drive-browser.md): find a file by the words in its path, across
 every image that has been indexed.
 

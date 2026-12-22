@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """WRITES and RECORDS in gatbox-web: GET /api/writes and GET /api/record (docs/plans/2026-12-08-write-log-and-records.md).
 
 Read-only. The log is merged from gatbox-dump's <roms>/burns.jsonl and gatbox-disk's <store>/writes.jsonl; a record is built from

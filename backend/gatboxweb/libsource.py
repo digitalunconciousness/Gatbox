@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The deck's game library as gatbox-web reads and edits it (docs/plans/2026-11-03-phase-b-library.md, slice B3).
 
 `current()` is the library's view once the deck is seeded, else None, and None means every reader does exactly what it did

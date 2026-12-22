@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The phone view: server-rendered HTML, the same pages and URLs as before the API.
 
     /                      sessions, newest first, plus what's logging right now
@@ -108,7 +109,14 @@ vertical-align:top}table.t th{color:var(--mut);font-weight:normal;font-size:12px
 h3{font:600 14px/1.2 var(--disp);margin:14px 0 4px;letter-spacing:.06em;color:var(--mut);text-transform:uppercase}
 .tag{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:4px;font-size:12px}
 details summary{cursor:pointer;color:var(--cyan)}details pre{margin-top:8px}
+.foot{color:var(--mut);font-size:13px;margin:28px 0 8px}
 """
+
+# The credit every copy must keep (NOTICE: the attribution term under AGPL-3.0 section 7(b)), with the
+# source that section 13 offers everyone who uses the pages over the network.
+SOURCE_URL = "https://github.com/digitalunconciousness/Gatbox"
+FOOT = ('<p class="foot">GATBOX by Greybard Diagnostic and Design &middot; '
+        f'<a href="{SOURCE_URL}">Source code</a> &middot; AGPL-3.0, no warranty</p>')
 
 
 def page(title, body, refresh=None):
@@ -116,7 +124,7 @@ def page(title, body, refresh=None):
     return (f'<!doctype html><html><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="theme-color" content="#150a28">{meta}'
-            f'<title>{html.escape(title)}</title><style>{CSS}</style></head><body>{body}</body></html>')
+            f'<title>{html.escape(title)}</title><style>{CSS}</style></head><body>{body}{FOOT}</body></html>')
 
 
 def warnings(flags, when):

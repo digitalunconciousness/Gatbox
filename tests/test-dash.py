@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The M5 dashboard, end to end: gatbox-raillog over tools/gatbox-replay, gatbox-web from the checkout, and the page
 in headless Chromium (tests/cdp.py) at the 7" panel's 1024x600. Each state the spec lists is driven for real (the
 logger reads a replayed CSV, the page is tapped like a finger would), checked in the DOM, and screenshotted:

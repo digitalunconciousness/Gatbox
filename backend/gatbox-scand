@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-scand — the Eyoyo EY-H2 barcode scanner → gatbox-web.
 
 The EY-H2 is a USB keyboard wedge: a scan arrives as key presses. This daemon finds it by USB ID, grabs it

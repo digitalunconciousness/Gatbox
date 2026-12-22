@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The 7" kiosk without touching the real desktop: gatbox-kiosk on/off state, and gatbox-kiosk-launch against a test
 # copy of gatbox-web (spare port, temp state) with a fake browser that records its arguments. Covers: off = no
 # launch, waits for gatbox-web, the flags, crash-restart, clearing Chromium's crash state, EXIT KIOSK and SHUT DOWN

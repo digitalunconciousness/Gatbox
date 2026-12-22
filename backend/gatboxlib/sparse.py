@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Holes in stored disk images (the owner, 2026-11-17: "the holes after read and import").
 
 A drive image is mostly zeros when the drive was: an 80 GB drive with 10 GB on it. A sparse file keeps those zeros as holes, which

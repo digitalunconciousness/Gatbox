@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # archive/check.sh: is the archive's public side what archive/RUNBOOK.md says it is? One command, from any machine,
 # with nothing but curl. It changes nothing and prints no secret.
 #
@@ -20,7 +21,7 @@
 #   * the private listener, if you name it, answers a reader token and no pages.
 set -u
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; }
 
 URL="" PRIVATE="" CONF=""
 while [ $# -gt 0 ]; do

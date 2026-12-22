@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The bootstrap without root: --extract installs every manifest file into a scratch root, byte-identical to the
 # checkout with the right modes, and a second --extract writes nothing (the idempotence the real run relies on);
 # --check runs read-only; the RTC env guards refuse before the root check (see test-rtc-guard.sh for the rest).

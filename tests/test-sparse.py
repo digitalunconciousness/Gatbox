@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatboxlib/sparse.py: the zero blocks of an image become holes, and every byte reads back the same. Invented data only."""
 import os
 import random

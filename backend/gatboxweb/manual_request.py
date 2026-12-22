@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """FIND A MANUAL: a manual on request (docs/plans/2026-11-03-phase-b-library.md, slice B8).
 
     the 7" → POST /api/library/games/<key>/manual/{search,files,fetch} → gatbox-web validates → <spool>/request.json

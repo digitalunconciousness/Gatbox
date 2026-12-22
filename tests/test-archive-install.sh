@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # shellcheck disable=SC2016
 # archive/install.sh against a temp prefix (ARCHIVE_PREFIX, ARCHIVE_NO_SYSTEM): what it installs, that a re-run changes
 # nothing, that a changed file is put back, that the config is never overwritten, the private-network drop-in, that the

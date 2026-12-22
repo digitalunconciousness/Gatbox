@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The HTTP server: one ThreadingHTTPServer on :80, a routes table, and the SSE stream.
 
 API rules: everything under /api/ speaks JSON and fails as {"error": …}. Writes (PUT/POST/DELETE) need

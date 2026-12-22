@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's core (docs/plans/2026-11-15-drive-browser.md): look inside a stored image without mounting it.
 
 Everything here reads an image file in the store with sleuthkit's mmls, fsstat, fls and icat. Nothing is mounted, no block

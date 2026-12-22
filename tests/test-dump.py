@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """M7: gatbox-dump against stand-ins for minipro and MAME (tests/fake-minipro, tests/fake-mame): no programmer, no
 chip, temp dirs only. Every rule from the spec: exact part names (search, refusal), label rules, pin check (ok /
 not supported / bad), two reads compared (flaky = stop), chip-ID mismatch (stop with minipro's suggestion; only

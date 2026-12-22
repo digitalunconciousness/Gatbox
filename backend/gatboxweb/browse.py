@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's door in gatbox-web (docs/plans/2026-11-15-drive-browser.md).
 
 gatbox-web parses nothing and opens no image. It passes a request to gatbox-browse over a unix socket and returns the answer.

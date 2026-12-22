@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Text out of a document, for the drive browser's content search (F3 of docs/plans/2026-11-15-drive-browser.md).
 
 Each reader takes the path of a COPY of the file (the browser reads it out of an image with icat into its own temporary file;

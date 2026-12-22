@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """LOGIC captures on disk and the sigrok-cli calls on them (docs/plans/2026-12-07-logic.md).
 
 logic.py analyses; this module names, files and reads. The capture job (tools/gatbox-logic), gatbox-web

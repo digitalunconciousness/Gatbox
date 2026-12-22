@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """What gatbox-sync knows about the hubs (Phase 8), read-only from its state directory.
 
 gatbox-sync is the only process that talks to a hub and the only writer of its state; this

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase C: gatbox-sync sends dumps and burns to a hub. A stub gatbox-web serves the loopback reads
 (/api/sync/dumps, /api/sync/burns, /api/sync/image) and stub hubs implement the contract's files calls and the
 ingest of rom_dump and burn; gatbox-sync runs as a subprocess against them.

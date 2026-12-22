@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The image integrity sweep (docs/plans/2026-12-08-sweep-and-fixtures.md): what is due, what a result means, and the summary the
 DISK tab and SYSTEM show. Pure: tools/gatbox-disk-sweep does the reading and keeps the state; gatbox-web and gatbox-disk only read it.
 

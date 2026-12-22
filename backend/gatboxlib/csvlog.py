@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Read a gatbox-raillog CSV: header lines, marks and samples.
 
     iso_time,epoch,value,unit,flags,uptime_s

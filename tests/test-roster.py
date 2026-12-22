@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Adding a machine on the Pi (2026-09-29): POST /api/roster (the ID it gets, the checks), PUT /api/roster/<slug>
 (machines added here only), the merge (the roster file wins a slug both have; retired slugs stay taken), the added
 machines everywhere a roster slug is taken (machine, scan, captures, dumps, labels), and GET /roster.json (the file

@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The archive's integrity sweep (docs/plans/2026-12-08-sweep-and-fixtures.md): every stored disk image and every file in the file
 store (manuals, ROM and dump images) re-hashed against the SHA-256 that names it, each once a week, at idle priority
 (gatbox-archive-sweep.timer). The deck runs its own sweep of its own store; this one is the archive's copies.

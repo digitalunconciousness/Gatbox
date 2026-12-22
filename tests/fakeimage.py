@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Invented disk images for the drive browser's tests (tests/test-browse.py and the dashboard test): an ext4 volume and a
 swap partition behind a DOS table, a FAT32 volume with a label, and the store's sidecar beside each. Everything in them is
 made up here (Widget names, random bytes, noise photos); no test uses a real drive's content.

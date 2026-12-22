@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The deck's disk images on the archive (docs/plans/2026-11-17-disk-image-drain.md; archive/gatboxarchive/diskstore.py): the
 real server on spare ports over a temp folder, called over HTTP. Only the private listener (the home network) and only the deck's
 device token may send them; the tunnel answers 404. Every byte is invented.

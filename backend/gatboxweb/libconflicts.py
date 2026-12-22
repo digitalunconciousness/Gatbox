@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Conflicts between this deck's library and the archive's, and the deck's side of the sync, for the 7"
 (docs/plans/2026-11-04-phase-d-archive.md, slice D4).
 

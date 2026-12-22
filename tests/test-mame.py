@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Each machine's ROM chips from MAME (2026-09-29): gatbox-mame-roms builds the checklist from `mame -listxml` and the
 machine -> set list (a fake MAME with a cut-down driver list: parent + clones, a device, a BIOS, a hard-disk game, a
 chip MAME has no dump of), knows when it's stale (MAME or the list changed), prints a machine's checklist ticked from

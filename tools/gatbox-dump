@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-dump — read an EPROM on the XGecu T48, identify it against MAME, archive it under its machine.
 
     gatbox-dump --search 27C020                        the part names minipro knows for the T48 (pick one exactly)

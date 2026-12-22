@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """archive/check.sh against a stand-in for Cloudflare Access in front of the archive (see test-archive-check.sh).
 
 The stand-in answers the way Access does: a request with nothing, or with a made-up identity header, is sent to the login

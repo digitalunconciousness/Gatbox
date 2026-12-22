@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """gatbox-web: GATBOX's one web server on :80, for the phone view and the dashboard's JSON API.
 
     Phone view (HTML; every URL from before the API still works):

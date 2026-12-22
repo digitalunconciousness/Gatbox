@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """PRIVACY (the owner, 2026-12-11): a switch that hides the dashboard's private values while it is being filmed.
 
 On, every open page (the 7" and a phone alike) covers the addresses, Wi-Fi network names, MAC addresses, the hub and

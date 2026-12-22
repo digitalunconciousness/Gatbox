@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """READ LIMITS: supply-rail limits read off a manual's pages, proposed for the owner to confirm (the owner, 2026-11-17).
 
 Hard rule 12: machine-spec numbers come only from a manual the owner cites. So nothing here sets a limit. It finds lines like

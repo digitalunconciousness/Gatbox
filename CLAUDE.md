@@ -214,6 +214,9 @@ UI, copy and code-comment work also follows the antislop skills in `.claude/skil
 ## Conventions
 - Backend = the existing **gatbox-web, grown** (stdlib, one server on :80, DynamicUser). FastAPI only if a concrete
   wall appears, and ask the owner first.
+- **Licence:** AGPL-3.0 with an attribution term (`NOTICE`). A new source file starts with the one-line header
+  (`# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.`, after any shebang);
+  `tests/test-licence.sh` checks every file, and the credit on SYSTEM → About and the phone pages' footer.
 - Pi shell tooling: bash, `set -u`, no per-sample forks in hot loops, shellcheck-clean. Python: 4-space indent;
   JS/HTML: 2-space. Comment the hardware-facing code.
 - Git: repo in `~/gatbox`, branch `main`, remote GitHub `digitalunconciousness/Gatbox` (**public**: no secrets, no

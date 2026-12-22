@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Phase C: what gatbox-web hands gatbox-sync of the dump archive. A real gatbox-web on a spare port over an invented
 archive (a dump, a dump with no machine, one whose file no longer matches its sidecar, one over 32 MiB, burns with
 and without their image, a link out of the archive): the entries and their holds, the part boundaries of an image,

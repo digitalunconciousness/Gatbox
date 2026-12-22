@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The drive browser's name index and search (docs/plans/2026-11-15-drive-browser.md), F2: gatboxlib/browseindex.py, its
 routes in gatbox-browse and gatbox-web, against invented images (tests/fakeimage.py). Nothing real is opened or mounted.
 

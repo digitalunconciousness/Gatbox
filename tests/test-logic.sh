@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # The LOGIC tab (docs/plans/2026-12-07-logic.md): gatboxlib/logic.py on the fixtures in tests/fixtures/logic/,
 # the capture job against tests/fake-sigrok-cli, and gatbox-web's API over both. No analyzer needed.
 #   bash tests/test-logic.sh

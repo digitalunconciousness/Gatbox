@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """REFERENCES, the test-fixture library (docs/plans/2026-12-08-sweep-and-fixtures.md): gatbox-disk's `reference` and `refcheck` and
 gatboxlib/refs.py, over the fake machine of tests/fakedisk.py and tests/fake-chdman (no real drive, no real CHD).
 

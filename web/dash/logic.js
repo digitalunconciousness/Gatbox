@@ -1,3 +1,4 @@
+/* Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE. */
 /* GATBOX LOGIC tab: the logic analyzer (fx2lafw, USB 0925:3881), read through gatbox-web's /api/logic/*.
  * Ported from the laptop tool's page (handoff/gatbox-logic/logic.html), keeping its parts: the CAPTURE card, the
  * CLIP MAP, the captures, the waveform (drag pans, the wheel and + / − zoom, a tap drops cursor A then B), and the

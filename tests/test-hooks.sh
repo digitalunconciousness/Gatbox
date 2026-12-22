@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # .githooks/pre-push (and scripts/privacy_check.sh, the shared check it runs) on a throwaway repo: noreply
 # emails, UTC timestamps, forbidden paths, private addresses, generic secret shapes and the owner's own
 # patterns from a patterns.local the test supplies via GATBOX_HOOK_PATTERNS. Never touches the real repo,

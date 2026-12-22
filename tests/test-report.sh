@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 # gatbox-rail-report (M4c): header window/profile/machine/limit, powered vs off, power cycles, over-voltage with
 # suspect autorange glitches, excursions, marks, --json. The 09-25 Gauntlet Legends file is the regression fixture
 # (a copy; never the original). Synthetic files cover the new header format. Plots go to a temp dir.

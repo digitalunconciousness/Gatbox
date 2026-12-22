@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """The game library's store (backend/gatboxlib/library.py), docs/contract/library-v1: the format's vectors, keys that
 agree with the roster's slugs, compare-and-set writes (create, update, a resent uid, a stale revision, a delete),
 what the store refuses, the confirmed rule, the changes feed and the digest, and two writers on one file (threads and

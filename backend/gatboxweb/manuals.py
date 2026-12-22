@@ -1,3 +1,4 @@
+# Copyright Greybard Diagnostic and Design. AGPL-3.0 with an attribution term: see NOTICE.
 """Manuals (2026-09-29): each machine's documents as PDFs in /srv/gatbox/manuals/<slug>/, and its spec sheet.
 
 Where the PDFs come from: gatbox-manuals fetches the list (gatbox-manuals.json: git-ignored, it's the floor) from the

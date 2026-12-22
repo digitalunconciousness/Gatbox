@@ -199,7 +199,9 @@ dock. The other USB 2 port is the 7" touch. The Pi's supply is a third-party 27 
     `/png/…`, `/pdf/…`, `/csv/…`, `/font/…`, `POST /control`.
 - Keep the desktop. Don't change boot mode or bootloader settings beyond what the bootstrap does.
 - On failure: find the cause first (journalctl, dmesg, lsusb) and explain it before changing system config.
-- **Never suggest wiring anything from the cabinet to the Pi.** The D02 optical link is the only connection.
+- **Never suggest wiring anything from the cabinet to the Pi.** The D02 optical link is the only connection. One exception, the
+  owner's (2026-12-22, "We used it from a powered machine"): the logic analyzer's hooks on the board under test, in a powered
+  machine. Treat its GND hook as the Pi's ground and clip it on the board's logic ground before any signal hook.
 - QR codes encode the roster `slug`; the roster (`gatbox-barcade-roster.json`) is data of record shared with the owner's
   maintenance app: never change its schema. Per-machine rail limits live in `gatbox-machine-specs.json`.
 - Keep narration short; show command output when it matters.
@@ -246,8 +248,7 @@ expecting her own read of the conversion IC8, on the same part as IC17, so a bur
 IC9 and IC17 burned and verified 2026-12-17 (the laptop agent's runbook, `docs/runbooks/2026-12-18-segasonic-chips.md`), and
 fitted. First power-on 2026-12-21: the board ran, and a new game after the ending played normally (gdd-site's SegaSonic IC17
 part 2, the repair's own record); acceptance is still to do (BRINGUP). IC8 stays original; its profile stays, unused. Step 6 (the
-procedure card and pinout): the datasheet is named now (AMD Am27C1024, publication 06780 Rev I), so it waits on her word to build it
-or close it.
+procedure card and pinout) is skipped (the owner, 2026-12-22).
 
 **PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), installed and checked on the 7" and a phone with a test recording by 2026-12-22 (the owner's word, 2026-12-22).** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,

@@ -53,7 +53,7 @@ Each module names the tools a tech would otherwise reach for, matches their expe
 
 ## 4. Safety at the step where it matters
 
-- The hard rules in `CLAUDE.md` hold everywhere. The board under test is external, and nothing here switches its power on by itself. Nothing is wired from the cabinet to the Pi. Pi GPIO is 3.3 V only. The stick injector drives JAMMA control lines through a ULN2803, never straight from a GPIO.
+- The hard rules in `CLAUDE.md` hold everywhere. The board under test is external, and nothing here switches its power on by itself. Nothing is wired from the cabinet to the Pi, with one exception: the logic analyzer's hooks on the board under test, in a powered machine (the owner, 2026-12-22). Treat the analyzer's GND hook as the Pi's ground, and clip it on the board's logic ground before any signal hook. Pi GPIO is 3.3 V only. The stick injector drives JAMMA control lines through a ULN2803, never straight from a GPIO.
 - A warning sits at the step where the danger is, in plain words, with the reason. A disclaimer page does not count.
 - Defaults are safe. Anything that writes to a chip or a drive, or puts power on something, is armed at the box, checked first and verified after.
 - CRT, mains and high-voltage work is Level 3, and the guided path routes around it.
@@ -87,7 +87,7 @@ AI tools help write this project's code and docs. Nothing ships on their word al
 - Every core function works offline, with no account.
 - Data lives in open formats and plain files, with documented schemas.
 - Docs and design files are public, versioned and mirrored somewhere durable.
-- No license has been chosen yet. Without one, others have no stated right to reuse the code or the designs.
+- The licence is the GNU AGPL, version 3 or any later version, with one added term: every copy keeps the credit "GATBOX by Greybard Diagnostic and Design" and its link where its users can see it (`LICENSE`, `NOTICE`). The owner chose it in December 2026, and cabcrawl and the Tech Tracker use the same one. Anyone may use, change, share and host the code, as long as they keep the credit and give the source of their version, under the same licence, to everyone they share it with or serve it to over a network.
 
 ## Definition of done
 

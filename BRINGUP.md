@@ -342,7 +342,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [x] the datasheets named (gdd-site's SegaSonic IC17 part 2): AMD Am27C1024, publication 06780 Rev I, and Am27C020, publication 11507 Rev J. VPP is
       12.75 V ± 0.25 V, so minipro's 13 V is in range, 0.5 V under the 13.5 V maximum. The programming VCC is 6.25 V where minipro
       uses 6.5 V, under the 7.0 V maximum; the tolerance sits in a DC programming table the text she read doesn't hold, so that one
-      is unsettled [ ] step 6, the procedure card and pinout on the 7" (the datasheet is named now: build it or close it, hers to say).
+      is unsettled [x] step 6, the procedure card and pinout on the 7": skipped (the owner, 2026-12-22: "skip step 6").
       The laptop agent's runbook for the three chips (IC8 read, IC9 and IC17 burns): `docs/runbooks/2026-12-18-segasonic-chips.md`.
       **IC9 (2026-12-18):** the original EPR-15780C (TI TMS27C020) has a pin broken off, so IC9 gets the owner's blank AMD
       AM27C020-120DC. The profile `segasonic-ic9` is complete: `AM27C020@DIP32` (the part this T48 burned and verified on
@@ -364,7 +364,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       the owner, 2026-12-22: "I probably won't"). Not planned: her blank's part confirmed, the read checked for a dead pin (the
       runbook's Part 7b), the IC8 burn. The profile stays, unused.
       PHILOSOPHY.md's definition of done: the T48 runs are done, with their run folders and records, and the board has run
-      (2026-12-21); acceptance and step 6 are still open. The rest is met or doesn't apply (the note's last section).
+      (2026-12-21); acceptance is still open (step 6 skipped). The rest is met or doesn't apply (the note's last section).
       Tests: `test-dump.py` 124 (with the IC9, IC17 and IC8 profiles, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)

@@ -216,7 +216,9 @@ owner to test against it.
 - Board under test is external, always. BOARD POWER is a guarded rail — never
   auto-energize it.
 - **Never suggest wiring anything from the cabinet to the Pi.** The meter's optical
-  link is the only connection.
+  link is the only connection. One exception (the owner, 2026-12-22): the logic
+  analyzer's hooks on the board under test, in a powered machine. Treat its GND hook
+  as the Pi's ground and clip it on the board's logic ground first.
 - **The dashboard's only hardware writes are a T48 burn and a disk write** (WRITE,
   RESTORE, FORMAT), each armed at the Pi (a hold through Raspberry Pi Connect's screen
   sharing counts as the Pi's own screen), checked first and verified. sigrok loading

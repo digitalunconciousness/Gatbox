@@ -13,7 +13,8 @@ Her answers to the audit:
 - **Keep power manual.** Build steps 1 to 5.
 
 Step 6 (the IC17 procedure card and its pinout on the screen) waits until she names the AM27C1024 datasheet to take the pins from
-(hard rule 12).
+(hard rule 12). **Skipped (the owner, 2026-12-22),** after she named the datasheet (AMD Am27C1024, publication 06780 Rev I) and
+IC17 was burned and fitted without it.
 
 ## What was built
 

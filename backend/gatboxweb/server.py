@@ -699,6 +699,16 @@ def get_logic_sr(h, m, q):
             h.wfile.write(chunk)
 
 
+def get_logic_vcd(h, m, q):
+    """The capture as VCD (GTKWave, PulseView), with its signal names (?names=0 keeps D0 to D7): LOGIC v4a B1."""
+    logic.send_export(h, m["id"], "vcd", q)
+
+
+def get_logic_csv(h, m, q):
+    """The capture as CSV, one row per change (a spreadsheet, a script): LOGIC v4a B1."""
+    logic.send_export(h, m["id"], "csv", q)
+
+
 def api_disk_get(h, m, q):
     h.json(200, disk.status())
 
@@ -1324,6 +1334,8 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", api_logic_decode),
     ("GET", r"/api/logic/compare/(?P<id>[^/]+)", api_logic_compare),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", get_logic_sr),
+    ("GET", r"/logic/(?P<id>[^/]+)\.vcd", get_logic_vcd),
+    ("GET", r"/logic/(?P<id>[^/]+)\.csv", get_logic_csv),
     ("GET", r"/api/disk", api_disk_get),
     ("GET", r"/api/disk/images", api_disk_images),
     ("GET", r"/api/disk/record", api_disk_record),

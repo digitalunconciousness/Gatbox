@@ -1053,5 +1053,207 @@ class ReferenceOrder(unittest.TestCase):
         self.assertEqual(logic.reference_order([], "x", "p", "a"), [])
 
 
+
+# sigrok's VCD header as sigrok-cli 0.7.2 writes it, and a body with two lines at 1 MHz (100 ns per tick).
+VCD = """$date Tue Dec 22 07:13:47 2026 $end
+$version libsigrok 0.5.2 $end
+$comment
+  Acquisition with 3/8 channels at 1 MHz
+$end
+$timescale 100 ns $end
+$scope module libsigrok $end
+$var wire 1 ! D0 $end
+$var wire 1 " D1 $end
+$var wire 1 # D2 $end
+$upscope $end
+$enddefinitions $end
+#0 1! 0" 0#
+#10 0!
+#30 1"
+#30 1!
+#50
+""".splitlines(keepends=True)
+
+
+class Export(unittest.TestCase):
+    META = {"id": "20261222_000000", "machine": "widget-wars", "samplerate": 1_000_000, "samples": 5,
+            "created": "2026-12-22T01:02:03-06:00", "clock": "ntp", "channels": {"D0": "/WR", "D1": "gun x"}}
+
+    def test_created_in_utc(self):
+        self.assertEqual(logic.export_created("2026-12-22T01:02:03-06:00"), "2026-12-22T07:02:03Z")
+        self.assertEqual(logic.export_created("2026-12-22T01:02:03"), "2026-12-22T01:02:03 (no time zone recorded)")
+        self.assertEqual(logic.export_created(None), "not recorded")
+        self.assertEqual(logic.export_created("yesterday $end"), "yesterday end (as recorded)")
+
+    def test_vcd(self):
+        out = "".join(logic.export_vcd(VCD, self.META))
+        self.assertTrue(out.startswith("$date 2026-12-22T07:02:03Z $end\n$comment\n  GATBOX: an export of a LOGIC capture\n"))
+        self.assertNotIn("Tue Dec 22", out)                         # sigrok's local-time $date is gone
+        self.assertIn("  capture: 20261222_000000\n  machine: widget-wars\n", out)
+        self.assertIn("$var wire 1 ! /WR $end\n$var wire 1 \" gun_x $end\n$var wire 1 # D2 $end\n", out)
+        self.assertTrue(out.endswith("$enddefinitions $end\n#0 1! 0\" 0#\n#10 0!\n#30 1\"\n#30 1!\n#50\n"))
+        self.assertEqual(out.count("$comment"), 2)                  # GATBOX's, then sigrok's own
+        plain = "".join(logic.export_vcd(VCD, self.META, names=False))
+        self.assertIn("$var wire 1 ! D0 $end", plain)
+        self.assertIn("names: sigrok's channel ids D0 to D7", plain)
+
+    def test_vcd_names_stay_unique(self):
+        meta = dict(self.META, channels={"D0": "CLK", "D1": "clk", "D2": "D0"})
+        out = "".join(logic.export_vcd(VCD, meta))
+        self.assertIn("! CLK_D0 $end", out)
+        self.assertIn("\" clk_D1 $end", out)
+        self.assertIn("# D0 $end", out)
+
+    def test_csv(self):
+        rows = "".join(logic.export_csv(VCD, self.META)).splitlines()
+        head = [r for r in rows if r.startswith("#")]
+        body = [r for r in rows if not r.startswith("#")]
+        self.assertIn("# captured: 2026-12-22T07:02:03Z", head)
+        self.assertEqual(body, ["sample,time_s,/WR,gun_x,D2",
+                                "0,0.000000000,1,0,0",          # sample 0, where sigrok's own CSV says 1 µs
+                                "1,0.000001000,0,0,0",
+                                "3,0.000003000,1,1,0"])         # two changes at one time: one row
+        names0 = "".join(logic.export_csv(VCD, self.META, names=False)).splitlines()
+        self.assertIn("sample,time_s,D0,D1,D2", names0)
+
+    def test_csv_rate_from_vcd(self):
+        meta = dict(self.META, samplerate=None)
+        body = [r for r in "".join(logic.export_csv(VCD, meta)).splitlines() if not r.startswith("#")]
+        self.assertEqual(body[2], "1,0.000001000,0,0,0")
+
+    def test_short_said(self):
+        out = "".join(logic.export_vcd(VCD, dict(self.META, short="got 3 of 5 samples")))
+        self.assertIn("  SHORT: got 3 of 5 samples\n", out)
+
+    def test_broken_header(self):
+        with self.assertRaises(ValueError):
+            list(logic.export_csv(VCD[:5], self.META))
+
+
+class NextSteps(unittest.TestCase):
+    """v4a B4: every kind of finding the code can produce has a next step, in plain words, with its reason."""
+    KIND_RE = r'"((?:check|expect|readings|compare)_[a-z_]+|quiet|short|truncated|no_trigger)"'
+
+    def test_every_step_has_words_and_a_reason(self):
+        for kind, steps in logic.NEXT_STEPS.items():
+            self.assertTrue(steps, kind)
+            for do, why in steps:
+                self.assertTrue(do.strip() and why.strip(), kind)
+                self.assertNotIn("\u2014", do + why, kind)          # no em dashes in what the tab says
+
+    def test_every_kind_the_code_names_has_steps(self):
+        import re
+        src = ""
+        for f in ("backend/gatboxlib/logic.py", "tools/gatbox-logic"):
+            with open(os.path.join(REPO, f), encoding="utf-8") as fh:
+                src += fh.read()
+        named = set(re.findall(self.KIND_RE, src)) | {"expect_" + g for g in logic._GOT}
+        named -= {"check_spec"} | set(logic.THRESHOLDS)            # a function's name and the thresholds: not findings
+        named = {k for k in named if not k.endswith(("_source", "_source_text"))}   # summary fields, not findings
+        self.assertEqual(sorted(named - set(logic.NEXT_STEPS)), [])
+        self.assertEqual(sorted(set(logic.NEXT_STEPS) - named), [])   # and nothing in the table that nothing produces
+
+    def test_annotate(self):
+        defs = [{"a": "/WR", "fail_hint": "suspect the ADC"}, {"a": "/RD", "none_hint": "no /RD"}, {"a": "/X"}, {}, {}]
+        summ = {"meta": {"short": "got 3 of 5"}, "quiet": True, "truncated": True,
+                "checks": [{"a_count": 5, "fail": 2, "warn": 0}, {"a_count": 0}, {"not_clipped": ["/X"]},
+                           {"a_count": 5, "fail": 0, "warn": 1}, {"a_count": 5, "fail": 0, "warn": 0, "pass": 5}],
+                "issues": [{"signal": "/CS", "got": "high", "want": "low"}, {"signal": "DB1", "got": "low", "want": "moves"}],
+                "readings": [{"flags": ["ALL ZERO"], "bits": [{"signal": "DB0", "stuck": 0}]},
+                             {"flags": [], "bits": [{"signal": "DB0", "stuck": None}, {"signal": "DB3", "stuck": 1}],
+                              "partial": True, "missing": [{"signal": "DB7", "weight": 128}]},
+                             {"error": "no reference edge", "ref": "/RD", "flags": [], "bits": []},
+                             {"flags": [], "bits": []}]}
+        logic.annotate(summ, defs)
+        c = summ["checks"]
+        self.assertEqual([x["kind"] for x in c], ["check_fail", "check_none", "check_not_clipped", "check_slow", None])
+        self.assertEqual(c[0]["next"][0]["do"], "suspect the ADC")          # the preset's own words first
+        self.assertEqual(c[1]["next"][0]["do"], "no /RD")
+        self.assertIn("/RD", c[1]["next"][1]["do"])
+        self.assertIn("/X", c[2]["next"][0]["do"])
+        self.assertEqual(c[4]["next"], [])                                  # a PASS: nothing to do
+        self.assertEqual([x["kind"] for x in summ["issues"]], ["expect_high", "expect_low"])
+        self.assertIn("/CS", summ["issues"][0]["next"][0]["do"])
+        r = summ["readings"]
+        self.assertIn("/RD", r[0]["next"][0]["do"])                         # ALL ZERO: the chip's /RD and /CS first
+        self.assertIn("DB3", r[1]["next"][0]["do"])                         # the stuck bit, then the missing one
+        self.assertIn("DB7", r[1]["next"][-1]["do"])
+        self.assertTrue(r[2]["next"])
+        self.assertEqual(r[3]["next"], [])
+        self.assertEqual(sorted(summ["next"]), ["quiet", "short", "truncated"])
+
+    def test_a_preset_can_put_its_own_words_first(self):
+        pr = {"next": {"expect_high": [{"do": "Check J4's ribbon.", "why": "This board's lines come through it."}]}}
+        steps = logic.next_steps("expect_high", pr, signal="/CS")
+        self.assertEqual(steps[0], {"do": "Check J4's ribbon.", "why": "This board's lines come through it."})
+        self.assertIn("/CS", steps[1]["do"])
+
+    def test_compare_findings_say_what_next(self):
+        this = {"meta": {"preset": "p"}, "channels": {}, "lines": {}, "checks": [], "readings": []}
+        ref = {"meta": {"preset": "q"}, "channels": {}, "lines": {}, "checks": [], "readings": []}
+        out = logic.compare(this, ref)
+        self.assertTrue(out["findings"])
+        for f in out["findings"]:
+            self.assertIn(f["kind"], logic.NEXT_STEPS)
+            self.assertTrue(f["next"])
+
+
+class Sources(unittest.TestCase):
+    """v4a B3: every limit says where it came from: a datasheet, a measurement, or a GATBOX default said to be one."""
+
+    def test_every_preset_limit_has_a_source(self):
+        presets = logicio.load_presets(os.path.join(REPO, "data/gatbox-logic-presets.json"))
+        problems = []
+        for pid, p in presets.items():
+            for c in p.get("checks") or []:
+                why = logic.source_problem(c.get("source"))
+                if why:
+                    problems.append("%s check %r: %s" % (pid, c.get("name"), why))
+            if p.get("expect"):
+                why = logic.source_problem(p.get("expect_source"))
+                if why:
+                    problems.append("%s expectations: %s" % (pid, why))
+            for r in p.get("readings") or []:
+                why = logic.source_problem(r.get("source"))
+                if why:
+                    problems.append("%s readings %r: %s" % (pid, r.get("name"), why))
+        self.assertEqual(problems, [])
+
+    def test_a_timed_check_cites_a_datasheet_or_a_measurement(self):
+        presets = logicio.load_presets(os.path.join(REPO, "data/gatbox-logic-presets.json"))
+        for pid, p in presets.items():
+            for c in p.get("checks") or []:
+                if c.get("max_us") is not None or c.get("warn_us") is not None:
+                    self.assertIn(c["source"]["kind"], ("datasheet", "field"), "%s %s" % (pid, c.get("name")))
+
+    def test_every_gatbox_threshold_has_a_source(self):
+        for table in (logic.THRESHOLDS, logicio.THRESHOLDS):
+            for k, t in table.items():
+                self.assertIsNone(logic.source_problem(t.get("source")), k)
+                self.assertIn("value", t, k)
+
+    def test_plain_words(self):
+        self.assertEqual(logic.source_text({"kind": "datasheet", "doc": "TI SNAS523D", "rev": "March 2013", "page": 4,
+                                            "item": "tC"}), "from TI SNAS523D (March 2013), page 4: tC")
+        self.assertIn("page not recorded yet", logic.source_text({"kind": "datasheet", "doc": "d", "rev": "r", "page": None,
+                                                                  "item": "i"}))
+        self.assertEqual(logic.source_text({"kind": "field", "date": "2026-12-09", "capture": "20261209_1", "machine": "widget-wars"}),
+                         "measured on widget-wars, 2026-12-09, capture 20261209_1")
+        self.assertEqual(logic.source_text({"kind": "gatbox", "why": "two at least"}), "a GATBOX default: two at least")
+        self.assertIsNone(logic.source_text(None))
+        self.assertEqual(logic.source_problem({"kind": "field", "date": "2026-12-09"}),
+                         "a field source needs a date and a capture or a record")
+
+    def test_results_carry_their_source(self):
+        pr = {"checks": [{"name": "c", "source": {"kind": "gatbox", "why": "w"}}],
+              "expect_source": {"kind": "gatbox", "why": "e"},
+              "readings": [{"name": "r", "source": {"kind": "gatbox", "why": "x"}}]}
+        summ = {"meta": {}, "checks": [{"name": "c", "a_count": 1, "pass": 1}], "readings": [{"name": "r", "flags": [], "bits": []}]}
+        logic.annotate(summ, [{"name": "c"}], pr)                # an older sidecar's check: the preset's source
+        self.assertEqual(summ["checks"][0]["source_text"], "a GATBOX default: w")
+        self.assertEqual(summ["expect_source_text"], "a GATBOX default: e")
+        self.assertEqual(summ["readings"][0]["source_text"], "a GATBOX default: x")
+        self.assertIn("25 %", logic.compare({}, {})["limit_text"])
+
 if __name__ == "__main__":
     unittest.main()

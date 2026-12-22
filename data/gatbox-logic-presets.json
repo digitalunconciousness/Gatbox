@@ -37,7 +37,14 @@
         "max_us": 60,
         "why": "Datasheet conversion time (TI ADC0844/ADC0848 datasheet SNAS523D, revised March 2013, page 4, tC): 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range (design limits are not 100 % tested). With /CS clipped, only /WR strobes with /CS low count, so a shared bus strobe doesn't flood it.",
         "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V or VREF, or the /INTR hook. A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
-        "none_hint": "No /WR rise (with /CS low, when /CS is clipped): the CPU isn't starting conversions (look upstream: decoder, CPU side), or a hook is off its leg. A strobe can rest LOW for long stretches, so a short capture can miss a burst."
+        "none_hint": "No /WR rise (with /CS low, when /CS is clipped): the CPU isn't starting conversions (look upstream: decoder, CPU side), or a hook is off its leg. A strobe can rest LOW for long stretches, so a short capture can miss a burst.",
+        "source": {
+          "kind": "datasheet",
+          "doc": "TI ADC0844/ADC0848 datasheet SNAS523D",
+          "rev": "revised March 2013",
+          "page": 4,
+          "item": "tC, conversion time: 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range"
+        }
       },
       {
         "name": "Result read: /INTR ↓ → /RD ↓",
@@ -55,7 +62,11 @@
         "max_us": null,
         "why": "Each finished conversion should be read (/RD low, with /CS low when /CS is clipped) before the next one finishes.",
         "fail_hint": "Conversions finish but aren't read: look at the /RD decode and the CPU side.",
-        "none_hint": "/INTR never falls, so there is nothing to read. See the check above."
+        "none_hint": "/INTR never falls, so there is nothing to read. See the check above.",
+        "source": {
+          "kind": "gatbox",
+          "why": "A GATBOX rule: each finished conversion is read before the next one finishes. No time limit."
+        }
       }
     ],
     "readings": [
@@ -99,7 +110,14 @@
           }
         ],
         "slots": null,
-        "why": "The ADC drives DB0 to DB7 while /RD is LOW: each value is the last sample before /RD rises. With only DB0 to DB3 clipped, it is the low four bits."
+        "why": "The ADC drives DB0 to DB7 while /RD is LOW: each value is the last sample before /RD rises. With only DB0 to DB3 clipped, it is the low four bits.",
+        "source": {
+          "kind": "datasheet",
+          "doc": "TI ADC0844/ADC0848 datasheet SNAS523D",
+          "rev": "revised March 2013",
+          "page": null,
+          "item": "the read cycle: DB0 to DB7 driven while /RD is LOW"
+        }
       },
       {
         "name": "Channel select",
@@ -125,10 +143,21 @@
           }
         ],
         "slots": null,
-        "why": "MA0 to MA3 share DB0 to DB3 and latch when /WR rises: the input the CPU asked the multiplexer for."
+        "why": "MA0 to MA3 share DB0 to DB3 and latch when /WR rises: the input the CPU asked the multiplexer for.",
+        "source": {
+          "kind": "datasheet",
+          "doc": "TI ADC0844/ADC0848 datasheet SNAS523D",
+          "rev": "revised March 2013",
+          "page": null,
+          "item": "MA0 to MA3 share DB0 to DB3 and latch on /WR's rise"
+        }
       }
     ],
-    "decoder": ""
+    "decoder": "",
+    "expect_source": {
+      "kind": "gatbox",
+      "why": "How a running game uses the chip: it starts conversions (/WR), the chip says each is done (/INTR), and the game reads it (/RD)."
+    }
   },
   "adc0844-t2": {
     "name": "ADC0844 handshake, T2 gun board",
@@ -171,7 +200,14 @@
         "max_us": 60,
         "why": "Datasheet conversion time (TI ADC0844/ADC0848 datasheet SNAS523D, revised March 2013, page 4, tC): 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range (design limits are not 100 % tested). On a working T2 board /INTR falls 28 to 31.3 µs after /WR rises.",
         "fail_hint": "/WR rises but /INTR doesn't fall in time: suspect the ADC, its +5 V (pin 20) or VREF (pin 8), or the /INTR hook (pin 18). A loose hook reads HIGH whatever the line does. Reseat the hook and capture again before blaming the chip.",
-        "none_hint": "No /WR rise: the CPU isn't starting conversions, or the /WR hook (pin 19) is off its leg. A working board starts a burst of four every 18.3 ms."
+        "none_hint": "No /WR rise: the CPU isn't starting conversions, or the /WR hook (pin 19) is off its leg. A working board starts a burst of four every 18.3 ms.",
+        "source": {
+          "kind": "datasheet",
+          "doc": "TI ADC0844/ADC0848 datasheet SNAS523D",
+          "rev": "revised March 2013",
+          "page": 4,
+          "item": "tC, conversion time: 30 µs typical, 40 µs tested limit at 25 °C, 60 µs design limit over the full temperature range"
+        }
       },
       {
         "name": "Result read: /INTR ↓ → /RD ↓",
@@ -189,11 +225,23 @@
         "max_us": null,
         "why": "Each finished conversion is read: on a working T2 board /RD falls about 47 µs after /INTR.",
         "fail_hint": "Conversions finish but /RD doesn't follow: look at the /RD decode and the CPU side, or the /RD hook (pin 1).",
-        "none_hint": "/INTR never falls, so there is nothing to read. See the check above."
+        "none_hint": "/INTR never falls, so there is nothing to read. See the check above.",
+        "source": {
+          "kind": "gatbox",
+          "why": "A GATBOX rule: each finished conversion is read before the next one finishes. No time limit."
+        }
       }
     ],
     "readings": [],
-    "decoder": ""
+    "decoder": "",
+    "expect_source": {
+      "kind": "field",
+      "record": "the T2 troubleshooting record",
+      "date": "2026-12-09",
+      "machine": null,
+      "capture": null,
+      "what": "On a working T2 board /CS sits LOW and /WR, /RD and /INTR move."
+    }
   },
   "adc0844-t2-readings": {
     "name": "ADC0844 readings, T2 gun board",
@@ -282,10 +330,26 @@
             "Gun 2 Y"
           ]
         },
-        "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms."
+        "why": "The result is on the bus while /RD is LOW and /WR is HIGH, 77 to 109 µs into each cycle on a working board. When /WR falls, U1 drives DB0 to DB3 with the next input's setting, so each value is the last sample before that fall. Four readings a burst, a burst every 18.3 ms.",
+        "source": {
+          "kind": "field",
+          "record": "the T2 troubleshooting record",
+          "date": "2026-12-09",
+          "machine": null,
+          "capture": null,
+          "what": "The result is on the bus 77 to 109 µs into each cycle; four readings a burst, a burst every 18.3 ms."
+        }
       }
     ],
-    "decoder": ""
+    "decoder": "",
+    "expect_source": {
+      "kind": "field",
+      "record": "the T2 troubleshooting record",
+      "date": "2026-12-09",
+      "machine": null,
+      "capture": null,
+      "what": "On a working T2 board /WR moves, and DB1 to DB7 move while the guns sweep."
+    }
   },
   "i2c": {
     "name": "I2C bus",

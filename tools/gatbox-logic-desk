@@ -90,6 +90,8 @@ ROUTES = [
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", "decode"),
     ("GET", r"/api/logic/compare/(?P<id>[^/]+)", "compare"),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", "sr"),
+    ("GET", r"/logic/(?P<id>[^/]+)\.vcd", "vcd"),
+    ("GET", r"/logic/(?P<id>[^/]+)\.csv", "csv"),
 ]
 
 
@@ -210,6 +212,12 @@ def make_handler(args):
             with open(p, "rb") as f:
                 self.send(200, f.read(), "application/octet-stream",
                           [("Content-Disposition", 'attachment; filename="%s.sr"' % m["id"])])
+
+        def r_vcd(self, m, q):
+            logic.send_export(self, m["id"], "vcd", q)
+
+        def r_csv(self, m, q):
+            logic.send_export(self, m["id"], "csv", q)
     return H
 
 

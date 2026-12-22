@@ -285,14 +285,18 @@ def summary(cid):
     parts = logicio.preset_parts(m)
     lines = L.line_states(cap)
     at = L.trigger_point(cap, m.get("trigger"))
-    return {"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
+    try:
+        pr = logicio.load_presets().get(m.get("preset") or "") or {}
+    except (OSError, ValueError):
+        pr = {}
+    return L.annotate({"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
             "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
             "checks": L.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
             "readings": L.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
             "pins": parts["pins"], "expect": parts["expect"],
             "lines": lines, "issues": L.expectations(lines, names, parts["expect"]),
             "quiet": not any(v["state"] == "moving" for v in lines.values()),
-            "truncated": cap.truncated, "max_edges": MAX_EDGES}
+            "truncated": cap.truncated, "max_edges": MAX_EDGES}, m.get("checks"), pr)
 
 
 def view(cid, q):
@@ -359,6 +363,42 @@ def archived():
         return None
     caps = st.get("captures") if isinstance(st.get("captures"), dict) else {}
     return {cid: True for cid, c in caps.items() if isinstance(c, dict) and c.get("stored")}
+
+
+def send_export(h, cid, fmt, q):
+    """GET /logic/<id>.vcd and /logic/<id>.csv (v4a B1): the capture as text, streamed from sigrok-cli, with the signal
+    names (?names=0: sigrok's D0 to D7). A read, so a phone may have it. The first part is read before the headers go out,
+    so a capture sigrok can't open is an error page, not an empty file. gatbox-web and the desk tool both send it here."""
+    sr = _find(cid)[1]
+    meta = logicio.read_meta(cid, config.LOGIC)
+    names = (q.get("names") or ["1"])[0] not in ("0", "no", "false")
+    it = logicio.export(sr, meta, fmt, names)
+    first = []
+    try:
+        for chunk in it:
+            first.append(chunk)
+            if len(first) >= 64:
+                break
+    except RuntimeError as e:
+        raise Bad(500, str(e))
+    h.send_response(200)
+    h.send_header("Content-Type", logicio.EXPORTS[fmt])
+    h.send_header("Content-Disposition", f'attachment; filename="{cid}.{fmt}"')
+    h.send_header("X-Content-Type-Options", "nosniff")
+    h.send_header("Cache-Control", "no-cache")
+    h.end_headers()
+    buf = "".join(first)
+    try:
+        for chunk in it:
+            buf += chunk
+            if len(buf) >= 1 << 16:
+                h.wfile.write(buf.encode())
+                buf = ""
+        h.wfile.write(buf.encode())
+    except RuntimeError:
+        pass                    # the headers went out already: the file ends where sigrok-cli stopped
+    finally:
+        it.close()
 
 
 def sr_path(cid):

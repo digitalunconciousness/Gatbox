@@ -153,7 +153,7 @@ def clean_channels(ch):
     return out
 
 
-PRESET_COPIES = ("checks", "readings", "pins", "expect")     # what a capture's sidecar keeps of its preset
+PRESET_COPIES = ("checks", "readings", "pins", "expect", "expect_source")   # what a capture's sidecar keeps of its preset
 
 
 def from_preset(pr):
@@ -274,6 +274,19 @@ def load_presets(path=None):
 # CLIP CHECK (C6): a short capture that isn't kept, to see which hooks are on something before the real one.
 CLIPCHECK_RATE, CLIPCHECK_MS = 4_000_000, 100
 CLIPCHECK_FRESH_S = 600       # a clip check this recent goes into the next capture's sidecar (the owner's Q2)
+
+# Where each of the job's limits comes from (v4a B3), in logic.source_text's kinds. tests/test_logic.py checks them.
+THRESHOLDS = {
+    "max_ms": {"value": MAX_MS, "source": {
+        "kind": "field", "date": "2026-12-09", "record": "LOGIC v2's Task 0 on the Pi (BRINGUP.md)",
+        "what": "written to /tmp, every rate up to 16 MHz came back whole at 10 s, and 24 MHz at 2 s"}},
+    "clipcheck": {"value": (CLIPCHECK_RATE, CLIPCHECK_MS), "source": {
+        "kind": "gatbox", "why": "100 ms at 4 MHz: long enough to see a strobe that runs every few ms, short enough to "
+                                 "answer at once."}},
+    "clipcheck_fresh_s": {"value": CLIPCHECK_FRESH_S, "source": {
+        "kind": "gatbox", "why": "a CLIP CHECK from the last 10 minutes goes into the next capture's sidecar (the "
+                                 "owner's answer to LOGIC v2's Q2)."}},
+}
 
 
 # ------------------------------------------------------------------------------------------------ .sr files
@@ -435,6 +448,38 @@ def vcd(sr_path):
     """A running `sigrok-cli -i <file> -O vcd`: read .stdout line by line (logic.parse_vcd), then finish()."""
     return subprocess.Popen([SIGROK, "-i", sr_path, "-O", "vcd"], stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, env=_env())
+
+
+EXPORTS = {"vcd": "text/plain; charset=utf-8", "csv": "text/csv; charset=utf-8"}    # LOGIC v4a B1
+
+
+def export(sr_path, meta, fmt, names=True, timeout=120):
+    """A capture as VCD or CSV (logic.export_vcd / export_csv), text a line at a time, from a running sigrok-cli: never
+    held in memory, whatever its size. Raises RuntimeError when sigrok-cli fails, at the start or part-way through."""
+    if fmt not in EXPORTS:
+        raise ValueError("export as vcd or csv")
+    p = vcd(sr_path)
+    ok, bad = False, None
+    try:
+        if fmt == "vcd":
+            yield from logic.export_vcd(p.stdout, meta, names)
+        else:
+            yield from logic.export_csv(p.stdout, meta, names, samplerate=meta.get("samplerate"))
+        ok = True
+    except ValueError as e:
+        bad = str(e)
+    finally:
+        if p.poll() is None and not ok:
+            p.kill()                                  # the reader stopped (an error, or the download was cancelled)
+        p.stdout.close()
+        err = p.stderr.read()
+        p.stderr.close()
+        p.wait(timeout)
+    if p.returncode != 0 and (ok or bad):         # sigrok's own words first: they say why its output stopped
+        raise RuntimeError("sigrok-cli couldn't read %s: %s" % (os.path.basename(sr_path),
+                                                                 clean_err(err) or "exit %s" % p.returncode))
+    if bad:
+        raise RuntimeError("sigrok-cli's VCD for %s didn't read: %s" % (os.path.basename(sr_path), bad))
 
 
 def load(sr_path, samplerate=None, max_edges=None, timeout=120):

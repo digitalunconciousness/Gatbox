@@ -169,6 +169,12 @@ def main():
               [(r["name"], r["error"], r["n"]) for r in s["readings"]]
               == [("Result", "no data line is clipped", 0), ("Channel select", "no data line is clipped", 0)]
               and s["expect"]["/WR"] == "moves" and s["pins"] == {})
+        c0 = s["checks"][0]
+        check("v4a: the FAIL's next steps, the preset's own words first, then the table's; the limit's source in words",
+              c0["kind"] == "check_fail" and c0["next"][0]["why"] == "" and len(c0["next"]) >= 2
+              and "SNAS523D" in (c0.get("source_text") or "") and "page 4" in c0["source_text"])
+        check("... the stuck line's next step names it, and the expectations say where they come from",
+              "/INTR" in s["issues"][0]["next"][0]["do"] and s["expect_source_text"].startswith("a GATBOX default"))
         code, s, _ = call("GET", f"/api/logic/capture/{FLAT}")
         check("not one edge anywhere: quiet (the tab's banner: board off, or every hook off?)",
               code == 200 and s["quiet"] is True and {v["state"] for v in s["lines"].values()} == {"low", "high"})
@@ -217,6 +223,35 @@ def main():
               [call("GET", f"/logic/{x}.sr", raw=True)[0] for x in ("20260101_000000_out", "..%2Fx", "20991231_000000")]
               == [404, 400, 404])
 
+        print("EXPORT: VCD and CSV (v4a B1):")
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.vcd", raw=True)
+        txt = body.decode() if code == 200 else ""
+        check("VCD: an attachment, the capture's UTC time for $date, a $comment naming the capture",
+              code == 200 and f'filename="{CYC_OK}.vcd"' in hd.get("Content-Disposition", "")
+              and txt.startswith("$date 2026-12-09T00:00:00 (no time zone recorded) $end") and f"capture: {CYC_OK}" in txt
+              and "machine: widget-wars" in txt)
+        check("... the signal names in the $var lines, sigrok's body as it was", "$var wire 1 ! /WR $end" in txt
+              and "$var wire 1 ( DB7 $end" in txt and "\n#0 1! 1\" 1# 1$ 1% 1& 1' 1(\n" in txt)
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.vcd?names=0", raw=True)
+        check("?names=0 keeps D0 to D7", code == 200 and b"$var wire 1 ! D0 $end" in body and b"/WR" not in body)
+        code, body, hd = call("GET", f"/logic/{CYC_OK}.csv", raw=True)
+        rows = [r for r in body.decode().splitlines() if not r.startswith("#")] if code == 200 else []
+        check("CSV: a header row of the names, then the first row at sample 0 (sigrok's own CSV says 1 sample late)",
+              code == 200 and hd.get("Content-Type", "").startswith("text/csv")
+              and rows[:3] == ["sample,time_s,/WR,DB1,DB2,DB3,DB4,DB5,DB6,DB7", "0,0.000000000,1,1,1,1,1,1,1,1",
+                               "58,0.000014500,1,0,0,1,1,1,0,0"])
+        check("... one row per change: as many rows as the VCD has times with a change", len(rows) - 1 == sum(
+            1 for l in txt.splitlines() if l.startswith("#") and len(l.split()) > 1))
+        bad = os.path.join(ROOT, "_unassigned", "20261222_000000_damaged.sr")
+        open(bad, "wb").write(b"not a capture")
+        code, d, _ = call("GET", "/logic/20261222_000000_damaged.csv")
+        os.unlink(bad)
+        check("a file sigrok can't read: an error with sigrok's own words, not an empty download",
+              code == 500 and "sigrok-cli couldn't read" in d.get("error", ""))
+        check("a link out of the archive, a bad id, an unknown id: never exported",
+              [call("GET", f"/logic/{x}.{e}", raw=True)[0] for x in ("20260101_000000_out", "..%2Fx", "20991231_000000")
+               for e in ("vcd", "csv")] == [404, 404, 400, 400, 404, 404])
+
         print("KNOWN GOOD, COMPARE and a capture's RECORD (v3):")
         code, c, _ = call("GET", f"/api/logic/compare/{CYC_DEAD}")
         check("no known-good capture yet: nothing to compare with", code == 200 and c == {"ref": None, "refs": [], "result": None})
@@ -259,6 +294,7 @@ def main():
               and cap.get("Archive", {}).get("value") == "not on the archive yet"
               and str(cap.get("Trigger", {}).get("value", "")).startswith("none"))
         check("... and the bench's blanks are blanks", all(r["value"] is None for r in secs.get("ON THE BENCH", {}).values()))
+        check("... and READINGS says how each set is read, and where that comes from", "  Read as" in secs.get("READINGS", {}))
         code, rec, _ = call("GET", f"/api/record?kind=logic&id={CYC_OK}")
         kg = {r["label"]: r for x in rec.get("sections", []) if x["title"] == "KNOWN GOOD" for r in x["rows"]}
         check("the known-good capture's own record says it is the reference", code == 200 and any(

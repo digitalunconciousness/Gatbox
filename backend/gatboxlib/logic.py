@@ -11,13 +11,18 @@ checkout (tools/gatbox-logic-desk). Keep it free of I/O beyond the text it is ha
 free of anything that isn't in the Python standard library.
 """
 
+import csv
+import datetime
+import io
+import re
 from array import array
 from bisect import bisect_left, bisect_right
 
 __all__ = [
     "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
     "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS", "readings", "run_readings",
-    "line_states", "expectations",
+    "line_states", "expectations", "export_facts", "export_vcd", "export_csv", "NEXT_STEPS", "next_steps",
+    "annotate", "THRESHOLDS", "source_text", "source_problem",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -169,6 +174,452 @@ def _parse_rate(s):
     if len(parts) == 2 and parts[1] in mult:
         return float(parts[0]) * mult[parts[1]]
     return None
+
+
+# ------------------------------------------------------------------------------------------------ sources (v4a B3)
+# Every limit the tab judges by says where it came from, in one of three kinds:
+#   {"kind": "datasheet", "doc", "rev", "page", "item"}: a datasheet the owner named (rule 12); page None until read;
+#   {"kind": "field", "date", "capture" or "record", "machine"?, "what"?}: measured on a known-good board or on the Pi;
+#   {"kind": "gatbox", "why"}: a GATBOX default, and said to be one.
+# tests/test_logic.py fails on a preset limit or a GATBOX threshold without one.
+SOURCE_KINDS = ("datasheet", "field", "gatbox")
+
+
+def source_problem(src):
+    """None when src is a whole source, else what it lacks (the test's words)."""
+    if not isinstance(src, dict) or src.get("kind") not in SOURCE_KINDS:
+        return "no source, or a source of no known kind"
+    k = src["kind"]
+    if k == "datasheet" and not (src.get("doc") and src.get("rev") and src.get("item")):
+        return "a datasheet source needs doc, rev and item"
+    if k == "field" and not (src.get("date") and (src.get("capture") or src.get("record"))):
+        return "a field source needs a date and a capture or a record"
+    if k == "gatbox" and not src.get("why"):
+        return "a GATBOX default needs its why"
+    return None
+
+
+def source_text(src):
+    """A source in plain words, for under a result and on the RECORD. None for no source."""
+    if not isinstance(src, dict):
+        return None
+    k = src.get("kind")
+    if k == "datasheet":
+        page = "page %s" % src["page"] if src.get("page") else "page not recorded yet"
+        return "from %s (%s), %s: %s" % (src.get("doc"), src.get("rev"), page, src.get("item"))
+    if k == "field":
+        where = "capture %s" % src["capture"] if src.get("capture") else src.get("record") or "a field measurement"
+        on = " on %s" % src["machine"] if src.get("machine") else ""
+        return "measured%s, %s, %s" % (on, src.get("date"), where) + (": %s" % src["what"] if src.get("what") else "")
+    if k == "gatbox":
+        return "a GATBOX default: %s" % src.get("why")
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ next steps (v4a B4)
+# Every kind of finding the tab shows, and what to check next, in the order to check it, each with its reason. The
+# guided layer shows the first step and MORE shows the rest. A preset may put its own words first for its own lines (a
+# check's fail_hint and none_hint, or a preset's "next": {kind: [{do, why}]}). {signal} is the line the finding is about.
+# tests/test_logic.py fails on a kind the code can produce that has no steps here.
+NEXT_STEPS = {
+    # CHECKS
+    "check_fail": [
+        ("Jump to the first FAIL and look at both lines there.",
+         "A late edge and a missing one point at different faults: a slow chip, or one that never finished."),
+        ("Check the chip's clock and its supply.",
+         "A chip runs slow or stops when its clock or its supply is off."),
+        ("COMPARE with a known-good board's capture, if you have one.",
+         "It says whether this board is different from a working one, not just from the datasheet."),
+    ],
+    "check_slow": [
+        ("COMPARE with a known-good board's capture.",
+         "Slow but inside the design limit can be normal for this board. A working board shows what normal is."),
+        ("Let the board warm up and capture again.",
+         "The tested limit is at 25 °C. A chip gets slower as it gets hotter."),
+    ],
+    "check_none": [
+        ("Check the hook on {signal}, then that the board is running.",
+         "With no start edge there is nothing to time: the line didn't move, or the hook isn't on it."),
+        ("Run CLIP CHECK.",
+         "It shows which hooks see a moving line in 100 ms."),
+    ],
+    "check_not_clipped": [
+        ("Clip {signal} and name its channel in the CLIP MAP.",
+         "A check is judged on the lines its signals are named on. No line has that name in this capture."),
+    ],
+    "check_error": [
+        ("Clip {signal} and capture again.",
+         "This check needs a line the capture doesn't have."),
+    ],
+    # the lines against what the signal expects (a capture's, or CLIP CHECK's)
+    "expect_high": [
+        ("Reseat the hook on {signal}'s pin and capture again.",
+         "This analyzer reads a loose hook HIGH whatever the line does."),
+        ("If the hook is on the pin, meter the pin with the board running.",
+         "A line held HIGH on a running board is a stuck output or a pull-up with nothing driving it."),
+    ],
+    "expect_low": [
+        ("Check the hook is on {signal}'s pin and not on a ground pin.",
+         "A hook on ground, or on a line that is held LOW, reads LOW."),
+        ("Check the board is running: power, and out of reset.",
+         "A board held in reset keeps its strobes still."),
+    ],
+    "expect_moving": [
+        ("Check the hook is on {signal}'s pin and not on the pin beside it.",
+         "A line that should sit still but moves is most often a hook one pin over."),
+    ],
+    "quiet": [
+        ("Check the board has power and is out of reset.",
+         "Not one edge on any line: nothing moved, or nothing reached the analyzer."),
+        ("Check the GND hook is on the board's logic ground.",
+         "Without a common ground the analyzer can't read the board's levels."),
+        ("Run CLIP CHECK.",
+         "It shows which hooks see a moving line, before the next capture."),
+    ],
+    "short": [
+        ("Capture again.",
+         "sigrok-cli stopped early. The file holds the part it got, and its timing can be trusted."),
+        ("If it keeps happening, lower the rate or shorten the capture.",
+         "At the top rate the Pi keeps up for 2 s at most."),
+    ],
+    "no_trigger": [
+        ("Run CLIP CHECK to see whether {signal} moves at all.",
+         "The capture waits for that edge. If the line never moves, it waits forever."),
+        ("Check the trigger's edge, or capture without the trigger.",
+         "A line that only rises won't fire a trigger on its fall."),
+    ],
+    "truncated": [
+        ("Open the .sr in PulseView for the rest.",
+         "The tab reads the first part of a busy capture. The file holds all of it."),
+        ("Or capture again, shorter.",
+         "A shorter capture of the same lines fits whole."),
+    ],
+    # READINGS
+    "readings_all_zero": [
+        ("Check the chip's /RD and /CS hooks, then that it drives the bus.",
+         "Every bit 0 at every read: the chip wasn't driving the bus when it was read."),
+        ("Check the data hooks are on the data pins.",
+         "Hooks on ground pins read 0."),
+    ],
+    "readings_all_ones": [
+        ("Reseat the data hooks.",
+         "This analyzer reads a loose hook HIGH. Every bit 1 is most often hooks off."),
+        ("If they're on, check that the chip drives the bus when it's read.",
+         "An undriven bus with pull-ups reads all 1s."),
+    ],
+    "readings_no_change": [
+        ("Move the input during the capture (aim the gun), or take SWEEP off this capture.",
+         "SWEEP says the inputs moved. A slot that never changed while they did points at that input."),
+        ("If it was moving, check that input's wiring to the chip.",
+         "The chip reads what its input pin gets."),
+    ],
+    "readings_stuck_bit": [
+        ("Reseat {signal}'s hook and capture again.",
+         "One bit that never changes while the others do is most often a hook off."),
+        ("If the hook is on, check {signal} between the chip and the bus.",
+         "A data line shorted to ground or to 5 V holds one value."),
+    ],
+    "readings_partial": [
+        ("Clip {signal} for the whole value.",
+         "A bit that isn't clipped leaves the value short by its weight."),
+    ],
+    "readings_error": [
+        ("Clip and name the lines this set reads.",
+         "READINGS needs its reference line and at least one data line."),
+    ],
+    # COMPARE, against a known-good board's capture
+    "compare_line": [
+        ("Check {signal}'s hook first, then the line itself.",
+         "A line that moves on the good board and sits still here is the biggest difference there is."),
+    ],
+    "compare_rate": [
+        ("Check what drives {signal}: its clock, or the chip that sends it.",
+         "The same line at a different rate is a different clock or a different program."),
+    ],
+    "compare_check_fail": [
+        ("Jump to the first FAIL here and look at both lines.",
+         "It passes on the good board, so this board's chip or its wiring is the difference."),
+    ],
+    "compare_check_slow": [
+        ("Check the chip's clock and its supply.",
+         "The same check takes longer here than on the good board."),
+    ],
+    "compare_reading_flag": [
+        ("Check the chip's /RD and /CS, then its data hooks.",
+         "The good board's readings aren't flagged, so the difference is on this board or its clips."),
+    ],
+    "compare_reading_stuck": [
+        ("Reseat {signal}'s hook, then check the line.",
+         "It changes on the good board and never here."),
+    ],
+    "compare_info": [
+        ("Clip the same lines as the known-good capture, with the same preset.",
+         "COMPARE matches lines by signal name. What isn't on both isn't compared."),
+    ],
+    "compare_fails_both": [
+        ("Check the known-good mark is on a capture of a working board.",
+         "It fails there too, so either that board wasn't good or the limit doesn't fit this board."),
+    ],
+}
+FINDING_KINDS = frozenset(NEXT_STEPS)
+
+
+def next_steps(kind, preset=None, first=None, signal=None):
+    """The steps for a kind of finding: [{do, why}], the preset's own words first. KeyError on a kind with none: the
+    test catches that before anyone sees a finding with no next step."""
+    steps = [{"do": d, "why": w} for d, w in NEXT_STEPS[kind]]
+    own = ((preset or {}).get("next") or {}).get(kind) if isinstance(preset, dict) else None
+    if own:
+        steps = [{"do": str(x.get("do") or ""), "why": str(x.get("why") or "")} for x in own if x.get("do")] + steps
+    if first:
+        steps = [{"do": first, "why": ""}] + steps
+    sig = signal or "the line"
+    return [{"do": x["do"].replace("{signal}", sig), "why": x["why"].replace("{signal}", sig)} for x in steps]
+
+
+def _first_missing(r):
+    for k in ("not_clipped", "missing", "ambiguous"):
+        v = r.get(k)
+        if v:
+            return v[0] if isinstance(v[0], str) else v[0].get("signal")
+    return None
+
+
+def annotate(summ, defs=None, preset=None):
+    """Next steps on every finding of a capture's summary (gatboxweb.logic.summary's shape), in place:
+    each check, issue and READINGS set gets 'next' ([] when there is nothing to do), and the summary gets 'next':
+    {quiet, truncated, short: [...]} for the ones it has. defs: the sidecar's checks (their fail_hint, none_hint)."""
+    defs = defs or []
+    by_name = {c.get("name"): c for c in (preset or {}).get("checks") or [] if isinstance(c, dict)}
+    for i, r in enumerate(summ.get("checks") or []):
+        d = defs[i] if i < len(defs) and isinstance(defs[i], dict) else {}
+        # an older sidecar's copy of a check has no source: the preset's check of the same name says where it came from
+        r["source_text"] = source_text(d.get("source") or (by_name.get(r.get("name")) or {}).get("source"))
+        if r.get("error"):
+            r["kind"] = "check_error"
+        elif r.get("not_clipped"):
+            r["kind"] = "check_not_clipped"
+        elif not r.get("a_count"):
+            r["kind"] = "check_none"
+        elif r.get("fail"):
+            r["kind"] = "check_fail"
+        elif r.get("warn"):
+            r["kind"] = "check_slow"
+        else:
+            r["kind"] = None
+        first = d.get("fail_hint") if r["kind"] == "check_fail" else d.get("none_hint") if r["kind"] == "check_none" else None
+        sig = (r.get("not_clipped") or [None])[0] or d.get("a")
+        r["next"] = next_steps(r["kind"], preset, first, sig) if r["kind"] else []
+    for x in summ.get("issues") or []:
+        x["kind"] = "expect_" + x.get("got", "high")
+        x["next"] = next_steps(x["kind"], preset, None, x.get("signal"))
+    meta = summ.get("meta") or {}
+    summ["expect_source_text"] = source_text(meta.get("expect_source") or (preset or {}).get("expect_source"))
+    rd_src = {x.get("name"): x.get("source") for x in (preset or {}).get("readings") or [] if isinstance(x, dict)}
+    for st in summ.get("readings") or []:
+        st["source_text"] = source_text(st.get("source") or rd_src.get(st.get("name")))
+        steps = []
+        if st.get("error"):
+            steps += next_steps("readings_error", preset, None, st.get("ref"))
+        for f, k in (("ALL ZERO", "readings_all_zero"), ("ALL ONES", "readings_all_ones"),
+                     ("NO CHANGE WHILE SWEEPING", "readings_no_change")):
+            if f in (st.get("flags") or []):
+                steps += next_steps(k, preset)
+        if not st.get("flags"):
+            for b in st.get("bits") or []:
+                if b.get("stuck") is not None:
+                    steps += next_steps("readings_stuck_bit", preset, None, b.get("signal"))
+                    break
+        if st.get("partial"):
+            steps += next_steps("readings_partial", preset, None, _first_missing(st))
+        st["next"] = steps
+    top = {}
+    if summ.get("quiet"):
+        top["quiet"] = next_steps("quiet", preset)
+    if summ.get("truncated"):
+        top["truncated"] = next_steps("truncated", preset)
+    if (summ.get("meta") or {}).get("short"):
+        top["short"] = next_steps("short", preset)
+    summ["next"] = top
+    return summ
+
+
+# ------------------------------------------------------------------------------------------------ export (v4a B1)
+# A capture leaves GATBOX as sigrok's own .sr (PulseView), as VCD (GTKWave, PulseView) or as CSV (a spreadsheet, a
+# script). Both text forms come from sigrok's VCD stream, a line at a time, so a large capture is never held in memory.
+# sigrok's VCD header has its own $date (the time of the conversion, in the machine's local time: no use to anyone), so
+# GATBOX writes the capture's own time in UTC there and adds a $comment that says which capture it is. Signal names come
+# from the capture's sidecar and are put into the $var lines here: sigrok's -C D0=/WR would drop every line not named.
+# sigrok's own CSV labels each row one sample late (read 2026-12-22, sigrok-cli 0.7.2), so the CSV is written here too.
+
+def _plain(v):
+    """A value safe inside a VCD $comment or a CSV comment line: one line, no '$'."""
+    return " ".join(str(v).replace("$", "").split())
+
+
+def export_created(created):
+    """A sidecar's 'created' (ISO 8601) in UTC, as 2026-12-09T05:00:00Z. One without a zone is shown as it was written,
+    saying so: it can't be converted without guessing."""
+    if not created:
+        return "not recorded"
+    try:
+        t = datetime.datetime.fromisoformat(str(created))
+    except ValueError:
+        return "%s (as recorded)" % _plain(created)
+    if t.tzinfo is None:
+        return "%s (no time zone recorded)" % t.isoformat(timespec="seconds")
+    return t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def export_facts(meta, names=True):
+    """What both exports say about the capture, as (label, value) pairs, from its sidecar."""
+    rate = meta.get("samplerate")
+    facts = [("capture", meta.get("id") or "?"),
+             ("machine", meta.get("machine") or "none"),
+             ("label", meta.get("label") or ""),
+             ("rate", "%d Hz" % rate if rate else "not recorded"),
+             ("samples", meta.get("samples") if meta.get("samples") is not None else "not recorded"),
+             ("captured", export_created(meta.get("created"))),
+             ("clock", meta.get("clock") or "not recorded"),
+             ("source", meta.get("source") or "pi"),
+             ("names", "signal names from the capture" if names else "sigrok's channel ids D0 to D7")]
+    if meta.get("short"):
+        facts.append(("SHORT", meta["short"]))
+    return [(k, _plain(v)) for k, v in facts if v != ""]
+
+
+def _export_names(channels, names):
+    """{channel id: the name the export gives it}: the capture's signal names (whitespace becomes _, which VCD needs),
+    or nothing when names is False. A name two lines share gets its channel id added."""
+    out, seen = {}, {}
+    if not names:
+        return out
+    for cid, nm in (channels or {}).items():
+        nm = re.sub(r"\s+", "_", str(nm).strip().replace("$", ""))
+        if nm:
+            out[cid] = nm
+    for cid, nm in out.items():
+        seen.setdefault(nm.lower(), []).append(cid)
+    for nm, cids in seen.items():
+        if len(cids) > 1:
+            for cid in cids:
+                out[cid] = "%s_%s" % (out[cid], cid)
+    return out
+
+
+def _vcd_blocks(lines):
+    """sigrok's VCD as (kind, header tokens, raw text): each header keyword's block whole (they can span lines), then
+    each body line on its own as ('body', None, line)."""
+    in_header, pending = True, []
+    for raw in lines:
+        if not in_header:
+            yield "body", None, raw
+            continue
+        pending.append(raw)
+        tok = " ".join(l.strip() for l in pending).split()
+        if not tok:
+            pending = []
+            continue
+        if "$end" not in tok:
+            continue
+        text, pending = "".join(pending), []
+        if tok[0] == "$enddefinitions":
+            in_header = False
+        yield tok[0], tok, text
+    if in_header:
+        raise ValueError("VCD ended inside its header")
+
+
+def export_vcd(lines, meta, names=True):
+    """sigrok's VCD (`sigrok-cli -i x.sr -O vcd`) as GATBOX exports it, a line at a time: $date is the capture's time in
+    UTC, a $comment says which capture it is, and the $var lines carry the signal names. The body is sigrok's, as is."""
+    rename, used = _export_names(meta.get("channels"), names), set()
+    dated = False
+
+    def head():
+        yield "$date %s $end\n" % export_created(meta.get("created"))
+        yield "$comment\n" + "".join("  %s: %s\n" % kv for kv in [("GATBOX", "an export of a LOGIC capture")]
+                                     + export_facts(meta, names)) + "$end\n"
+
+    for kind, tok, text in _vcd_blocks(lines):
+        if kind == "body":
+            yield text
+        elif kind == "$date":
+            dated = True
+            yield from head()
+        elif kind == "$var" and len(tok) >= 6:
+            if not dated:
+                dated = True
+                yield from head()
+            nm = rename.get(tok[4], tok[4])
+            if nm.lower() in used:
+                nm = "%s_%s" % (nm, tok[4])
+            used.add(nm.lower())
+            yield " ".join(tok[:4] + [nm] + tok[5:]) + "\n"
+        else:
+            if not dated and kind in ("$timescale", "$scope", "$enddefinitions"):
+                dated = True
+                yield from head()
+            yield text
+
+
+def _csv_line(row):
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerow(row)
+    return buf.getvalue()
+
+
+def export_csv(lines, meta, names=True, samplerate=None):
+    """sigrok's VCD as a CSV, a line at a time: comment lines (#) with the capture's facts, a header row (sample, time_s,
+    then one column per line, named), then one row per sample where any line changes, starting at sample 0. A line
+    keeps its value until a row changes it. time_s is the sample number divided by the rate."""
+    rename = _export_names(meta.get("channels"), names)
+    rate = samplerate or meta.get("samplerate")
+    timescale, codes, order, cols = None, {}, [], []
+    cur, row_t, changed = {}, None, False
+
+    def row(t):
+        k = int(round(t * timescale * rate))
+        return _csv_line([k, "%.9f" % (k / rate)] + [cur.get(c, "") for c in order])
+
+    for kind, tok, text in _vcd_blocks(lines):
+        if kind == "$timescale":
+            num = "".join(tok[1:-1])
+            digits = "".join(ch for ch in num if ch.isdigit())
+            timescale = int(digits) * _UNITS[num[len(digits):]]
+        elif kind == "$comment" and not rate:
+            txt = " ".join(tok[1:-1])
+            if " at " in txt:
+                rate = _parse_rate(txt.rsplit(" at ", 1)[1])
+        elif kind == "$var" and len(tok) >= 6:
+            codes[tok[3]] = tok[4]
+            order.append(tok[3])
+            nm = rename.get(tok[4], tok[4])
+            cols.append(nm if nm.lower() not in {c.lower() for c in cols} else "%s_%s" % (nm, tok[4]))
+        elif kind == "$enddefinitions":
+            if not rate or not timescale:
+                raise ValueError("VCD has no samplerate/timescale")
+            for k, v in [("GATBOX", "an export of a LOGIC capture")] + export_facts(meta, names):
+                yield "# %s: %s\n" % (k, v)
+            yield "# time_s = sample / %d Hz. One row per sample where a line changes; a line keeps its value until " \
+                  "the next row that changes it.\n" % rate
+            yield _csv_line(["sample", "time_s"] + cols)
+        elif kind == "body":
+            for t in text.split():
+                if t[0] == "#":
+                    t_now = int(t[1:])
+                    if t_now == row_t:
+                        continue                        # the same time again: its changes join the same row
+                    if changed:
+                        yield row(row_t)
+                    row_t, changed = t_now, False
+                elif t[0] in "01" and t[1:] in codes:
+                    v = int(t[0])
+                    if cur.get(t[1:]) != v:
+                        cur[t[1:]] = v
+                        changed = True
+    if changed:
+        yield row(row_t)
 
 
 def _stats(vals):
@@ -442,7 +893,7 @@ def readings(cap, sset, names=None, sweep=False):
            "at": "after" if sset.get("at") == "after" else "before", "ref_ch": None,
            "bits": [], "missing": [], "missing_weight": 0, "partial": False, "not_clipped": [], "ambiguous": [],
            "n": 0, "capped": False, "slots": [], "slotted": False, "bursts": 0, "dropped": 0, "slot_note": None,
-           "flags": [], "error": None, "why": sset.get("why") or "",
+           "flags": [], "error": None, "why": sset.get("why") or "", "source": sset.get("source"),
            "full": sum(int(b.get("weight") or 0) for b in sset.get("bits") or [])}
 
     def find(sig):
@@ -667,10 +1118,12 @@ def compare(this, ref):
     still compare line for line. Nothing here says a board is good: the verdict is MATCHES (no finding) or DIFFERS.
 
     -> {verdict, bad, warn, same, findings: [{level: bad|warn|info, area, text}], only_here, only_ref, ranges}"""
-    out = {"verdict": "MATCHES", "bad": 0, "warn": 0, "same": 0, "findings": [], "only_here": [], "only_ref": [], "ranges": []}
+    out = {"verdict": "MATCHES", "bad": 0, "warn": 0, "same": 0, "findings": [], "only_here": [], "only_ref": [], "ranges": [],
+           "limit_text": source_text(THRESHOLDS["compare_off"]["source"])}
 
-    def find(level, area, text):
-        out["findings"].append({"level": level, "area": area, "text": text})
+    def find(level, area, text, kind="compare_info", signal=None):
+        out["findings"].append({"level": level, "area": area, "text": text, "kind": kind,
+                                "next": next_steps(kind, signal=signal)})
         if level in ("bad", "warn"):
             out[level] += 1
 
@@ -694,13 +1147,15 @@ def compare(this, ref):
         sa = ((this.get("lines") or {}).get(ca) or {}).get("state")
         sb = ((ref.get("lines") or {}).get(cb) or {}).get("state")
         if sa != sb and sa in _STATE_WORDS and sb in _STATE_WORDS:
-            find("bad", "line", "%s %s here; it %s on the known-good board" % (nm, _STATE_WORDS[sa], _STATE_WORDS[sb]))
+            find("bad", "line", "%s %s here; it %s on the known-good board" % (nm, _STATE_WORDS[sa], _STATE_WORDS[sb]),
+                 "compare_line", nm)
             said.add(k)
             continue
         ra = ((this.get("measure") or {}).get(ca) or {}).get("rate_per_s")
         rb = ((ref.get("measure") or {}).get(cb) or {}).get("rate_per_s")
         if sa == "moving" and k not in data and _off(ra, rb):
-            find("warn", "rate", "%s rises %s times a second here, %s on the known-good board" % (nm, _per_s(ra), _per_s(rb)))
+            find("warn", "rate", "%s rises %s times a second here, %s on the known-good board" % (nm, _per_s(ra), _per_s(rb)),
+                 "compare_rate", nm)
         else:
             out["same"] += 1
     if out["only_here"] or out["only_ref"]:
@@ -722,11 +1177,14 @@ def compare(this, ref):
         nr = (r.get("pass") or 0) + fr + (r.get("warn") or 0)
         la, lb = (c.get("lat") or {}).get("avg"), (r.get("lat") or {}).get("avg")
         if fh and not fr and nr:
-            find("bad", "check", "%s: %d of %d fail here; all %d pass on the known-good board" % (nm, fh, nh, nr))
+            find("bad", "check", "%s: %d of %d fail here; all %d pass on the known-good board" % (nm, fh, nh, nr),
+                 "compare_check_fail")
         elif fh and fr:
-            find("info", "check", "%s fails on the known-good board too (%d of %d there, %d of %d here)" % (nm, fr, nr, fh, nh))
+            find("info", "check", "%s fails on the known-good board too (%d of %d there, %d of %d here)" % (nm, fr, nr, fh, nh),
+                 "compare_fails_both")
         elif _off(la, lb):
-            find("warn", "check", "%s: %s on average here, %s on the known-good board" % (nm, fmt_time(la), fmt_time(lb)))
+            find("warn", "check", "%s: %s on average here, %s on the known-good board" % (nm, fmt_time(la), fmt_time(lb)),
+                 "compare_check_slow")
         else:
             out["same"] += 1
 
@@ -741,7 +1199,7 @@ def compare(this, ref):
             continue
         new_flags = [f for f in s.get("flags") or [] if f not in (r.get("flags") or [])]
         for f in new_flags:
-            find("bad", "reading", "%s: %s here, not on the known-good board" % (nm, f))
+            find("bad", "reading", "%s: %s here, not on the known-good board" % (nm, f), "compare_reading_flag")
         if not new_flags:                         # a new ALL ZERO already says every bit is stuck: one line, not eight
             rb = {b.get("signal"): b for b in r.get("bits") or []}
             for b in s.get("bits") or []:
@@ -749,7 +1207,8 @@ def compare(this, ref):
                 if not o or _key(b.get("signal")) in said:
                     continue
                 if b.get("stuck") is not None and (o.get("n0") or 0) > 0 and (o.get("n1") or 0) > 0:
-                    find("bad", "reading", "%s: %s always %d here; it changes on the known-good board" % (nm, b["signal"], b["stuck"]))
+                    find("bad", "reading", "%s: %s always %d here; it changes on the known-good board" % (nm, b["signal"], b["stuck"]),
+                         "compare_reading_stuck", b["signal"])
                 else:
                     out["same"] += 1
         rs = {x.get("name"): x for x in r.get("slots") or []}
@@ -797,3 +1256,17 @@ def trigger_point(cap, trig):
         if e > p + slack:
             break
     return 0 if p <= slack and c["init"] == want else None
+
+
+# Where each GATBOX threshold above comes from (v4a B3; source_text says it in plain words).
+THRESHOLDS = {
+    "compare_off": {"value": COMPARE_OFF, "source": {
+        "kind": "gatbox", "why": "a line's rate, or a check's average time, 25 % away from the known-good board's is a "
+                                 "WARN. Set in the v3 build (2026-12-10), not measured."}},
+    "flag_min": {"value": FLAG_MIN, "source": {
+        "kind": "gatbox", "why": "two readings at least before a bit is STUCK or a set is ALL ZERO or ALL ONES: one reading "
+                                 "can't show that a line never changes."}},
+    "check_tolerance": {"value": "one sample", "source": {
+        "kind": "gatbox", "why": "an edge can only be placed to the nearest sample, so each time limit gets one sample of "
+                                 "slack."}},
+}

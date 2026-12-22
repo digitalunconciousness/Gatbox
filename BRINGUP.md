@@ -248,6 +248,18 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
       87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,
       `test-bootstrap.sh` 241, `test-antislop.sh` 11.
+- [ ] **LOGIC v4** (the owner's OK of 2026-12-22 on the order and the note, `docs/plans/2026-12-22-logic-v4.md`; two PRs).
+      [x] v4a built 2026-12-22: B1 export (`/logic/<id>.vcd` and `.csv`, `gatbox-logic export`, INFO → EXPORT), B2
+      `docs/modules/logic.md` (the table against PulseView and Saleae Logic, read from their own docs that day), B3 a source
+      on every preset limit and GATBOX threshold (shown under each result and on the RECORD), B4 "check this next" on every
+      finding (one table, `logic.NEXT_STEPS`), B5 `docs/build/logic-analyzer.md` (Level 1). No system config.
+      [ ] the warnings' words in B5 checked by the owner (v4a's PR shows them).
+      [ ] ⏸ Task 0 A (after v4a is installed): a busy capture exported as VCD and CSV from the 7" and a phone, each file's
+      size and time noted; the `.vcd` opened in PulseView and GTKWave, the `.csv` in a spreadsheet; the names match the clip map.
+      [ ] ⏸ Task 0 B: follow the build doc from the box to the first capture, timed; the photos; the order date.
+      [ ] v4b: P1 HUNT, P3 glitch search, P4 overlay; P2 (triggers on more than one line) waits for Task 0 D.
+      Tests (v4a): `test-logic.sh` (logic.py 111, the job 76, the API 82, the desk's drift checks 3), `test-dash.sh` 503 then
+      the desk tool in a browser 10, `test-licence.sh`, `test-antislop.sh` 12, `test-rules.sh` 7.
 - [x] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
       merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk

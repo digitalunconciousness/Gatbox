@@ -55,6 +55,21 @@
       return b;
     };
     const api = (method, path, body) => host.api(method, P + path, body);
+    // What to check next (v4a B4): the first step and its reason, the rest behind MORE. The server sends the steps
+    // (gatboxlib/logic.py NEXT_STEPS), so the 7", a phone and the desk say the same thing.
+    const nextBox = (steps, cls) => {
+      if (!steps || !steps.length) return null;
+      const box = el("div", "lg-next");
+      add(box, el("div", cls || "mut", "→ " + steps[0].do), steps[0].why ? el("div", "mut lg-why", steps[0].why) : null);
+      if (steps.length > 1) {
+        const more = el("div", "lg-more");
+        more.hidden = true;
+        steps.slice(1).forEach(x => add(more, el("div", "mut", "→ " + x.do), x.why ? el("div", "mut lg-why", x.why) : null));
+        const b = btn("MORE", "lg-morebtn", () => { more.hidden = !more.hidden; b.textContent = more.hidden ? "MORE" : "LESS"; });
+        add(box, b, more);
+      }
+      return box;
+    };
 
     const L = {
       st: null, presets: null, caps: [], all: false, cur: null,
@@ -452,10 +467,11 @@
       const age = cc && cc.age_s != null ? cc.age_s + (Date.now() - L.stAt) / 1000 : null;
       const fresh = age != null && age <= (st.clipcheck_fresh_s || 600);
       const fromCheck = () => ({src: "check", age, lines: cc.lines || {}, issues: cc.issues || [], quiet: !!cc.quiet,
-                                names: cc.channels || {}});
+                                next: cc.next || {}, names: cc.channels || {}});
       if (fresh && (L.lights === "check" || !L.cur)) return fromCheck();
       if (L.cur && L.cur.lines)
-        return {src: "cap", lines: L.cur.lines, issues: L.cur.issues || [], quiet: !!L.cur.quiet, names: L.cur.meta.channels || {}};
+        return {src: "cap", lines: L.cur.lines, issues: L.cur.issues || [], quiet: !!L.cur.quiet, next: L.cur.next || {},
+                names: L.cur.meta.channels || {}};
       return null;
     }
     const ago = s => s < 60 ? Math.round(s) + " s" : Math.round(s / 60) + " min";
@@ -509,8 +525,8 @@
                                                                    : "Lit by what each line did in this capture."));
         if (renamed) cMap.appendChild(el("div", "warn lg-sub", lt.src === "check" ? "The names changed since: CLIP CHECK again to judge them."
                                                                                   : "The names here aren't the capture's saved ones."));
-        if (lt.quiet) cMap.appendChild(el("div", "bad", "No edges on any channel: board off, or every hook off?"));
-        lt.issues.forEach(x => cMap.appendChild(el("div", "bad lg-issue", x.text)));
+        if (lt.quiet) add(cMap, el("div", "bad", "No edges on any channel: board off, or every hook off?"), nextBox(lt.next && lt.next.quiet));
+        lt.issues.forEach(x => add(cMap, el("div", "bad lg-issue", x.text), nextBox(x.next)));
       }
       const lb = btn(zeroBased() ? "LABELS 0–7 (sigrok)" : "LABELS 1–8 (sticker)", "lg-wide", toggleLabels);
       lb.title = "How the channels are numbered on this page: as on the analyzer's sticker, or as sigrok counts them";
@@ -656,8 +672,9 @@
             .filter(Boolean).join(", "), r.bad ? "bad" : "warn"];
       pane.appendChild(el("div", "lg-verdict " + v[1], v[0]));
       const list = el("div", "lg-issues");
-      for (const f of r.findings) list.appendChild(el("div", f.level === "info" ? "mut" : f.level, f.text));
+      for (const f of r.findings) add(list, el("div", f.level === "info" ? "mut" : f.level, f.text), nextBox(f.next));
       if (r.findings.length) pane.appendChild(list);
+      if (r.limit_text) pane.appendChild(el("div", "mut lg-src", "The 25 %: " + r.limit_text));
       pane.appendChild(el("div", "mut", `${r.same} line${r.same === 1 ? "" : "s"}, check${r.same === 1 ? "" : "s"} and bits the same.`));
       if ((r.ranges || []).length) {
         pane.appendChild(el("h3", null, "READINGS: THE RANGES (a gun's aim moves these: no verdict)"));
@@ -899,15 +916,15 @@
       clear(pane);
       if (!L.cur) { pane.appendChild(el("div", "mut", "Open a capture to see its checks, measurements and decodes.")); return; }
       if (L.cur.truncated)
-        pane.appendChild(el("div", "warn", `A busy capture: the first ${L.cur.max_edges.toLocaleString("en-US")} edges are shown, ` +
-                                           "measured and checked. The .sr file holds all of it (PulseView)."));
+        add(pane, el("div", "warn", `A busy capture: the first ${L.cur.max_edges.toLocaleString("en-US")} edges are shown, ` +
+                                    "measured and checked. The .sr file holds all of it (PulseView)."),
+            nextBox((L.cur.next || {}).truncated));
       L.sparks = [];
       // no edges anywhere: nothing on the board moved, so CHECKS and READINGS give no verdicts (C6)
       if (L.cur.quiet) {
         pane.appendChild(el("div", "bad lg-quiet", "No edges on any channel: board off, or every hook off?"));
         if (L.pane === "checks" || L.pane === "readings") {
-          pane.appendChild(el("div", "mut", "No verdicts on a capture where nothing moved. Check the board's power and the " +
-                                            "GND hook, then CLIP CHECK."));
+          add(pane, el("div", "mut", "No verdicts on a capture where nothing moved."), nextBox((L.cur.next || {}).quiet));
           return;
         }
       }
@@ -919,7 +936,8 @@
       const xs = L.cur.issues || [];
       if (!xs.length) return null;
       const box = el("div", "lg-issues");
-      xs.forEach(x => box.appendChild(el("div", "bad", x.text + (x.ch ? ` (${lab(x.ch)})` : ""))));
+      xs.forEach(x => add(box, el("div", "bad", x.text + (x.ch ? ` (${lab(x.ch)})` : "")), nextBox(x.next)));
+      if (L.cur.expect_source_text) box.appendChild(el("div", "mut lg-src", "What each line should do: " + L.cur.expect_source_text));
       return box;
     }
     // The channels a check was judged on, from the server's binding of its signal names (C1): "/WR = CH1 (pin 19)".
@@ -944,20 +962,19 @@
       }
       checks.forEach((r, i) => {
         const def = (c.meta.checks || [])[i] || {}, box = el("div", "lg-chk");
-        if (r.error) { add(box, el("div", "lg-name", r.name), el("div", "bad", r.error)); pane.appendChild(box); return; }
+        if (r.error) { add(box, el("div", "lg-name", r.name), el("div", "bad", r.error), nextBox(r.next)); pane.appendChild(box); return; }
         if (r.not_clipped) {
           const top = el("div", "lg-row");
           add(top, el("span", "lg-verdict warn", "NOT CLIPPED: " + r.not_clipped.join(", ")), el("span", "lg-name", r.name));
           add(box, top, el("div", "mut", def.why || ""),
-              el("div", "warn", `No channel is named ${r.not_clipped.join(" or ")}. Clip it and name its channel in the CLIP MAP, ` +
-                                "or rename the channel it is on."), mapLine(r));
+              el("div", "warn", `No channel is named ${r.not_clipped.join(" or ")}.`), nextBox(r.next, "warn"), mapLine(r));
           pane.appendChild(box);
           return;
         }
         const judged = r.pass + r.warn + r.fail;
-        let v, cls, hint = "";
-        if (!r.a_count) { v = "NOTHING TO CHECK"; cls = "warn"; hint = def.none_hint; }
-        else if (r.fail) { v = `${r.fail} / ${judged} FAIL`; cls = "bad"; hint = def.fail_hint; }
+        let v, cls;
+        if (!r.a_count) { v = "NOTHING TO CHECK"; cls = "warn"; }
+        else if (r.fail) { v = `${r.fail} / ${judged} FAIL`; cls = "bad"; }
         else if (r.warn) { v = `${r.warn} / ${judged} SLOW`; cls = "warn"; }
         else { v = `${r.pass} / ${judged} PASS`; cls = "ok"; }
         const top = el("div", "lg-row");
@@ -966,9 +983,10 @@
         const nums = el("div", "mut lg-nums",
                         [`${r.a_count} start edges`, lim, r.lat ? `took ${fmtT(r.lat.min)} · ${fmtT(r.lat.avg)} · ${fmtT(r.lat.max)} (min · avg · max)` : "",
                          r.incomplete ? `${r.incomplete} cut off by the end of the capture` : ""].filter(Boolean).join(" · "));
-        add(box, top, el("div", "mut", def.why || ""), r.note ? el("div", "warn", r.note) : null, nums,
+        add(box, top, el("div", "mut", def.why || ""), r.source_text ? el("div", "mut lg-src", "Limit: " + r.source_text) : null,
+            r.note ? el("div", "warn", r.note) : null, nums,
             r.ungated ? el("div", "mut", `${r.ungated} isn't clipped, so every edge counts: its gate is optional.`) : null,
-            mapLine(r), hint ? el("div", cls, hint) : null);
+            mapLine(r), nextBox(r.next, cls === "ok" ? null : cls));
         const after = def.max_us != null ? def.max_us * 1.6e-6 : 100e-6;
         const nav = el("div", "btnrow");
         if (r.fails.length) {
@@ -1002,8 +1020,8 @@
         const box = el("div", "lg-chk lg-rd");
         const top = el("div", "lg-row");
         add(top, el("span", "lg-name", r.name || "readings"), ...(r.flags || []).map(f => el("span", "badge bad lg-flag", f)));
-        box.appendChild(top);
-        const why = r.why ? el("div", "mut lg-why", r.why) : null;
+        add(box, top, r.error ? null : nextBox(r.next, (r.flags || []).length ? "bad" : "warn"));
+        const why = r.why ? el("div", "mut lg-why", r.why + (r.source_text ? " Source: " + r.source_text + "." : "")) : null;
         const edge = {rise: "rise", fall: "fall", any: "edge"}[r.edge] || r.edge;
         const refTxt = r.ref_ch ? `${r.ref} (${lab(r.ref_ch)})` : r.ref;
         if (r.error) {
@@ -1229,7 +1247,7 @@
           ((m.clipcheck.issues || []).length ? m.clipcheck.issues.join(" · ") : "every line as the signal expects") : ""],
         ["sigrok", m.sigrok_cli],
         ["sigrok said", m.sigrok_stderr]].filter(([, v]) => v !== undefined && v !== null && v !== "");
-      if (m.short) pane.appendChild(el("div", "warn", "SHORT: " + m.short));
+      if (m.short) add(pane, el("div", "warn", "SHORT: " + m.short), nextBox((L.cur.next || {}).short, "warn"));
       const g = el("div", "lg-kv");
       for (const [k, v] of kv) add(g, el("div", "mut", k), el("div", null, String(v)));
       pane.appendChild(g);
@@ -1254,10 +1272,18 @@
           host.record ? btn("RECORD", null, () => host.record(m.id)) : null);
       pane.appendChild(acts);
       if (!BOX) {                                  // the kiosk has no way back from a download
-        const a = el("a", "btnlink", "DOWNLOAD THE .sr (opens in PulseView)");
-        a.href = "/logic/" + encodeURIComponent(m.id) + ".sr";
-        a.setAttribute("download", m.id + ".sr");
-        pane.appendChild(a);
+        // EXPORT (v4a B1): the same capture in three files, each named for what opens it. VCD and CSV carry the
+        // signal names and the capture's UTC time; the .sr is sigrok's own file, as captured.
+        pane.appendChild(el("h3", null, "EXPORT"));
+        const ex = el("div", "btnrow lg-row");
+        for (const [ext, words] of [["sr", ".sr for PulseView"], ["vcd", ".vcd for GTKWave or PulseView"],
+                                    ["csv", ".csv for a spreadsheet or a script"]]) {
+          const a = el("a", "btnlink", words);
+          a.href = "/logic/" + encodeURIComponent(m.id) + "." + ext;
+          a.setAttribute("download", m.id + "." + ext);
+          ex.appendChild(a);
+        }
+        pane.appendChild(ex);
       }
     }
 

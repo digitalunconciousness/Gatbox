@@ -254,15 +254,15 @@ procedure card and pinout) is skipped (the owner, 2026-12-22).
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,
 a PRIVACY ON mark (at the header's right end). No system config.
 
-**LOGIC v4, approved 2026-12-22 (`docs/plans/2026-12-22-logic-v4.md`); v4a and v4b built that day.** v4a: VCD and CSV export
+**LOGIC v4, approved 2026-12-22 (`docs/plans/2026-12-22-logic-v4.md`); v4a and v4b built that day and merged that day (#134, #135).** v4a: VCD and CSV export
 (`/logic/<id>.vcd|.csv`, `gatbox-logic export`), "check this next" on every finding (`logic.NEXT_STEPS`), a source on every
 limit (`logic.source_text`, `THRESHOLDS` in logic.py and logicio.py), `docs/modules/logic.md` (against PulseView and Saleae
 Logic) and `docs/build/logic-analyzer.md` (Level 1). No system config. v4b, stacked on v4a: HUNT (the job's `hunt` op,
 `gatbox-logic hunt`, `/api/logic/hunt` and `/stop`: capture until a CHECK, EXPECT, FLAGS or COMPARE stop, file the fault
 and the capture before it; `logic.hunt_verdict`, `logicio.judge`, 30 min and 500 captures at most), SHORT PULSES
 (`logic.glitches`, `/api/logic/glitches/<id>`) and OVERLAY (`logic.align`, `/api/logic/overlay/<id>`). Its one system change
-is `gatbox-logic.service`'s `TimeoutStartSec` 5min → 40min, for her OK. Still to do: her check of the build doc's warnings,
-that OK, Task 0 A to C, and triggers on more than one line (they wait for Task 0 D).
+is `gatbox-logic.service`'s `TimeoutStartSec` 5min → 40min, which she OK'd on 2026-12-22. Still to do: the install, her check of
+the build doc's warnings, Task 0 A to C, and triggers on more than one line (they wait for Task 0 D).
 
 **LOGIC v3, built 2026-12-10 on `logic-v3`, merged 2026-12-11 (#117), installed on the Pi and the archive, Task 0 A to F done by 2026-12-22 (the owner's word, 2026-12-22).** The owner's ask that day: keep
 working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the

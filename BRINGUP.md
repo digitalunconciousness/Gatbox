@@ -263,8 +263,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       measured), P3 SHORT PULSES on MEASURE (`GET /api/logic/glitches/<id>?ch=&under_ns=`, `logic.glitches`), P4 OVERLAY on
       COMPARE (`GET /api/logic/overlay/<id>`, `logic.align`, ALIGN B ON A by hand). HUNT is on the RECORD.
       [ ] P2 (triggers on more than one line) waits for Task 0 D.
-      [ ] ⏸ the unit change, the owner's OK first (rule 5): `gatbox-logic.service` `TimeoutStartSec=5min` → `40min`, so a
-      30-minute HUNT isn't killed. v4b's PR shows the diff; the bootstrap installs it.
+      [x] the unit change (rule 5): `gatbox-logic.service` `TimeoutStartSec=5min` → `40min`, so a 30-minute HUNT isn't
+      killed. The owner OK'd it on 2026-12-22 ("I'm ok with the system change"), in v4b's PR. [ ] ⏸ the install: the bootstrap.
       [ ] ⏸ Task 0 C (after v4b is installed): a HUNT on a running board with EXPECT on, stopped by hand, then one that
       catches a fault (a hook pulled off mid-hunt); the blind time and the capture count noted.
       Tests (v4b): `test-logic.sh` (logic.py 127, the job 89, the API 96, the desk's drift checks 3), `test-dash.sh` 513

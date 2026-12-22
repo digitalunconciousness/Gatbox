@@ -426,6 +426,8 @@ or arcades could use, or if others could see the GATBOX code.
      support and security on her.
    - The contract is what lets anyone's shop app work with a deck.
 2. **Choose the licences on purpose; that's the real decision.**
+   - **Decided 2026-12-20:** AGPL-3.0 or any later version for all three, with a credit term under its §7(b) naming
+     Greybard Diagnostic and Design (`2026-12-20-usable-by-others.md` §3).
    - To let people use and improve the code while stopping a closed fork from being sold as a
      service: **AGPL-3.0** (cabcrawl already is). It fits the deck and archive, and the Tech
      Tracker if it's ever opened.

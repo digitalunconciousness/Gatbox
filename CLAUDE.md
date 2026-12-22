@@ -242,10 +242,12 @@ SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a has
 (Components, gatbox-dump, above). The IC17 profile is complete: adapter `none` (her `minipro -d`, 2026-12-17), `as-read` from
 her IC8 read (2026-12-17), and, since this board is a desuicided conversion, it expects the repaired image's SHA-256 rather than
 MAME's stock chip (the image is on the Pi in `_images/`). IC8 (bent pins) gets a new chip too: profile `segasonic-ic8`,
-expecting her own read of the conversion IC8, on the same part as IC17, so a burn names its profile. Every part now needs a profile to be burned. No system config. Step 6
-(the procedure card and pinout) waits for the datasheet she names. By 2026-12-22 (the owner's word, 2026-12-22): installed, the IC9 image in place, IC9 and IC17
-burned and fitted (Parts 4 to 8 of the laptop agent's runbook, `docs/runbooks/2026-12-18-segasonic-chips.md`); the board's result
-is in the runs' events. IC8: probably not (her word); its profile stays.
+expecting her own read of the conversion IC8, on the same part as IC17, so a burn names its profile. Every part now needs a profile to be burned. No system config. Installed;
+IC9 and IC17 burned and verified 2026-12-17 (the laptop agent's runbook, `docs/runbooks/2026-12-18-segasonic-chips.md`), and
+fitted. First power-on 2026-12-21: the board ran, and a new game after the ending played normally (gdd-site's SegaSonic IC17
+part 2, the repair's own record); acceptance is still to do (BRINGUP). IC8 stays original; its profile stays, unused. Step 6 (the
+procedure card and pinout): the datasheet is named now (AMD Am27C1024, publication 06780 Rev I), so it waits on her word to build it
+or close it.
 
 **PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), installed and checked on the 7" and a phone with a test recording by 2026-12-22 (the owner's word, 2026-12-22).** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,

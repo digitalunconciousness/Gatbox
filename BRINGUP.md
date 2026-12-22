@@ -337,22 +337,34 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       chip) [x] the IC17 profile completed from it: `as-read`, and, since this board is a desuicided conversion, the repaired
       image's SHA-256 `2850d4f2…1a2b` (131072 bytes, CRC32 82B00210) in place of MAME's stock `epr-15787c.ic17`; the original IC17
       reads `7c6eb3ac…` (CRC32 CA8A12CF) [x] the image in `_images/` (`IC17-fixup-a-v1-cc74.bin`, read-only, never in git) [x]
-      installed [x] the first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record (the owner's word, 2026-12-22) [ ] step 6, the procedure card and pinout (waits
-      for the datasheet she names; the chip says 12.75V PGM, minipro programs it at VPP 13 V).
+      installed [x] the first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record (2026-12-17: blank check, all 0xFF,
+      write, verify, two read-backs equal to the image's SHA-256, and a read after reseating that matched too; gdd-site's SegaSonic IC17 part 2)
+      [x] the datasheets named (gdd-site's SegaSonic IC17 part 2): AMD Am27C1024, publication 06780 Rev I, and Am27C020, publication 11507 Rev J. VPP is
+      12.75 V ± 0.25 V, so minipro's 13 V is in range, 0.5 V under the 13.5 V maximum. The programming VCC is 6.25 V where minipro
+      uses 6.5 V, under the 7.0 V maximum; the tolerance sits in a DC programming table the text she read doesn't hold, so that one
+      is unsettled [ ] step 6, the procedure card and pinout on the 7" (the datasheet is named now: build it or close it, hers to say).
       The laptop agent's runbook for the three chips (IC8 read, IC9 and IC17 burns): `docs/runbooks/2026-12-18-segasonic-chips.md`.
       **IC9 (2026-12-18):** the original EPR-15780C (TI TMS27C020) has a pin broken off, so IC9 gets the owner's blank AMD
       AM27C020-120DC. The profile `segasonic-ic9` is complete: `AM27C020@DIP32` (the part this T48 burned and verified on
       2026-09-29), DIP32, no adapter, as read, MAME `sonic` / `epr-15780c.ic9`. [x] the profile [x] installed [x] the image in the
-      archive or `_images/` (MAME's SHA-1) [x] the IC9 burn, with its run and record [x] POWER-ON and WARM RESET on the board
-      (all the owner's word, 2026-12-22; the board's result is in the runs' events).
+      archive or `_images/` (MAME's SHA-1) [x] the IC9 burn, with its run and record (2026-12-17, the same sequence; a read after reseating matched)
+      [x] POWER-ON on the board (2026-12-21, gdd-site's SegaSonic IC17 part 2): sound but no picture at first, and the same with the original ROMs back in, so
+      not the chips; the cab's sync wires weren't separated, and once they were the game ran. With the repaired IC17 in, a new
+      game after the bad ending started and played normally: the path that froze before. [ ] acceptance: three cold power-ons, a
+      full clear through the credits and name entry (planned for 2026-12-23), escapes won and failed without a reset, continues,
+      extended play.
+      A slip on 2026-12-17: the first read after reseating the new IC9 was labelled with IC17's name, so the archive holds IC9's
+      bytes as `EPR-15787C_<hash>` beside the real IC17 original. The archive's files are read-only, so it stays; the hash in
+      the name tells them apart.
       **IC8 (2026-12-18):** the original EPR-15786C has bent pins, so it gets a new chip too (the owner; 2026-12-18 she first said
       IC18, then corrected it to IC8, so the IC18 profile of #127 came out again). Like IC17 it is the conversion's chip, so the
       profile `segasonic-ic8` expects her own read of it (2026-12-17, two jobs, identical, SHA-256 `a2933f98…`), in the archive:
       `AM27C1024@DIP40`, DIP40, no adapter, as read. It shares the part with `segasonic-ic17`, so a burn names its profile (the 7":
-      WHICH BURN PROFILE?). The part assumes another AMD AM27C1024 blank: hers to confirm. [x] the profile [x] installed. Not planned (the owner, 2026-12-22: "I probably won't"): her blank's part confirmed, the
-      read checked for a dead pin (the runbook's Part 7b), the IC8 burn. The profile stays, unused.
-      PHILOSOPHY.md's definition of done: the T48 runs, with their run folders, are done by her word; step 6's procedure card is
-      still owed. The rest is met or doesn't apply (the note's last section).
+      WHICH BURN PROFILE?). The part assumes another AMD AM27C1024 blank: hers to confirm. [x] the profile [x] installed. IC8 stays original (gdd-site's SegaSonic IC17 part 2: the blanks she had weren't blank, and went into the UV eraser;
+      the owner, 2026-12-22: "I probably won't"). Not planned: her blank's part confirmed, the read checked for a dead pin (the
+      runbook's Part 7b), the IC8 burn. The profile stays, unused.
+      PHILOSOPHY.md's definition of done: the T48 runs are done, with their run folders and records, and the board has run
+      (2026-12-21); acceptance and step 6 are still open. The rest is met or doesn't apply (the note's last section).
       Tests: `test-dump.py` 124 (with the IC9, IC17 and IC8 profiles, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)

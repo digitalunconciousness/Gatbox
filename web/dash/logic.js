@@ -130,7 +130,7 @@
       if (!st.spool) return ["NOT INSTALLED", "mut", "The LOGIC job isn't installed yet (no spool): the bootstrap puts it in."];
       if (L.job || st.busy) {
         const op = (L.job && L.job.op) || (st.request && st.request.op) || (st.status && st.status.op);
-        return [{scan: "SCANNING", meta: "SAVING", clipcheck: "CHECKING"}[op] || "CAPTURING", "cy glow", ""];
+        return [{scan: "SCANNING", meta: "SAVING", clipcheck: "CHECKING", hunt: "HUNTING"}[op] || "CAPTURING", "cy glow", ""];
       }
       if (!u.present) return ["UNPLUGGED", "mut", "Plug the analyzer into the Pi."];
       if (u.firmware) return ["READY", "ok glow", st.device || ""];
@@ -297,6 +297,7 @@
       go.disabled = busy() || over || !n || !L.st.spool || !usb().present;
       add(gr, cc, go);
       cCap.appendChild(gr);
+      if (huntOK()) cCap.appendChild(huntCard(busy() || over || !n || !L.st.spool || !usb().present));
       if (!usb().present && L.st.spool && !busy()) cCap.appendChild(el("div", "mut", "Plug the analyzer in to capture."));
       jobCard();
     }
@@ -312,6 +313,8 @@
     function jobCard() {
       L.fill = null;
       const s = L.st && L.st.status, j = L.job;
+      if (j && j.op === "hunt") { huntProgress(s && s.job === j.id && s.state === "running" ? s : null); return; }
+      if (L.last && L.last.op === "hunt") { huntResult(L.last); return; }
       if (j && (j.op === "capture" || j.op === "clipcheck")) {
         const mine = s && s.job === j.id && s.state === "running";
         const prog = progress();
@@ -342,6 +345,101 @@
       } else if (r.state === "stopped") {
         add(cCap, el("div", "bad", "STOPPED: " + (r.error || "")), r.hint ? el("div", "mut", "→ " + r.hint) : null);
       }
+    }
+    // HUNT (LOGIC v4b, P1): the same capture again and again until one is wrong, a cap, or STOP. It files the capture that
+    // stopped it and the one before it. While it runs it holds the analyzer, as a capture does.
+    const huntOK = () => !!(L.st && L.st.hunt);
+    const STOP_WORDS = {check: ["CHECK", "a timing check FAILs or finds nothing to check"],
+                        expect: ["EXPECT", "a line isn't as the signal expects, or nothing moves"],
+                        flags: ["FLAGS", "a reading is flagged (ALL ZERO, STUCK BIT…)"],
+                        compare: ["COMPARE", "it differs from the known-good capture"]};
+    function huntCard(off) {
+      const box = el("div", "lg-hunt");
+      if (!L.huntOpen) {
+        const b = btn("HUNT…", "lg-wide", () => { L.huntOpen = true; renderCapture(); });
+        b.title = "Capture again and again until something goes wrong: for a fault that comes and goes";
+        box.appendChild(b);
+        return box;
+      }
+      if (!L.huntStops) L.huntStops = ["check", "expect", "flags"];
+      add(box, el("h3", null, "HUNT: CAPTURE UNTIL SOMETHING IS WRONG"),
+          el("div", "mut", "Stops on any of these (tap to turn one off):"));
+      const row = el("div", "btnrow lg-stops");
+      for (const k of L.st.hunt.stops) {
+        const on = L.huntStops.includes(k), b = btn(STOP_WORDS[k][0], on ? "on" : null, () => {
+          L.huntStops = on ? L.huntStops.filter(x => x !== k) : L.huntStops.concat(k); renderCapture();
+        });
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        b.title = STOP_WORDS[k][1];
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+      for (const k of L.huntStops) box.appendChild(el("div", "mut lg-sub", `${STOP_WORDS[k][0]}: ${STOP_WORDS[k][1]}`));
+      const mm = L.huntMin || L.st.hunt.max_min, nn = L.huntN || L.st.hunt.max_n;
+      const caps = el("div", "btnrow lg-two");
+      add(caps, btn(`UP TO ${mm} MIN`, null, async () => {
+        const k = await host.choose("How long, at most", "It stops sooner when a capture is wrong.",
+                                    [1, 5, 10, 15, 30].filter(v => v <= L.st.hunt.max_min).map(v => [String(v), `${v} min`, v === mm]));
+        if (k != null) { L.huntMin = +k; renderCapture(); }
+      }), btn(`UP TO ${nn} CAPTURES`, null, async () => {
+        const k = await host.choose("How many captures, at most", "It stops sooner when a capture is wrong.",
+                                    [10, 50, 100, 250, 500].filter(v => v <= L.st.hunt.max_n).map(v => [String(v), String(v), v === nn]));
+        if (k != null) { L.huntN = +k; renderCapture(); }
+      }));
+      box.appendChild(caps);
+      box.appendChild(el("div", "mut", "Between captures the analyzer doesn't look (the blind time: it is measured and shown). " +
+                                       "A fault shorter than that gap can slip through."));
+      const gr = el("div", "btnrow lg-gorow");
+      const go = btn("START HUNT", "primary lg-go", doHunt);
+      go.disabled = off || !L.huntStops.length;
+      add(gr, btn("CLOSE", null, () => { L.huntOpen = false; renderCapture(); }), go);
+      box.appendChild(gr);
+      return box;
+    }
+    async function doHunt() {
+      const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(),
+                    channels: Object.assign({}, L.names), sweep: L.sweep, stop_on: L.huntStops.slice(),
+                    max_min: L.huntMin || L.st.hunt.max_min, max_n: L.huntN || L.st.hunt.max_n};
+      if (L.trig && trigOK()) body.trigger = Object.assign({}, L.trig);
+      L.last = null;
+      try {
+        const r = await api("POST", "/hunt", body);
+        follow(r.id, "hunt");
+      } catch (e) {
+        L.last = {op: "hunt", state: "stopped", error: msg(e)};
+      }
+      renderCapture(); renderStatus();
+    }
+    async function doStop() {
+      try { await api("POST", "/stop"); host.toast("STOPPING after this capture"); } catch (e) { host.toast(msg(e), "bad", 6000); }
+      pollStatus();
+    }
+    function huntProgress(s) {
+      const h = (s && s.hunt) || {}, stopping = !!(L.st && L.st.hunt && L.st.hunt.stopping);
+      const bar = el("div", "lg-bar"), fill = el("div");
+      fill.style.width = Math.round(((s && s.progress) || 0.02) * 100) + "%";
+      bar.appendChild(fill);
+      const kv = el("div", "lg-kv");
+      add(kv, el("div", "mut", "Captures"), el("div", null, s ? `${h.n || 0} · ${h.passes || 0} as expected` : "starting…"),
+          el("div", "mut", "Time"), el("div", null, s ? `${fmtT(h.elapsed_s || 0)} of ${h.max_s ? h.max_s / 60 + " min" : "…"}` : "…"),
+          el("div", "mut", "Blind time"), el("div", null, h.blind_ms ? `${h.blind_ms.avg} ms between captures (${h.blind_ms.max} ms at most)` : "…"),
+          el("div", "mut", "Last"), el("div", h.last && !h.last.ok ? "bad" : null, h.last ? `capture ${h.last.n}: ${h.last.text}` : "…"));
+      const st = btn(stopping ? "STOPPING…" : "STOP", "lg-stop", doStop);
+      st.disabled = stopping || !s;
+      add(cCap, el("h3", null, "HUNTING"), bar, kv, st,
+          el("div", "mut", "HUNT holds the analyzer: CAPTURE and CLIP CHECK wait until it ends."));
+    }
+    function huntResult(r) {
+      if (r.state === "stopped") {
+        add(cCap, el("div", "bad", "HUNT STOPPED: " + (r.error || "")), r.hint ? el("div", "mut", "→ " + r.hint) : null);
+        return;
+      }
+      if (r.state !== "done" || !r.result) return;
+      const h = r.result.hunt || {}, caught = h.stopped_by === "fault";
+      add(cCap, el("div", caught ? "warn" : "ok", caught ? `HUNT CAUGHT IT on capture ${h.n} of ${h.n}: ${h.reason}`
+                                                        : `HUNT: ${h.n} captures, none wrong (${h.reason})`),
+          el("div", "mut", `${(r.result.filed || []).length} filed: ` + (caught ? "the one that stopped it and the one before it." : "the last one.") +
+                           (h.blind_ms ? ` Blind time ${h.blind_ms.avg} ms between captures.` : "")));
     }
     async function doCapture() {
       const body = {preset: L.preset || "", rate: L.rate, ms: L.ms, label: L.label, machine: forSlug(),
@@ -419,6 +517,16 @@
         if (s.state === "stopped") host.toast("CAPTURE STOPPED: " + (s.error || ""), "bad", 8000);
         if (s.state === "done" && s.result) {
           host.toast(`CAPTURED ${s.result.id}${s.result.short ? " (short)" : ""}`, s.result.short ? "warn" : null);
+          loadCaps();
+          openCap(s.result.id);
+        }
+      } else if (j.op === "hunt") {
+        L.last = s;
+        if (s.state === "stopped") host.toast("HUNT STOPPED: " + (s.error || ""), "bad", 8000);
+        if (s.state === "done" && s.result) {
+          const h = s.result.hunt || {};
+          host.toast(h.stopped_by === "fault" ? `HUNT CAUGHT IT: capture ${h.n}` : `HUNT ENDED: ${h.n} captures, none wrong`,
+                     h.stopped_by === "fault" ? "warn" : null, 8000);
           loadCaps();
           openCap(s.result.id);
         }
@@ -601,7 +709,7 @@
         else if (L.pane === "readings" && !(d.readings || []).length) L.pane = "checks";
       }
       empty.classList.add("hide");
-      if (!same) L.cmp = null;
+      if (!same) { L.cmp = null; L.ov = null; L.ovData = null; }
       renderMap(); renderCaps(); renderCapture(); renderPane(); paintTools();
       if (same && keepView) { draw(); fetchView(); } else fit();
       readout();
@@ -675,6 +783,7 @@
       for (const f of r.findings) add(list, el("div", f.level === "info" ? "mut" : f.level, f.text), nextBox(f.next));
       if (r.findings.length) pane.appendChild(list);
       if (r.limit_text) pane.appendChild(el("div", "mut lg-src", "The 25 %: " + r.limit_text));
+      pane.appendChild(overlayRow());
       pane.appendChild(el("div", "mut", `${r.same} line${r.same === 1 ? "" : "s"}, check${r.same === 1 ? "" : "s"} and bits the same.`));
       if ((r.ranges || []).length) {
         pane.appendChild(el("h3", null, "READINGS: THE RANGES (a gun's aim moves these: no verdict)"));
@@ -683,6 +792,54 @@
           add(g, el("div", "mut", `${x.set} · ${x.slot}`), el("div", null, `${x.here[0]} to ${x.here[1]} here · ${x.ref[0]} to ${x.ref[1]} known good`));
         pane.appendChild(g);
       }
+    }
+
+    // OVERLAY (LOGIC v4b, P4): the known-good capture drawn faint under this one, its lines matched by signal name and
+    // lined up on the trigger, else the first check's edge, else the start. ALIGN B ON A moves it by hand: put A on an
+    // edge of this capture and B on the same edge of the faint one.
+    function overlayRow() {
+      const on = !!(L.ov && L.ov.for === L.cur.meta.id), row = el("div", "btnrow lg-row");
+      const b = btn(on ? "OVERLAY: ON" : "OVERLAY", on ? "on" : null, () => (on ? overlayOff() : overlayOn()));
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.title = "Draw the known-good capture faint under this one";
+      row.appendChild(b);
+      if (on) {
+        const al = btn("ALIGN B ON A", null, () => {
+          const c = L.cursors;
+          L.ov.offset_s += (c[1] - c[0]) / L.cur.samplerate;
+          L.ov.how = "by hand"; L.ovData = null; fetchView(); renderPane();
+        });
+        al.disabled = L.cursors.length < 2;
+        al.title = "A on an edge of this capture, B on the same edge of the faint one";
+        row.appendChild(al);
+      }
+      const box = el("div");
+      box.appendChild(row);
+      if (on) box.appendChild(el("div", "mut lg-sub", `Lined up ${{trigger: "on the triggers", edge: `on ${L.ov.on}'s first edge`,
+                                                     start: "at the start (no trigger or check to line up on)", "by hand": "by hand"}[L.ov.how]}; ` +
+                                                     `${Object.keys(L.ov.map).length} line${Object.keys(L.ov.map).length === 1 ? "" : "s"} matched by name.`));
+      return box;
+    }
+    async function overlayOn() {
+      const id = L.cur.meta.id, pick = L.cmpPick && L.cmpPick.for === id ? L.cmpPick.ref : null;
+      try {
+        const o = await api("GET", "/overlay/" + encodeURIComponent(id) + (pick ? "?ref=" + encodeURIComponent(pick) : ""));
+        L.ov = Object.assign(o, {for: id}); L.ovData = null;
+      } catch (e) { host.toast(msg(e), "bad", 6000); return; }
+      renderPane(); fetchView();
+    }
+    function overlayOff() { L.ov = null; L.ovData = null; renderPane(); draw(); }
+    const ovOn = () => !!(L.ov && L.cur && L.ov.for === L.cur.meta.id);
+    // this capture's sample -> the known-good one's, and back
+    const toRef = s => (s / L.cur.samplerate + L.ov.offset_s) * L.ov.ref_rate;
+    const fromRef = r => (r / L.ov.ref_rate - L.ov.offset_s) * L.cur.samplerate;
+    async function fetchOverlay(a, b, px) {
+      const ra = Math.max(0, Math.floor(toRef(a))), rb = Math.min(L.ov.ref_nsamples, Math.ceil(toRef(b)));
+      if (rb - ra < 2) { L.ovData = null; return; }
+      try {
+        const d = await api("GET", `/view/${encodeURIComponent(L.ov.ref.id)}?a=${ra}&b=${rb}&px=${px}`);
+        if (ovOn()) L.ovData = d;
+      } catch (e) { L.ovData = null; }
     }
 
     // ------------------------------------------------------------------------------------------- the waveform
@@ -736,6 +893,7 @@
       const px = Math.max(10, Math.min(4000, Math.round(plotW() * (b - a) / span)));
       try {
         const d = await api("GET", `/view/${encodeURIComponent(id)}?a=${a}&b=${b}&px=${px}`);
+        if (ovOn()) await fetchOverlay(a, b, px);
         if (L.cur && L.cur.meta.id === id) { L.data = d; draw(); }
       } catch (e) { /* keep the last picture */ }
       L.fetching = false;
@@ -789,8 +947,33 @@
         const d = L.data && L.data.ch[ch];
         if (!d) return;
         ctx.save(); ctx.beginPath(); ctx.rect(G, y0, w - G, rowH); ctx.clip();
-        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
         const yl = v => (v ? hi : lo);
+        const od = ovOn() && L.ovData && L.ov.map[ch] && L.ovData.ch[L.ov.map[ch]];
+        if (od) {                                              // the known-good capture, faint, under this one
+          ctx.strokeStyle = "#9080b0"; ctx.fillStyle = "#9080b0"; ctx.lineWidth = BOX ? 3 : 2.5; ctx.globalAlpha = .55;
+          ctx.beginPath();
+          if (od.edges) {
+            let lvl = od.start;
+            ctx.moveTo(Math.max(G, xOf(fromRef(L.ovData.a))), yl(lvl));
+            for (const e of od.edges) {
+              const xe = xOf(fromRef(e));
+              if (xe < G) { lvl ^= 1; ctx.moveTo(G, yl(lvl)); continue; }
+              if (xe > w) break;
+              ctx.lineTo(xe, yl(lvl)); lvl ^= 1; ctx.lineTo(xe, yl(lvl));
+            }
+            ctx.lineTo(Math.min(w, xOf(fromRef(L.ovData.b))), yl(lvl));
+          } else {
+            const span = (L.ovData.b - L.ovData.a) / L.ovData.px;
+            for (let k = 0; k < od.counts.length; k++) {
+              const x1 = xOf(fromRef(L.ovData.a + k * span)), x2 = xOf(fromRef(L.ovData.a + (k + 1) * span));
+              if (x2 < G || x1 > w) continue;
+              if (od.counts[k] > 0) ctx.fillRect(x1, hi, Math.max(1, x2 - x1), lo - hi);
+              else { ctx.moveTo(x1, yl(od.levels[k])); ctx.lineTo(x2, yl(od.levels[k])); }
+            }
+          }
+          ctx.stroke(); ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.6;
         if (d.edges) {
           let lvl = d.start;
           ctx.beginPath();
@@ -1158,6 +1341,64 @@
       const wrap = el("div", "lg-tablewrap");
       wrap.appendChild(t);
       pane.appendChild(wrap);
+      paneGlitches();
+    }
+    // SHORT PULSES (LOGIC v4b, P3): every pulse on one line shorter than a width, from the whole file (no edge cap).
+    // There's no default width: what counts as short depends on the signal, so it is picked or typed.
+    function paneGlitches() {
+      const c = L.cur, one = 1 / c.samplerate, g = L.gl && L.gl.for === c.meta.id ? L.gl : null;
+      pane.appendChild(el("h3", null, "SHORT PULSES"));
+      const row = el("div", "btnrow lg-row");
+      const ch = (g && g.ch) || L.glCh, w = (g && g.w) || L.glW;
+      add(row, btn(ch ? `LINE: ${(L.names[ch] || "").trim() || lab(ch)}` : "PICK A LINE", null, async () => {
+        const k = await host.choose("Which line?", "Every pulse on it shorter than the width is listed.",
+                                    c.order.map(x => [x, `${lab(x)} ${(L.names[x] || "").trim()}`, x === ch]));
+        if (k != null) { L.glCh = k; L.gl = null; renderPane(); }
+      }), btn(w ? `SHORTER THAN ${fmtT(w)}` : "PICK A WIDTH", null, pickWidth),
+      btn("FIND", "primary", findGlitches));
+      row.lastChild.disabled = !ch || !w;
+      pane.appendChild(row);
+      pane.appendChild(el("div", "mut lg-sub", `One sample here is ${fmtT(one)}. A pulse one sample wide may be noise; anything ` +
+                                               "shorter than a sample isn't seen at all. To see those, use a scope."));
+      if (!g) return;
+      if (g.busy) { pane.appendChild(el("div", "mut", "Reading the whole file…")); return; }
+      if (g.error) { pane.appendChild(el("div", "bad", g.error)); return; }
+      const r = g.res;
+      pane.appendChild(el("div", r.found ? "warn" : "ok", r.found ? `${r.found} pulse${r.found === 1 ? "" : "s"} shorter than ${fmtT(r.under_s)}` +
+                                                        (r.one_sample ? `, ${r.one_sample} of them one sample wide` : "")
+                                                      : `No pulse shorter than ${fmtT(r.under_s)} on this line.`));
+      if (r.capped) pane.appendChild(el("div", "mut", `The first ${r.listed.length} are listed.`));
+      const list = el("div", "lg-list");
+      for (const p of r.listed) {
+        const b = btn(`${fmtT(p.at / r.samplerate)} · ${p.level ? "HIGH" : "LOW"} for ${fmtT(p.width / r.samplerate)}` +
+                      (p.width === 1 ? " (1 sample)" : ""), "lg-wide", () => jumpTo(p.at, 20 * p.width / r.samplerate + 2e-6,
+                                                                               20 * p.width / r.samplerate + 2e-6));
+        list.appendChild(b);
+      }
+      pane.appendChild(list);
+    }
+    async function pickWidth() {
+      const c = L.cur, one = 1 / c.samplerate;
+      const opts = [2, 5, 10, 50].map(n => n * one).concat([1e-6, 10e-6, 100e-6, 1e-3]).filter((v, i, a) => a.indexOf(v) === i)
+        .sort((a, b) => a - b).map(v => [String(v), fmtT(v) + (Math.abs(v / one - Math.round(v / one)) < 1e-9 ? ` (${Math.round(v / one)} samples)` : ""), v === L.glW]);
+      const k = await host.choose("Shorter than", "Pick a width, or TYPE one.", opts.concat([["type", "TYPE A WIDTH (ns)", false]]));
+      if (k == null) return;
+      if (k === "type") {
+        const v = await host.keypad({title: "Width in nanoseconds (1 µs = 1000)", max: 12, value: ""});
+        const ns = parseFloat(v);
+        if (!(ns > 0)) return;
+        L.glW = ns / 1e9;
+      } else L.glW = +k;
+      L.gl = null; renderPane();
+    }
+    async function findGlitches() {
+      const c = L.cur, id = c.meta.id, ch = L.glCh, w = L.glW;
+      L.gl = {for: id, ch, w, busy: true}; renderPane();
+      try {
+        const r = await api("GET", `/glitches/${encodeURIComponent(id)}?ch=${ch}&under_ns=${Math.round(w * 1e9 * 1000) / 1000}`);
+        L.gl = {for: id, ch, w, res: r};
+      } catch (e) { L.gl = {for: id, ch, w, error: msg(e)}; }
+      if (L.cur && L.cur.meta.id === id && L.pane === "measure") renderPane();
     }
     // DECODE: sigrok's protocol decoders. The spec comes from the signal's preset or is picked; the lines are read here,
     // and ◀ ▶ step the waveform through them (a line can be tapped too).

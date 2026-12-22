@@ -1255,5 +1255,136 @@ class Sources(unittest.TestCase):
         self.assertEqual(summ["readings"][0]["source_text"], "a GATBOX default: x")
         self.assertIn("25 %", logic.compare({}, {})["limit_text"])
 
+
+# v4b: a 1 MHz VCD at 1 µs per tick. D0 pulses: HIGH 0-10 (the start: no pulse), LOW 10-11 (1 sample), HIGH 11-16 (5),
+# LOW 16-26 (10), HIGH 26-29 (3), then LOW to the end (no pulse). D1 never moves.
+GLITCH_VCD = """$date x $end
+$comment
+  Acquisition with 2/8 channels at 1 MHz
+$end
+$timescale 1 us $end
+$scope module libsigrok $end
+$var wire 1 ! D0 $end
+$var wire 1 " D1 $end
+$upscope $end
+$enddefinitions $end
+#0 1! 0"
+#10 0!
+#11 1!
+#16 0!
+#26 1!
+#29 0!
+#40
+""".splitlines(keepends=True)
+
+
+class Hunt(unittest.TestCase):
+    """LOGIC v4b, P1: what stops a HUNT."""
+
+    def summ(self, **kw):
+        s = {"checks": [], "issues": [], "readings": [], "quiet": False}
+        s.update(kw)
+        return s
+
+    def test_a_good_capture_goes_on(self):
+        s = self.summ(checks=[{"name": "c", "kind": None}], readings=[{"name": "r", "flags": []}])
+        self.assertIsNone(logic.hunt_verdict(s))
+
+    def test_a_fail_or_nothing_to_check_stops_it(self):
+        self.assertEqual(logic.hunt_verdict(self.summ(checks=[{"name": "conv", "kind": "check_fail", "fail": 3}])),
+                         ("check_fail", "conv: 3 FAIL"))
+        self.assertEqual(logic.hunt_verdict(self.summ(checks=[{"name": "conv", "kind": "check_none"}]))[0], "check_none")
+
+    def test_setup_problems_never_stop_it(self):
+        s = self.summ(checks=[{"name": "c", "kind": "check_not_clipped"}, {"name": "d", "kind": "check_error"}],
+                      readings=[{"name": "r", "error": "no data line is clipped", "flags": ["ALL ZERO"]}])
+        self.assertIsNone(logic.hunt_verdict(s))
+
+    def test_lines_and_flags(self):
+        self.assertEqual(logic.hunt_verdict(self.summ(quiet=True)), ("quiet", "no line moved"))
+        self.assertEqual(logic.hunt_verdict(self.summ(issues=[{"kind": "expect_high", "text": "/INTR should move"}])),
+                         ("expect_high", "/INTR should move"))
+        self.assertEqual(logic.hunt_verdict(self.summ(readings=[{"name": "Result", "flags": ["ALL ZERO"]}])),
+                         ("flags", "Result: ALL ZERO"))
+
+    def test_only_what_was_chosen_stops_it(self):
+        s = self.summ(checks=[{"name": "c", "kind": "check_fail", "fail": 1}], quiet=True)
+        self.assertEqual(logic.hunt_verdict(s, ["expect"])[0], "quiet")
+        self.assertIsNone(logic.hunt_verdict(s, ["flags"]))
+
+    def test_compare_needs_a_difference_not_a_warn(self):
+        warn = {"verdict": "DIFFERS", "bad": 0, "warn": 2, "findings": []}
+        bad = {"verdict": "DIFFERS", "bad": 1, "findings": [{"level": "bad", "text": "/WR stuck"}]}
+        self.assertIsNone(logic.hunt_verdict(self.summ(), ["compare"], warn))
+        self.assertEqual(logic.hunt_verdict(self.summ(), ["compare"], bad),
+                         ("compare", "DIFFERS from the known-good capture: /WR stuck"))
+
+    def test_the_request_is_checked(self):
+        self.assertEqual(logicio.check_hunt(None), (["check", "expect", "flags"], 1800, 500))
+        self.assertEqual(logicio.check_hunt(["compare", "check"], 5, 20), (["check", "compare"], 300, 20))
+        for bad in (([], None, None), (["nope"], None, None), (None, 31, None), (None, None, 0), (None, True, None)):
+            with self.assertRaises(ValueError):
+                logicio.check_hunt(*bad)
+
+
+class Glitches(unittest.TestCase):
+    """LOGIC v4b, P3: pulses shorter than a width, from the whole file."""
+
+    def test_under_the_width(self):
+        r = logic.glitches(GLITCH_VCD, "D0", 6e-6)
+        self.assertEqual([(p["at"], p["width"], p["level"]) for p in r["listed"]], [(10, 1, 0), (11, 5, 1), (26, 3, 1)])
+        self.assertEqual((r["found"], r["one_sample"], r["samplerate"]), (3, 1, 1_000_000))
+
+    def test_a_pulse_at_the_width_is_not_shorter(self):
+        self.assertEqual([p["width"] for p in logic.glitches(GLITCH_VCD, "D0", 5e-6)["listed"]], [1, 3])
+        self.assertEqual([p["width"] for p in logic.glitches(GLITCH_VCD, "D0", 11e-6)["listed"]], [1, 5, 10, 3])
+
+    def test_the_ends_are_not_pulses(self):
+        r = logic.glitches(GLITCH_VCD, "D0", 1.0)              # wider than the file: still not the first or last stretch
+        self.assertEqual([p["at"] for p in r["listed"]], [10, 11, 16, 26])
+
+    def test_a_still_line_and_a_missing_one(self):
+        self.assertEqual(logic.glitches(GLITCH_VCD, "D1", 1.0)["found"], 0)
+        with self.assertRaises(ValueError):
+            logic.glitches(GLITCH_VCD, "D5", 1.0)
+
+    def test_the_list_is_capped_and_the_count_goes_on(self):
+        r = logic.glitches(GLITCH_VCD, "D0", 11e-6, limit=2)
+        self.assertEqual((len(r["listed"]), r["found"], r["capped"]), (2, 4, True))
+
+    def test_more_edges_than_the_view_holds(self):
+        n = 2_000_001                                          # past gatbox-web's 500,000-edge view limit, as P3 asks
+        body = "".join("#%d %d!\n" % (t, t % 2) for t in range(1, n)) + "#%d\n" % (n + 5)
+        vcd = "".join(GLITCH_VCD[:10]) + "#0 0! 0\"\n" + body
+        r = logic.glitches(vcd.splitlines(keepends=True), "D0", 2e-6, limit=10)
+        self.assertEqual((r["found"], len(r["listed"])), (n - 2, 10))
+
+
+class Align(unittest.TestCase):
+    """LOGIC v4b, P4: how the known-good capture lines up under this one."""
+
+    def side(self, sr, edges, names, trig=None, checks=None):
+        cap = build(sr, int(sr), {"D0": (0, edges), "D1": (0, [])})
+        return {"cap": cap, "names": names, "trigger_at": trig, "checks": checks or []}
+
+    def test_by_trigger(self):
+        a = self.side(1e6, [100], {"D0": "/WR"}, trig=100)
+        b = self.side(1e6, [300], {"D0": "/WR"}, trig=300)
+        r = logic.align(a, b)
+        self.assertEqual((r["how"], round(r["offset_s"], 9), r["map"]), ("trigger", 0.0002, {"D0": "D0"}))
+
+    def test_by_the_first_checks_first_edge_and_by_name_across_channels(self):
+        chk = [{"a": "/WR", "a_edge": "fall"}]
+        a = self.side(1e6, [100, 200], {"D0": "/WR"}, checks=chk)            # falls at 200
+        b = build(2e6, 2_000_000, {"D0": (0, []), "D3": (0, [1000, 1600])})  # /WR on D3 here, falls at 1600 = 800 µs
+        r = logic.align(a, {"cap": b, "names": {"D3": "/wr"}, "trigger_at": None, "checks": []})
+        self.assertEqual((r["how"], r["map"], round(r["offset_s"], 9), r["on"]), ("edge", {"D0": "D3"}, 0.0006, "/WR"))
+
+    def test_otherwise_both_start_at_zero(self):
+        a = self.side(1e6, [100], {"D0": "/WR", "D1": "/CS"})
+        b = self.side(1e6, [300], {"D0": "/RD"})
+        r = logic.align(a, b)
+        self.assertEqual((r["how"], r["offset_s"], r["map"]), ("start", 0.0, {}))
+
 if __name__ == "__main__":
     unittest.main()

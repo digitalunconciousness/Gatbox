@@ -326,6 +326,61 @@ def main():
         trow = {r["label"]: r for x in rec.get("sections", []) if x["title"] == "THE CAPTURE" for r in x["rows"]}.get("Trigger", {})
         check("... and its RECORD says what it waited for", str(trow.get("value", "")).startswith("when /RD rises, 10 % before it"))
 
+        print("HUNT, STOP, glitch search and the overlay (v4b):")
+        code, st, _ = call("GET", "/api/logic/status")
+        check("status lists HUNT's stops and caps", st["hunt"] == {"stops": ["check", "expect", "flags", "compare"],
+                                                                   "max_min": 30, "max_n": 500, "stopping": False})
+        bad = [call("POST", "/api/logic/hunt", dict({"rate": 4_000_000, "ms": 100}, **b))[0]
+               for b in ({"stop_on": []}, {"stop_on": ["nope"]}, {"max_min": 31}, {"max_n": 0}, {"ms": 7})]
+        check("a HUNT that isn't one -> 400 each, nothing queued", bad == [400] * 5 and not call("GET", "/api/logic/status")[1]["busy"])
+        code, r, _ = call("POST", "/api/logic/hunt", {"rate": 4_000_000, "ms": 100, "stop_on": ["compare"], "ref": "20991231_000000"})
+        check("COMPARE against a capture that isn't KNOWN GOOD -> 409", code == 409)
+        check("STOP with no HUNT running -> 409", call("POST", "/api/logic/stop", {})[0] == 409)
+        hold.set()
+        code, req, _ = call("POST", "/api/logic/hunt", {"rate": 4_000_000, "ms": 100, "max_n": 2, "stop_on": ["check", "compare"]})
+        check("a good HUNT is queued with its stops, its caps and the known-good capture COMPARE would use",
+              code == 202 and req["op"] == "hunt" and req["stop_on"] == ["check", "compare"] and (req["max_min"], req["max_n"]) == (30, 2)
+              and req["ref"] == CYC_OK)
+        check("... and while it holds the analyzer, a capture is refused",
+              call("POST", "/api/logic/capture", {"rate": 4_000_000, "ms": 100})[0] == 409)
+        os.replace(f"{SPOOL}/request.json", f"{SPOOL}/running.json")            # as the job takes it
+        code, r, _ = call("POST", "/api/logic/stop", {})
+        check("STOP while it runs: 200, stop.json for the job, and status says it is stopping",
+              code == 200 and os.path.exists(f"{SPOOL}/stop.json") and call("GET", "/api/logic/status")[1]["hunt"]["stopping"])
+        os.remove(f"{SPOOL}/running.json")
+        os.remove(f"{SPOOL}/stop.json")
+        hold.clear()
+        if REAL:
+            code, req, _ = call("POST", "/api/logic/hunt", {"rate": 4_000_000, "ms": 100, "max_n": 2})
+            st = settle()
+            res = (st["status"] or {}).get("result") or {}
+            check("a HUNT through the job: 2 good captures, the cap, the last one filed and its sidecar says so",
+                  st["status"]["state"] == "done" and res.get("hunt", {}).get("stopped_by") == "cap"
+                  and call("GET", f"/api/logic/capture/{res.get('id')}")[1]["meta"]["hunt"]["role"] == "last")
+        if REAL:
+            sys.path.insert(0, os.path.join(REPO, "backend"))
+            from gatboxlib import logicio as LIO
+            e = list(LIO.load(f"{ROOT}/_unassigned/{CYC_OK}.sr" if os.path.exists(f"{ROOT}/_unassigned/{CYC_OK}.sr")
+                              else next(os.path.join(d, f) for d, _, fs in os.walk(ROOT) for f in fs if f == CYC_OK + ".sr")
+                              ).channels["D0"]["edges"])
+            widths = [b - a for a, b in zip(e, e[1:])]
+            code, g, _ = call("GET", f"/api/logic/glitches/{CYC_OK}?ch=D0&under_ns=6e10")
+            check("glitch search, wider than anything: every pulse between two edges of /WR, as the parsed capture has them",
+                  code == 200 and g["signal"] == "/WR" and g["found"] == len(widths) and g["samplerate"] == 4_000_000)
+            w = sorted(widths)[len(widths) // 2]
+            code, g, _ = call("GET", f"/api/logic/glitches/{CYC_OK}?ch=D0&under_ns={w * 250}")
+            check("... at a width: only the pulses shorter than it", g["found"] == sum(1 for x in widths if x < w))
+            check("... narrower than one sample: none", call("GET", f"/api/logic/glitches/{CYC_OK}?ch=D0&under_ns=1")[1]["found"] == 0)
+        check("glitches: a bad line or width -> 400, a capture that isn't there -> 404",
+              [call("GET", f"/api/logic/glitches/{x}")[0] for x in (f"{CYC_OK}?ch=D9&under_ns=5", f"{CYC_OK}?ch=D0&under_ns=0",
+                                                                    "20991231_000000?ch=D0&under_ns=5")] == [400, 400, 404])
+        code, o, _ = call("GET", f"/api/logic/overlay/{CYC_DEAD}")
+        check("overlay: the known-good capture, how they line up, and its lines under this one's by name",
+              code == 200 and o["ref"]["id"] == CYC_OK and o["how"] in ("trigger", "edge", "start") and o["map"].get("D0") == "D0"
+              and o["ref_rate"] == 4_000_000 and isinstance(o["offset_s"], float))
+        check("overlay of the known-good capture itself, with no other one -> 404",
+              call("GET", f"/api/logic/overlay/{CYC_OK}")[0] == 404)
+
         print("a capture through the job:")
         bad = [call("POST", "/api/logic/capture", b)[0] for b in (
             {"rate": 5_000_000, "ms": 100}, {"rate": 4_000_000, "ms": 3000}, {"rate": 4_000_000, "ms": 100, "preset": "nope"},

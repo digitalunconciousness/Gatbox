@@ -30,8 +30,8 @@ read on 2026-12-22, nothing from memory:
 | Saves and exports | `.sr`, VCD, CSV (one row per change, named lines, UTC time in the header) | `.sr`; "Export works just the same as the import" (the formats aren't listed on the pages read); decoder annotations and binary decoder output | Raw data as CSV (transitions only) or Saleae's binary format; analyzer results as TXT or CSV; no VCD export found |
 | Protocol decoders | Any sigrok decoder, through sigrok-cli; the decode lines jump to the waveform | sigrok's Python decoders, stacked in the view (the count isn't given; the wiki lists them) | About 24 built in, 50 or more from the community, and an extension API and SDK to write more |
 | Cursors and measurements | A/B cursors; MEASURE (edges, frequency, period, HIGH and LOW widths per line); checks timed between two lines' edges | Two cursors (time, its inverse, sample count) and markers; Counter, Guess bitrate, Jitter and Timing decoders | Timing markers (single and pair); measurement extensions, with Clock Stats and Voltage RMS built in |
-| Triggers | One edge (RISE or FALL) on one line, with 0 to 50 % kept before it. More lines: v4b's P2, if the Pi's test shows they work together | Low, high, rising, falling or any edge, per channel; the manual says more complex triggers are "awaiting extension" | Rising edge, falling edge, high pulse or low pulse on one line, with other lines required HIGH or LOW; a trigger on a decoded protocol frame |
-| Short pulses | Glitch search after the capture (v4b's P3): every pulse shorter than a width, listed | Not described | A software glitch filter, set before the capture, that drops pulses narrower than a width |
+| Triggers | One edge (RISE or FALL) on one line, with 0 to 50 % kept before it. More lines wait for a test on the Pi (Task 0 D) that shows they work together. HUNT captures again and again until a capture is wrong | Low, high, rising, falling or any edge, per channel; the manual says more complex triggers are "awaiting extension" | Rising edge, falling edge, high pulse or low pulse on one line, with other lines required HIGH or LOW; a trigger on a decoded protocol frame |
+| Short pulses | SHORT PULSES (MEASURE) after the capture: every pulse on a line shorter than a width, from the whole file, each one a tap away | Not described | A software glitch filter, set before the capture, that drops pulses narrower than a width |
 | Hardware | FX2 analyzers that sigrok's fx2lafw drives (8 lines, 24 MHz) | Every device libsigrok supports | Saleae's own devices only |
 | Licence | AGPL-3.0 or later with a credit term | GPL-3.0 or later | Not stated on the pages read |
 
@@ -43,6 +43,11 @@ read on 2026-12-22, nothing from memory:
 - **KNOWN GOOD and COMPARE**: a capture measured against the machine's own known-good capture, by signal name.
 - **The archive and the RECORD**: every capture filed under its machine, sent to the archive, and printable as a record.
 - **"Check this next"** on every finding, and a source on every limit.
+- **HUNT**: the same capture again and again until one fails a check, breaks an expectation, raises a flag or differs from
+  the known-good capture; then the one that stopped it and the one before it are filed, with the blind time between
+  captures measured and shown.
+- **OVERLAY**: the known-good capture drawn faint under this one, its lines matched by signal name and lined up on the
+  trigger or the first check's edge.
 
 ### The gaps, and the tool to use
 
@@ -65,6 +70,10 @@ Read these before you rely on a capture (`PHILOSOPHY.md` §6):
   works the trigger point out from the file, and says so.
 - Nothing shorter than one sample can be seen: 42 ns at 24 MHz, 1 µs at 1 MHz.
 - This analyzer reads a loose hook HIGH. CLIP CHECK before a capture shows which lines move.
+- HUNT isn't continuous. Between two captures the analyzer doesn't look (the blind time, measured and shown), so a
+  fault shorter than that gap can slip through. It ends by itself after 30 minutes or 500 captures.
+- SHORT PULSES lists a pulse between two edges only: the stretch before the first edge and after the last one have no
+  known width. A pulse one sample wide may be noise.
 
 ## Credit
 

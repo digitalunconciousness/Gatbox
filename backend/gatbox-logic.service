@@ -1,4 +1,4 @@
-# The LOGIC tab's job (docs/plans/2026-12-07-logic.md): a capture, a scan or an edit, one at a time. gatbox-web writes
+# The LOGIC tab's job (docs/plans/2026-12-07-logic.md): a capture, a HUNT, a scan or an edit, one at a time. gatbox-web writes
 # /var/spool/gatbox-logic/request.json, gatbox-logic.path starts this. It reads the analyzer (a capture is a read: nothing
 # is sent to the board) and writes the capture archive and the spool, nothing else.
 [Unit]
@@ -8,8 +8,10 @@ After=gatbox-web.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/gatbox-logic --job /var/spool/gatbox-logic/request.json --status /var/spool/gatbox-logic/status.json
-# a 2 s capture takes seconds; a hung analyzer is the job's own timeout (sigrok-cli is killed and the job says so)
-TimeoutStartSec=5min
+# a 2 s capture takes seconds; a hung analyzer is the job's own timeout (sigrok-cli is killed and the job says so).
+# HUNT (LOGIC v4b) runs up to 30 min by its own cap, then files what it caught: 40 min leaves room for the last capture
+# and the filing. Every capture inside it keeps the job's own per-capture timeout.
+TimeoutStartSec=40min
 User=gatbox-logic
 Group=gatbox-logic
 # the analyzer's USB node is group plugdev (libsigrok's packaged udev rules, 60-libsigrok.rules + 61-libsigrok-plugdev.rules:

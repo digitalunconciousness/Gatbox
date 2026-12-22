@@ -70,8 +70,8 @@ def status():
     """GET /api/logic/status: the analyzer (sysfs now, and the job's last scan), the job, and what a capture may ask."""
     queued, running = os.path.exists(spool("request.json")), os.path.exists(spool("running.json"))
     req = (_read("request.json") if queued else _read("running.json") if running else None) or {}
-    request = {k: req.get(k) for k in ("op", "id", "preset", "rate", "ms", "label", "machine", "capture", "sweep")
-               if k in req} or None
+    request = {k: req.get(k) for k in ("op", "id", "preset", "rate", "ms", "label", "machine", "capture", "sweep", "stop_on",
+                                       "max_min", "max_n", "ref") if k in req} or None
     scan = _read("scan.json")
     return {"driver": logicio.DRIVER, "sigrok": sigrok_version(), "usb": devices.analyzer(), "scan": scan,
             "device": scan.get("text") if isinstance(scan, dict) and scan.get("state") == "ready" else None,
@@ -81,6 +81,8 @@ def status():
             "max_ms": {str(r): ms for r, ms in logicio.MAX_MS.items()},          # per rate: what the tab offers
             "trigger_pre": logicio.TRIGGER_PRE, "trigger_wait_s": logicio.TRIGGER_WAIT_S,
             "max_edges": MAX_EDGES, "clipcheck": _clipcheck(), "clipcheck_fresh_s": logicio.CLIPCHECK_FRESH_S,
+            "hunt": {"stops": list(L.HUNT_STOPS), "max_min": logicio.HUNT_MAX_S // 60, "max_n": logicio.HUNT_MAX_N,
+                     "stopping": os.path.exists(spool("stop.json"))},
             "labels": settings()["labels"]}
 
 
@@ -166,9 +168,8 @@ def scan_request():
     return _queue({"op": "scan"})
 
 
-def capture_request(body):
-    """POST /api/logic/capture {preset, rate, ms, label, machine, channels, sweep, trigger}. The capture's id comes back in the "logic"
-    event when the job has filed it (status.result.id); the reply here is the queued request."""
+def _capture_fields(body):
+    """What a capture and a HUNT both ask for, checked: -> the request's fields."""
     if not isinstance(body, dict):
         raise Bad(400, "expected a JSON object")
     try:
@@ -187,8 +188,7 @@ def capture_request(body):
     sweep = body.get("sweep", False)
     if not isinstance(sweep, bool):
         raise Bad(400, "sweep: true or false")
-    fields = {"op": "capture", "rate": rate, "ms": ms, "preset": preset, "label": label.strip(),
-              "machine": _machine(body), "sweep": sweep}
+    fields = {"rate": rate, "ms": ms, "preset": preset, "label": label.strip(), "machine": _machine(body), "sweep": sweep}
     if channels is not None:
         fields["channels"] = logicio.clean_channels(channels)
     try:                                         # TRIGGER (v3, C3): the signal's name from this capture's clip map
@@ -198,7 +198,45 @@ def capture_request(body):
         raise Bad(400, str(e))
     if trig:
         fields["trigger"] = trig
+    return fields
+
+
+def hunt_request(body):
+    """POST /api/logic/hunt {capture's fields, stop_on, max_min, max_n, ref}: HUNT (LOGIC v4b, P1). stop_on is a list of
+    check / expect / flags / compare (the first three when it's left out); compare needs a known-good capture (ref, or
+    the first one COMPARE would offer for this preset and machine). A read, like a capture: a phone may start one."""
+    fields = _capture_fields(body)
+    try:
+        stop_on, max_s, max_n = logicio.check_hunt(body.get("stop_on"), body.get("max_min"), body.get("max_n"))
+    except ValueError as e:
+        raise Bad(400, str(e))
+    fields.update(op="hunt", stop_on=stop_on, max_min=max_s // 60, max_n=max_n)
+    if "compare" in stop_on:
+        refs = L.reference_order(logicio.list_captures(config.LOGIC), None, fields["preset"], fields["machine"])
+        want = body.get("ref")
+        ref = next((r for r in refs if r["id"] == want), None) if want else (refs[0] if refs else None)
+        if ref is None:
+            raise Bad(409, "no known-good capture to compare with" + (f": {want} isn't one" if want else
+                                                                      " (INFO → KNOWN GOOD marks one)"))
+        fields["ref"] = ref["id"]
     return _queue(fields)
+
+
+def stop_request():
+    """POST /api/logic/stop: ends a running HUNT after the capture it is on. Its last capture (and the one that stopped
+    it, if one did) is filed as usual."""
+    st = _read("running.json") or {}
+    if st.get("op") != "hunt":
+        raise Bad(409, "no HUNT is running")
+    with open(spool("stop.json"), "w", encoding="utf-8") as f:
+        json.dump({"at": round(time.time(), 3)}, f)
+    return {"stopping": True}
+
+
+def capture_request(body):
+    """POST /api/logic/capture {preset, rate, ms, label, machine, channels, sweep, trigger}. The capture's id comes back in the "logic"
+    event when the job has filed it (status.result.id); the reply here is the queued request."""
+    return _queue(dict(_capture_fields(body), op="capture"))
 
 
 def clipcheck_request(body):
@@ -277,26 +315,9 @@ def load(cid):
 
 
 def summary(cid):
-    """GET /api/logic/capture/<id>: the sidecar, the measurements, the checks and the readings (the laptop tool's
-    shape, grown). pins and expect: {signal: ...}, the sidecar's or else its preset's."""
-    m = meta(cid)
-    cap = load(cid)
-    names = m.get("channels") or {}
-    parts = logicio.preset_parts(m)
-    lines = L.line_states(cap)
-    at = L.trigger_point(cap, m.get("trigger"))
-    try:
-        pr = logicio.load_presets().get(m.get("preset") or "") or {}
-    except (OSError, ValueError):
-        pr = {}
-    return L.annotate({"meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate, "samplerate": cap.samplerate, "nsamples": cap.nsamples,
-            "duration_s": cap.nsamples / cap.samplerate, "order": cap.order, "measure": L.measure_all(cap),
-            "checks": L.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
-            "readings": L.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
-            "pins": parts["pins"], "expect": parts["expect"],
-            "lines": lines, "issues": L.expectations(lines, names, parts["expect"]),
-            "quiet": not any(v["state"] == "moving" for v in lines.values()),
-            "truncated": cap.truncated, "max_edges": MAX_EDGES}, m.get("checks"), pr)
+    """GET /api/logic/capture/<id>: the sidecar, the measurements, the checks and the readings (logicio.judge, which a
+    HUNT uses too). pins and expect: {signal: ...}, the sidecar's or else its preset's."""
+    return logicio.judge(load(cid), meta(cid), max_edges=MAX_EDGES)
 
 
 def view(cid, q):
@@ -349,6 +370,49 @@ def compare(cid, q):
     if (q.get("list") or [""])[0] == "1":
         return {"ref": short(ref), "refs": [short(r) for r in refs], "result": None}
     return {"ref": short(ref), "refs": [short(r) for r in refs], "result": L.compare(summary(cid), summary(ref["id"]))}
+
+
+def glitches(cid, q):
+    """GET /api/logic/glitches/<id>?ch=D3&under_ns=1000: every pulse on that line shorter than the width, from the whole
+    file (LOGIC v4b, P3). A pulse one sample wide may be noise, and anything narrower than a sample isn't seen at all."""
+    ch = (q.get("ch") or [""])[0]
+    if ch not in ["D%d" % i for i in range(8)]:
+        raise Bad(400, "ch: D0 to D7")
+    try:
+        under_ns = float((q.get("under_ns") or [""])[0])
+    except ValueError:
+        under_ns = float("nan")
+    if not (math.isfinite(under_ns) and 0 < under_ns <= 60e9):
+        raise Bad(400, "under_ns: the width in nanoseconds, more than 0")
+    m = meta(cid)
+    _, sr, _ = _find(cid)
+    try:
+        res = logicio.glitches(sr, ch, under_ns / 1e9, m.get("samplerate"))
+    except ValueError as e:
+        raise Bad(404, str(e))
+    except RuntimeError as e:
+        raise Bad(500, str(e))
+    res["signal"] = (m.get("channels") or {}).get(ch) or ""
+    return res
+
+
+def overlay(cid, q):
+    """GET /api/logic/overlay/<id>[?ref=<id>]: how the known-good capture lines up under this one (LOGIC v4b, P4): the
+    offset in seconds, how it was found (trigger, first edge, or start), and which of its lines go under which. A view
+    only: COMPARE gives the verdicts."""
+    m = meta(cid)
+    refs = L.reference_order(logicio.list_captures(config.LOGIC), cid, m.get("preset"), m.get("machine"))
+    want = (q.get("ref") or [None])[0]
+    ref = next((r for r in refs if r["id"] == want), None) if want else (refs[0] if refs else None)
+    if ref is None:
+        raise Bad(404, f"{want} isn't a known-good capture" if want else "no known-good capture (INFO → KNOWN GOOD marks one)")
+    rm = meta(ref["id"])
+    a, b = load(cid), load(ref["id"])
+    side = lambda cap, mm: {"cap": cap, "names": mm.get("channels") or {}, "checks": mm.get("checks") or [],  # noqa: E731
+                            "trigger_at": L.trigger_point(cap, mm.get("trigger"))}
+    al = L.align(side(a, m), side(b, rm))
+    return dict(al, ref={k: ref.get(k) for k in ("id", "label", "machine", "preset", "created", "samplerate")},
+                ref_rate=b.samplerate, ref_nsamples=b.nsamples)
 
 
 def archived():

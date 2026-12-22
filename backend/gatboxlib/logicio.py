@@ -275,8 +275,16 @@ def load_presets(path=None):
 CLIPCHECK_RATE, CLIPCHECK_MS = 4_000_000, 100
 CLIPCHECK_FRESH_S = 600       # a clip check this recent goes into the next capture's sidecar (the owner's Q2)
 
+# HUNT (LOGIC v4b, P1): captures again and again until one is wrong. Each ends by itself at whichever cap comes first.
+HUNT_MAX_S = 1800             # 30 minutes
+HUNT_MAX_N = 500              # captures
+HUNT_EDGES = 500_000          # each capture is judged with gatbox-web's edge limit (gatboxweb/logic.py MAX_EDGES)
+
 # Where each of the job's limits comes from (v4a B3), in logic.source_text's kinds. tests/test_logic.py checks them.
 THRESHOLDS = {
+    "hunt_max": {"value": (HUNT_MAX_S, HUNT_MAX_N), "source": {
+        "kind": "gatbox", "why": "a HUNT ends by itself after 30 minutes or 500 captures, whichever comes first (the LOGIC "
+                                 "v4 note, the owner's to change)."}},
     "max_ms": {"value": MAX_MS, "source": {
         "kind": "field", "date": "2026-12-09", "record": "LOGIC v2's Task 0 on the Pi (BRINGUP.md)",
         "what": "written to /tmp, every rate up to 16 MHz came back whole at 10 s, and 24 MHz at 2 s"}},
@@ -442,6 +450,74 @@ def check_capture(rate, ms):
 
 def fmt_ms(ms):
     return "%g s" % (ms / 1000) if ms >= 1000 else "%d ms" % ms
+
+
+def check_hunt(stop_on, max_min=None, max_n=None):
+    """A HUNT's stops and caps, checked: -> (stop_on list, max_s, max_n). ValueError says what is wrong."""
+    if stop_on is None:
+        stop_on = list(logic.HUNT_STOPS[:3])
+    if not isinstance(stop_on, list) or not stop_on or any(x not in logic.HUNT_STOPS for x in stop_on):
+        raise ValueError("stop_on: a list of %s" % ", ".join(logic.HUNT_STOPS))
+    out = []
+    for v, cap, what in ((max_min, HUNT_MAX_S // 60, "max_min"), (max_n, HUNT_MAX_N, "max_n")):
+        if v is None:
+            out.append(cap)
+        elif isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= cap:
+            raise ValueError("%s: a whole number from 1 to %d" % (what, cap))
+        else:
+            out.append(v)
+    return [x for x in logic.HUNT_STOPS if x in stop_on], out[0] * 60, out[1]
+
+
+def judge(cap, m, preset=None, max_edges=None):
+    """A capture's summary: the sidecar (or a HUNT's own meta), the measurements, the checks, the readings, which lines
+    move, and what to check next (logic.annotate). gatbox-web's GET /api/logic/capture/<id> and HUNT both use it, so a
+    HUNT judges a capture as the tab does. preset: the preset's own entry (its "next" words), {} for none."""
+    names = m.get("channels") or {}
+    parts = preset_parts(m)
+    lines = logic.line_states(cap)
+    at = logic.trigger_point(cap, m.get("trigger"))
+    if preset is None:
+        try:
+            preset = load_presets().get(m.get("preset") or "") or {}
+        except (OSError, ValueError):
+            preset = {}
+    return logic.annotate({
+        "meta": m, "trigger_at": at, "trigger_s": None if at is None else at / cap.samplerate,
+        "samplerate": cap.samplerate, "nsamples": cap.nsamples, "duration_s": cap.nsamples / cap.samplerate,
+        "order": cap.order, "measure": logic.measure_all(cap),
+        "checks": logic.run_checks(cap, m.get("checks"), names, m.get("preset") or None),
+        "readings": logic.run_readings(cap, parts["readings"], names, bool(m.get("sweep"))),
+        "pins": parts["pins"], "expect": parts["expect"],
+        "lines": lines, "issues": logic.expectations(lines, names, parts["expect"]),
+        "quiet": not any(v["state"] == "moving" for v in lines.values()),
+        "truncated": cap.truncated, "max_edges": max_edges}, m.get("checks"), preset)
+
+
+def glitches(sr_path, ch, under_s, samplerate=None, timeout=120):
+    """logic.glitches over a capture file, streamed from sigrok-cli's VCD (sigrok's own D0 to D7 names). RuntimeError
+    when sigrok-cli fails, ValueError when the file has no such line."""
+    p = vcd(sr_path)
+    ok = False
+    try:
+        res = logic.glitches(p.stdout, ch, under_s, samplerate)
+        ok = True
+    except ValueError as e:
+        if "no line" in str(e):
+            raise
+        bad = str(e)
+    finally:
+        if p.poll() is None and not ok:
+            p.kill()
+        p.stdout.close()
+        err = p.stderr.read()
+        p.stderr.close()
+        p.wait(timeout)
+    if p.returncode != 0:
+        raise RuntimeError("sigrok-cli couldn't read %s: %s" % (os.path.basename(sr_path), clean_err(err) or "exit %s" % p.returncode))
+    if not ok:
+        raise RuntimeError("sigrok-cli's VCD for %s didn't read: %s" % (os.path.basename(sr_path), bad))
+    return res
 
 
 def vcd(sr_path):

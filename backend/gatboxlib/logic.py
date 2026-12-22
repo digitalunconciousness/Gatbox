@@ -22,7 +22,7 @@ __all__ = [
     "Capture", "parse_vcd", "measure", "measure_all", "run_check", "run_checks", "resolve_check",
     "view", "fmt_time", "channel_id", "is_channel_id", "V1_PRESET_MAPS", "readings", "run_readings",
     "line_states", "expectations", "export_facts", "export_vcd", "export_csv", "NEXT_STEPS", "next_steps",
-    "annotate", "THRESHOLDS", "source_text", "source_problem",
+    "annotate", "THRESHOLDS", "source_text", "source_problem", "HUNT_STOPS", "hunt_verdict", "glitches", "align",
 ]
 
 _UNITS = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "ns": 1e-9, "ps": 1e-12, "fs": 1e-15}
@@ -1257,6 +1257,137 @@ def trigger_point(cap, trig):
             break
     return 0 if p <= slack and c["init"] == want else None
 
+
+
+# ------------------------------------------------------------------------------------------------ HUNT (v4b P1)
+# What may stop a HUNT, in the order the tab lists them. The guided layer stops on the first three; COMPARE needs a
+# known-good capture and is chosen on purpose.
+HUNT_STOPS = ("check", "expect", "flags", "compare")
+
+
+def hunt_verdict(summ, stop_on=HUNT_STOPS[:3], cmp=None):
+    """Whether one HUNT capture should stop the HUNT: (kind, text) or None. summ is a capture's summary after annotate()
+    (its checks carry a kind); cmp is logic.compare's result against the known-good capture, or None.
+    - check: a check FAILs, or has nothing to check (its first line never made the edge it waits for). A check that
+      isn't clipped, or can't run, says nothing about the board and never stops a HUNT.
+    - expect: a line the preset expects to move sits still, one it expects HIGH or LOW moves, or no line moves at all.
+    - flags: a READINGS set flags ALL ZERO, ALL ONES, NO CHANGE WHILE SWEEPING or a stuck bit.
+    - compare: COMPARE says DIFFERS with at least one difference (a WARN alone doesn't stop it)."""
+    stop_on = set(stop_on or ())
+    if "check" in stop_on:
+        for c in summ.get("checks") or []:
+            if c.get("kind") == "check_fail":
+                return "check_fail", "%s: %d FAIL" % (c.get("name") or "a check", c.get("fail") or 0)
+            if c.get("kind") == "check_none":
+                return "check_none", "%s: nothing to check" % (c.get("name") or "a check")
+    if "expect" in stop_on:
+        if summ.get("quiet"):
+            return "quiet", "no line moved"
+        for x in summ.get("issues") or []:
+            return x.get("kind") or "expect", x.get("text") or "a line isn't as the preset expects"
+    if "flags" in stop_on:
+        for r in summ.get("readings") or []:
+            if r.get("flags") and not r.get("error"):
+                return "flags", "%s: %s" % (r.get("name") or "readings", ", ".join(r["flags"]))
+    if "compare" in stop_on and cmp and cmp.get("verdict") == "DIFFERS" and cmp.get("bad"):
+        first = next((f.get("text") for f in cmp.get("findings") or [] if f.get("level") == "bad"), "")
+        return "compare", "DIFFERS from the known-good capture" + (": " + first if first else "")
+    return None
+
+
+# ------------------------------------------------------------------------------------------------ glitch search (v4b P3)
+GLITCH_LIST_CAP = 2000          # pulses listed; the count goes on past it
+
+
+def glitches(lines, ch, under_s, samplerate=None, limit=GLITCH_LIST_CAP):
+    """Every pulse on channel ch (a VCD id such as "D3": sigrok's own names, so the VCD from logicio.vcd()) shorter
+    than under_s, read from sigrok's VCD a line at a time, so the whole file is searched however many edges it has.
+    A pulse runs from one edge of the line to its next. The stretch before the first edge and after the last one
+    aren't pulses: their width isn't known. -> {ch, under_s, samplerate, sample_s, found, listed: [{at, width, level}],
+    capped, one_sample}. at and width are in samples; level is the line's level during the pulse."""
+    timescale, rate, code = None, samplerate, None
+    out = {"ch": ch, "under_s": under_s, "samplerate": None, "sample_s": None, "found": 0, "listed": [], "capped": False,
+           "one_sample": 0}
+    level, last, under = None, None, None
+    for kind, tok, text in _vcd_blocks(lines):
+        if kind == "$timescale":
+            num = "".join(tok[1:-1])
+            digits = "".join(c for c in num if c.isdigit())
+            timescale = int(digits) * _UNITS[num[len(digits):]]
+        elif kind == "$comment" and not rate:
+            txt = " ".join(tok[1:-1])
+            if " at " in txt:
+                rate = _parse_rate(txt.rsplit(" at ", 1)[1])
+        elif kind == "$var" and len(tok) >= 6 and tok[4] == ch:
+            code = tok[3]
+        elif kind == "$enddefinitions":
+            if not rate or not timescale:
+                raise ValueError("VCD has no samplerate/timescale")
+            if code is None:
+                raise ValueError("no line %s in this capture" % ch)
+            out["samplerate"], out["sample_s"] = rate, 1 / rate
+            under = under_s * rate                       # in samples
+        elif kind == "body":
+            t = None
+            for w in text.split():
+                if w[0] == "#":
+                    t = int(w[1:])
+                elif w[0] in "01" and w[1:] == code:
+                    v = int(w[0])
+                    if level is None:                    # the line's first value (at #0): not an edge
+                        level = v
+                        continue
+                    if v == level:
+                        continue
+                    k = int(round(t * timescale * rate))
+                    if last is not None and k - last < under:
+                        out["found"] += 1
+                        out["one_sample"] += (k - last) <= 1
+                        if len(out["listed"]) < limit:
+                            out["listed"].append({"at": last, "width": k - last, "level": level})
+                        else:
+                            out["capped"] = True
+                    level, last = v, k
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ overlay (v4b P4)
+def _first_edge(cap, ch, edge):
+    c = cap.channels.get(ch)
+    if not c:
+        return None
+    want = 1 if edge == "rise" else 0 if edge == "fall" else None
+    lvl = c["init"]
+    for e in c["edges"]:
+        lvl ^= 1
+        if want is None or lvl == want:
+            return e
+    return None
+
+
+def align(cur, ref):
+    """How the known-good capture lines up under this one (the overlay: a view only). cur and ref are
+    {"cap": Capture, "names": {ch: signal}, "trigger_at": sample or None, "checks": [check defs]}.
+    -> {"offset_s", "how", "map": {cur ch: ref ch}}: the ref's time t_ref = t_cur + offset_s. how is
+    - "trigger": both captures have a trigger point;
+    - "edge": the first edge (of its kind) of this capture's first check's first line, on both;
+    - "start": neither, so both start at 0, and the tab offers ALIGN.
+    map pairs the lines by signal name; a line named on one capture only has nothing under it."""
+    cn = {ch: (n or "").strip() for ch, n in (cur.get("names") or {}).items() if (n or "").strip()}
+    rn = {(n or "").strip().lower(): ch for ch, n in (ref.get("names") or {}).items() if (n or "").strip()}
+    pairs = {ch: rn[n.lower()] for ch, n in cn.items() if n.lower() in rn
+             and ch in cur["cap"].channels and rn[n.lower()] in ref["cap"].channels}
+    cr, rr = cur["cap"].samplerate, ref["cap"].samplerate
+    if cur.get("trigger_at") is not None and ref.get("trigger_at") is not None:
+        return {"offset_s": ref["trigger_at"] / rr - cur["trigger_at"] / cr, "how": "trigger", "map": pairs}
+    for d in (cur.get("checks") or [])[:1]:
+        sig = (d.get("a") or "").strip().lower()
+        ch = next((c for c, n in cn.items() if n.lower() == sig), None)
+        if ch in pairs:
+            a, b = _first_edge(cur["cap"], ch, d.get("a_edge")), _first_edge(ref["cap"], pairs[ch], d.get("a_edge"))
+            if a is not None and b is not None:
+                return {"offset_s": b / rr - a / cr, "how": "edge", "map": pairs, "on": d.get("a")}
+    return {"offset_s": 0.0, "how": "start", "map": pairs}
 
 # Where each GATBOX threshold above comes from (v4a B3; source_text says it in plain words).
 THRESHOLDS = {

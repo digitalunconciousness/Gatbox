@@ -7,6 +7,9 @@
     FAKE_SIGROK_SR       the .sr a capture writes, whatever was asked for (default: the 12-06 PWM fixture, 4 MHz x
                          100 ms), so a request for more samples than it holds comes back short, as a host that fell
                          behind the analyzer does
+    FAKE_SIGROK_SEQ      .sr files, comma-separated: capture N writes the Nth (the last one repeats), counted in
+                         FAKE_SIGROK_COUNTER (a file); for HUNT, which captures again and again
+    FAKE_SIGROK_STOP_AT  N:PATH: capture N also writes PATH (a HUNT's stop.json, as STOP on the tab does)
     FAKE_SIGROK_TRIGGER  fires (default) | never: with --triggers, never waits as sigrok-cli does for an edge that
                          doesn't come (until the job's timeout ends it)
     FAKE_SIGROK_LOG      a file: each call's argv is appended to it as one JSON line (the tests check argv items)
@@ -92,7 +95,19 @@ if opt("-d") == "fx2lafw" and opt("-o"):
         sys.exit(1)
     if mode == "empty":
         sys.exit(0)
-    shutil.copyfile(os.environ.get("FAKE_SIGROK_SR") or os.path.join(HERE, "fixtures/logic/20261206_222102.sr"), out)
+    src = os.environ.get("FAKE_SIGROK_SR") or os.path.join(HERE, "fixtures/logic/20261206_222102.sr")
+    if os.environ.get("FAKE_SIGROK_SEQ"):
+        cf = os.environ["FAKE_SIGROK_COUNTER"]
+        n = (int(open(cf).read()) if os.path.exists(cf) else 0) + 1
+        with open(cf, "w") as f:
+            f.write(str(n))
+        seq = os.environ["FAKE_SIGROK_SEQ"].split(",")
+        src = seq[min(n, len(seq)) - 1]
+        at, _, path = os.environ.get("FAKE_SIGROK_STOP_AT", "").partition(":")
+        if at and int(at) == n:
+            with open(path, "w") as f:
+                f.write("{}")
+    shutil.copyfile(src, out)
     sys.exit(0)
 
 sys.stderr.write("fake-sigrok-cli: not faked: %r\n" % (a,))

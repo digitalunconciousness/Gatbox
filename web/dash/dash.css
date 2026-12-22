@@ -594,6 +594,15 @@ button.lg-ch.lg-miss{border-color:var(--bad)}
 .lg-next .lg-why{margin:2px 0 0 1.2em;font-size:12px}
 .lg-morebtn{margin-top:4px;min-height:36px;padding:2px 12px}
 .lg-more>div{margin-top:4px}
+/* HUNT (LOGIC v4b): its card, the stop-on toggles, STOP, and the short-pulse list */
+.lg-hunt{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.lg-hunt h3{margin:4px 0 0}
+.lg-stops{flex-wrap:wrap}
+.lg-stops button{flex:1 1 0;min-width:0;font-size:15px}
+button.lg-stop{width:100%;min-height:56px;margin-top:6px;border-color:var(--bad);color:var(--bad);background:rgba(255,77,109,.12)}
+.lg-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.lg-list button{text-align:left;font:15px/1.2 var(--mono);min-height:40px}
+html.box .lg-stops button,html.box .lg-list button{min-height:var(--tap);font-size:15px}
 .lg-chk{border-bottom:1px solid var(--line);padding-bottom:8px}
 .lg-chk:last-child{border-bottom:0;padding-bottom:0}
 .lg-chk .lg-row{margin-bottom:2px}

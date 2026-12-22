@@ -75,6 +75,8 @@ splash art. Each piece gets its own plan note and her OK first.
 v3 built the four gaps the v2 review named (below). What else would make the tab a complete bench instrument, grouped by
 what it is for. Each is a plan note and her OK first. The analyzer's own limits stay: 8 channels, TTL or 3.3 V inputs
 (5.25 V at most), 24 MHz for 2 s on the Pi; anything faster or analog needs hardware that isn't owned.
+LOGIC v4 (`docs/plans/2026-12-22-logic-v4.md`, a plan; the order is hers, 2026-12-22) takes 1 to 4 and the CSV and VCD
+half of 10, after the beginner side `PHILOSOPHY.md` asks for.
 
 *Finding the fault faster*
 1. HUNT: capture again and again until a check fails or a READINGS bit changes, and keep that capture and the one before
@@ -113,12 +115,12 @@ what it is for. Each is a plan note and her OK first. The analyzer's own limits 
 ## Done outside this list
 
 - **LOGIC**, the logic analyzer as the ninth tab: built 2026-12-07 (#107), installed on the Pi 2026-12-08. The first capture
-  on the 7" and the import of the 12-06 laptop captures are still to do. Plan: `docs/plans/2026-12-07-logic.md`.
+  on the 7" and the import of the laptop captures are done (the owner's word, 2026-12-22). Plan: `docs/plans/2026-12-07-logic.md`.
 - **LOGIC v2**, what the T2 gun board's job showed the tab lacked: checks and READINGS by signal name, the T2 presets,
-  5 s and 10 s captures, CLIP CHECK and the channels labelled 1 to 8. Merged 2026-12-10 (#115) and installed that day.
-  The sticker check on the GPIO17 test signal is still to do. Plan: `docs/plans/2026-12-09-logic-v2.md`.
+  5 s and 10 s captures, CLIP CHECK and the channels labelled 1 to 8. Merged 2026-12-10 (#115) and installed that day; the
+  sticker check on the GPIO17 test signal is done (her word, 2026-12-22). Plan: `docs/plans/2026-12-09-logic-v2.md`.
 - **LOGIC v3**, the four gaps from the v2 review: KNOWN GOOD and COMPARE, a capture's RECORD, TRIGGER on an edge, and
-  captures sent to the archive. Built 2026-12-10 on `logic-v3`, not merged; Task 0 on the Pi is in BRINGUP.
+  captures sent to the archive. Merged 2026-12-11 (#117); installed, and its Task 0 done (her word, 2026-12-22).
   Plan: `docs/plans/2026-12-10-logic-v3.md`.
 - **POWER CYCLE T48** through the MEGA4: the design note and uhubctl in the bootstrap (#106). Paused: the cycle test of
   2026-11-22, on a bus-powered MEGA4, tripped over-current on every port and dropped the store.

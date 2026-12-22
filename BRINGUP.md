@@ -130,7 +130,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       sync takes to the archive; one that reads like a game the library has waits under LIBRARY → FROM THE HUBS (N) for SAME AS (the key
       kept, retired onto that game, which the apps follow) or ADD AS NEW. The apps (cabcrawl and the tracker PRs) give a new machine a key
       from its name. No system config: one new file in the MANIFEST. `test-library-web.sh`: 150, `test-dash.sh`: 384.
-- [ ] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07, merged 2026-12-08, installed on the
+- [x] **LOGIC** (the logic analyzer; spec `docs/plans/2026-12-07-logic.md`; built 2026-12-07, merged 2026-12-08, installed on the
       Pi 2026-12-08 by the owner).
       [x] Task 0 on the Pi (2026-12-07): the analyzer is USB `0925:3881` "Lakeview Research Saleae Logic", straight into the
       Pi (bus 1, port 1, 480M; nothing on the MEGA4). sigrok-cli 0.7.2, libsigrok4t64 0.5.2, libsigrokdecode4 0.5.3 were
@@ -151,9 +151,10 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       (`tools/gatbox-logic-desk`, the owner's Q2) [x] the owner's OK on the system-config diff (2026-12-08; rule 5: the apt
       package, the `gatbox-logic` user and group, `/srv/gatbox/logic` and the spool, `gatbox-logic.path/.service`, gatbox-web
       joining the group for the spool, the owner joining it for import) [x] installed (2026-12-08, the owner's word)
-      [ ] ⏸ the post-install checks and a first capture on the 7″ (the job's cold firmware upload inside its sandbox is first
+      [x] ⏸ the post-install checks and a first capture on the 7″ (the job's cold firmware upload inside its sandbox is first
       tried here; since the USB layout of 2026-12-08 the analyzer is behind the MEGA4, and Task 0b's rates were read straight
-      into the Pi, so the first capture uses 24 MHz) [ ] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop.
+      into the Pi, so the first capture uses 24 MHz) [x] ⏸ `gatbox-logic import` of the 12-06 T2 captures from the laptop
+      (both through LOGIC v3 Task 0 A and C, the owner's word, 2026-12-22).
       CI (2026-12-08) failed the FOR row's two-line check: the runner's fallback font is wider than the container's, and the
       Pi's Chakra Petch is wide too, so "FOR: Gauntlet Legends" beside CURRENT read "FOR: / Gauntlet…". CURRENT now takes FOR's
       15 px and padding. The browser suites only render the real fonts when `GATBOX_WEB_FONTS` names a folder holding the
@@ -164,7 +165,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       header: at 56 px a tab, nine did not fit under it (516 px). The owner's answers: no MEGA4 arming (Q1), keep the
       laptop tool sharing the code (Q2), phone captures (Q3), sigrok's firmware load is not a hardware write (Q4, rule 6),
       edits through the job (Q5), a ninth tab (Q6).
-- [ ] **LOGIC v2** (what the T2 gun board's job of 2026-12-09 showed the tab lacked; spec `docs/plans/2026-12-09-logic-v2.md`,
+- [x] **LOGIC v2** (what the T2 gun board's job of 2026-12-09 showed the tab lacked; spec `docs/plans/2026-12-09-logic-v2.md`,
       the owner's answers in it; built 2026-12-09 on `logic-v2`).
       [x] Task 0 on the Pi (2026-12-09, 20:24 UTC; the analyzer on its MEGA4 port, hooks off; gatbox-raillog active before and
       after). `lsusb -t`: the analyzer (`0925:3881`) on the MEGA4's USB 2 hub at 480M beside the T48; the meter's adapter, the
@@ -210,13 +211,13 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       conversion 28.0 to 31.3 µs (29.6 on average), DB7 = 0 in all 56 readings. 13:28:02 and 13:29:15: DB6, DB4 and DB2 = 0
       in every reading, MA2 = 1 at every /WR rise. 13:32:07: no /WR or /RD clipped, so no reference edge, and nothing read.
       (13:29:15 has 178 /WR rises and 177 results: it ends after its last /WR rise, before that conversion was read.)
-      [ ] ⏸ Sticker 1 = D0: a capture with the sticker's input 1 on the GPIO17 test signal (the MARK button's pin) shows it on
-      D0. Until then the labels assume it.
+      [x] ⏸ Sticker 1 = D0: a capture with the sticker's input 1 on the GPIO17 test signal (the MARK button's pin) shows it on
+      D0 (LOGIC v3 Task 0 B, the owner's word, 2026-12-22).
       [x] merged 2026-12-10 (#115) and installed on the Pi the same day (the owner's word). No system config: the job's unit
       already has PrivateTmp, and the labels setting is a file in gatbox-web's state directory.
       Tests: `test-logic.sh` (logic.py 78, the job 69, the API 51, the desk's drift checks 3), `test-dash.sh` 469 then
       the desk tool in a browser 10.
-- [ ] **LOGIC v3** (the owner's ask of 2026-12-10: "let's keep working on the logic", and all four of the gaps the v2 review
+- [x] **LOGIC v3** (the owner's ask of 2026-12-10: "let's keep working on the logic", and all four of the gaps the v2 review
       named; spec `docs/plans/2026-12-10-logic-v3.md`, the overnight choices marked in it; built 2026-12-10 on `logic-v3`).
       [x] C1 KNOWN GOOD and COMPARE: INFO marks a capture as the machine's known-good one for its preset (a sidecar edit
       through the job, like a label); COMPARE measures a capture against it by signal name (checks that fail here only, a
@@ -227,16 +228,18 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       never came; the waveform marks the edge with a T. [x] C4 captures to the archive: gatbox-disk-send sends each capture
       and its sidecar (an edited sidecar alone), whether or not the store is plugged in; the archive keeps them in
       `<disks>/logic`, and its weekly sweep checks them; the tab tags a sent capture ARCHIVED.
-      [ ] ⏸ Task 0 A: the analyzer replugged at its own end, LOGIC → SCAN → READY, then 24 MHz for 2 s comes back whole.
-      [ ] ⏸ Task 0 B: sticker 1 = D0 (the GPIO17 test signal on input 1, then on input 8; carries over from v2).
-      [ ] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
-      [x] merged (#117, 2026-12-11) [ ] installed (the bootstrap from main; the archive's `archive/install.sh`).
-      [ ] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
+      [x] ⏸ Task 0 A: the analyzer replugged at its own end, LOGIC → SCAN → READY, then 24 MHz for 2 s comes back whole.
+      [x] ⏸ Task 0 B: sticker 1 = D0 (the GPIO17 test signal on input 1, then on input 8; carries over from v2).
+      [x] ⏸ Task 0 C: the laptop's 2026-12-06 captures imported (`gatbox-logic import`, `--dry-run` first).
+      [x] merged (#117, 2026-12-11) [x] installed (the bootstrap from main; the archive's `archive/install.sh`).
+      [x] ⏸ Task 0 D (once installed): a TRIGGER on the test signal already running puts the T on the first rise in the file;
       one started after CAPTURE puts it 25 % in with no rise before it; one on an idle input says NOTHING TRIGGERED
       after its wait (the spec's three runs).
-      [ ] ⏸ Task 0 E (once installed): KNOWN GOOD on a test-signal capture, a second one MATCHES, one with the wave stopped
+      [x] ⏸ Task 0 E (once installed): KNOWN GOOD on a test-signal capture, a second one MATCHES, one with the wave stopped
       DIFFERS, and that one's RECORD on a phone (PHILOSOPHY.md §7: run on real hardware, with the record kept).
-      [ ] ⏸ Task 0 F (once installed, at home): a real capture on the archive (`--status`'s `captures_why`, ARCHIVED in the list).
+      [x] ⏸ Task 0 F (once installed, at home): a real capture on the archive (`--status`'s `captures_why`, ARCHIVED in the list).
+      Task 0 A to F and the installs: done by 2026-12-22 (the owner's word, 2026-12-22). She sent no figures, so where run 1's T fell (the first rise,
+      or 25 % in) is not recorded.
       No system config: the units are unchanged (gatbox-disk-send could already read `/srv/gatbox/logic`: `ProtectSystem=strict`
       leaves /srv readable and the captures are 664 in 2775 folders). An archive that hasn't been updated answers 404 to
       captures, and gatbox-disk-send says so and goes on with the images.
@@ -245,7 +248,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       `test-web-api.sh` 188, `test-web-gate.sh` 13, `test-archive.sh` 108, `test-archive-check.sh` 22, `test-archive-pages.sh`
       87, `test-archive-install.sh` 49, `test-archive-layout.sh` 303, `test-disk-sweep.sh` 43, `test-dash-load.sh` 15,
       `test-bootstrap.sh` 241, `test-antislop.sh` 11.
-- [ ] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
+- [x] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record
       for every procedure; design note `docs/plans/2026-12-08-write-log-and-records.md`; built 2026-12-08 on `write-log`,
       merged #110, installed 2026-12-08). SYSTEM → "Hardware writes" opens WRITES: every burn (`burns.jsonl`, gatbox-dump) and every disk
       WRITE, RESTORE, FORMAT and HOLES pass (`<store>/writes.jsonl`, gatbox-disk) merged newest first, a filter by kind,
@@ -258,11 +261,11 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       Also fixed: the MACHINE fold's dump CHECK opened `undefined/<file>`.
       [x] code and tests [x] merged (#110, 2026-12-08) [x] installed (the bootstrap from main, with the sweep;
       on 2026-12-09 the Pi's check found the installed files matching a checkout that has #110 to #112) [x] the owner's RESTORE of
-      2026-12-08 listed, verified (the Pi's audit, 2026-12-09) [ ] a look at SYSTEM → WRITES on the 7".
+      2026-12-08 listed, verified (the Pi's audit, 2026-12-09) [x] a look at SYSTEM → WRITES on the 7" (the owner's word, 2026-12-22).
       Tests: `test-writelog.sh` (new) 45, `test-disk.sh` 228, `test-dump.sh` 74, `test-romsync.sh` 54, `test-web-api.sh` 188,
       `test-web-gate.sh` 13, `test-bootstrap.sh` 227, `test-dash.sh` 430 (WRITES and the records on the 7" and a phone, the
       print view), `test-dash-load.sh` 15, `test-archive-layout.sh` 303, `test-antislop.sh` 11.
-- [ ] **The integrity sweep and REFERENCES** (the owner's picks of 2026-12-08: the image integrity sweep and the test-fixture
+- [x] **The integrity sweep and REFERENCES** (the owner's picks of 2026-12-08: the image integrity sweep and the test-fixture
       library; design note `docs/plans/2026-12-08-sweep-and-fixtures.md`; built 2026-12-08 on `sweep-fixtures`, merged #111,
       installed on both sides 2026-12-08). `gatbox-disk-sweep` (+ `.timer` every 4 hours, `.path` for SWEEP NOW) re-hashes each stored image against
       its sidecar's SHA-256 once a week, reading twice on a difference, and runs `chdman verify` on the CHDs in `_chd/`; it
@@ -279,7 +282,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       spool `/var/spool/gatbox-disk-sweep` (tmpfiles), the three units, and two lines in `gatbox-web.service` (read the
       sweep's state, write SWEEP NOW's request). On the archive: two units and a drop-in through `archive/install.sh`.
       [x] code and tests [x] the owner's OK on the system-config diff (2026-12-08) [x] merged (#111, 2026-12-08) [x] installed on the Pi (the bootstrap from main) and the archive
-      (`archive/install.sh`), 2026-12-08 [x] a sweep that reaches the CHD (2026-12-09, below) [ ] a look at DISK and SYSTEM on the 7".
+      (`archive/install.sh`), 2026-12-08 [x] a sweep that reaches the CHD (2026-12-09, below) [x] a look at DISK and SYSTEM on the 7" (the owner's word, 2026-12-22).
       Tests: `test-disk-sweep.sh` (new) 43, `test-disk-refs.sh` (new) 30, `test-disk.sh` 235, `test-disk-send.sh` 33,
       `test-archive-disks.sh` 54, `test-archive-install.sh` 49, `test-bootstrap.sh` 241, `test-web-gate.sh` 13,
       `test-dash.sh` 448 (the integrity line, a MISMATCH, SWEEP NOW, REFERENCES' three answers on the 7"; a phone
@@ -303,8 +306,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       then), read that image again from its start and matched it, then verified `_chd/carnevil.chd`: the first complete
       pass, all nine images and the CHD good. The archive, 20:55 to 21:21: "387 checked, all good" (its disk
       images and stored files), 11 min 11 s of CPU, 59 MB at most; nothing moved to `damaged/`.
-- [ ] **PRIVACY** (the owner, 2026-12-11: a filter to turn on in the settings for filming the screen; design note
-      `docs/plans/2026-12-11-privacy-mode.md`; built 2026-12-11 on `privacy-mode`, merged that day (#119), **not installed**). SYSTEM →
+- [x] **PRIVACY** (the owner, 2026-12-11: a filter to turn on in the settings for filming the screen; design note
+      `docs/plans/2026-12-11-privacy-mode.md`; built 2026-12-11 on `privacy-mode`, merged that day (#119), installed by 2026-12-22). SYSTEM →
       Privacy, OFF / ON: while it is on, every open page (the 7" and a phone) shows ••• for IP and MAC addresses, web and
       email addresses, host names, Wi-Fi network names, drive serials, the names, folders and text inside a disk image and
       people's names on records, blurs the pictures from a disk image, and shows PRIVACY ON at the right end of the header. The
@@ -312,8 +315,8 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       state directory) and tells every page (`event: privacy`); a page opened while it is on arrives covered. A phone may
       switch it (her answer). It covers the dashboard only, not the desktop, a terminal or the address bar. New routes:
       `GET`/`POST /api/privacy`. No system config: one new file in the MANIFEST (`gatboxweb/privacy.py`).
-      [x] code and tests [x] merged (#119, 2026-12-11) [ ] installed [ ] a look at it on the 7" and a phone, with a recording.
-      PHILOSOPHY.md's definition of done: not met until it has run on the 7" with a recording kept (§7). The rest is met or
+      [x] code and tests [x] merged (#119, 2026-12-11) [x] installed [x] a look at it on the 7" and a phone, with a recording
+      (the owner's word, 2026-12-22). PHILOSOPHY.md's definition of done: §7's run on the 7" with a recording is done, by her word. The rest is met or
       doesn't apply: one switch in plain words, `/api/privacy` for the full layer, the gaps (the desktop, a terminal, the
       address bar) said on the card and in the note, rules 10 and 13 checked, no hardware to build, offline.
       Tests: `test-web-api.sh` 199, `test-web-gate.py` 15, `test-dash.sh` 484 and the logic desk 10, `test-dash-load.sh` 15 (SYSTEM and FILES, on and off).
@@ -326,29 +329,30 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       MAME `sonic` / `epr-15787c.ic17`) with its adapter and byte order blank, so it is refused until she fills them; a run folder
       per job in `/srv/gatbox/roms/_runs/` with the bench's words and POWER-ON / WARM RESET events; the archive's new files
       read-only. Every part now needs a profile to be burned. Power stays manual (rule 8). No system config.
-      [x] code and tests [x] merged (2026-12-17, #125) [ ] installed [x] `minipro --version` says 00.1.32 on the Pi (2026-12-17;
+      [x] code and tests [x] merged (2026-12-17, #125) [x] installed [x] `minipro --version` says 00.1.32 on the Pi (2026-12-17;
       minipro's source shows that line before every chip operation, so the pin sees it) [x] `minipro -L` / `-d`:
       `AM27C1024@DIP40`, 65536 Words, no adapter (its "Available on: TL866A/CS" is minipro's print with `-q t48`, not its
       database: the note's "On the Pi" section) [x] the IC17 profile's adapter: none (2026-12-18, from that `-d` output) [x] the
       IC8 read (EPR-15786C, 2026-12-17: two jobs, identical, SHA-256 `a2933f98…`: the board's conversion IC8, not MAME's stock
       chip) [x] the IC17 profile completed from it: `as-read`, and, since this board is a desuicided conversion, the repaired
       image's SHA-256 `2850d4f2…1a2b` (131072 bytes, CRC32 82B00210) in place of MAME's stock `epr-15787c.ic17`; the original IC17
-      reads `7c6eb3ac…` (CRC32 CA8A12CF) [x] the image in `_images/` (`IC17-fixup-a-v1-cc74.bin`, read-only, never in git) [ ]
-      installed [ ] the first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record [ ] step 6, the procedure card and pinout (waits
+      reads `7c6eb3ac…` (CRC32 CA8A12CF) [x] the image in `_images/` (`IC17-fixup-a-v1-cc74.bin`, read-only, never in git) [x]
+      installed [x] the first IC17 burn, onto her blank AMD AM27C1024-150DC, with its run and record (the owner's word, 2026-12-22) [ ] step 6, the procedure card and pinout (waits
       for the datasheet she names; the chip says 12.75V PGM, minipro programs it at VPP 13 V).
       The laptop agent's runbook for the three chips (IC8 read, IC9 and IC17 burns): `docs/runbooks/2026-12-18-segasonic-chips.md`.
       **IC9 (2026-12-18):** the original EPR-15780C (TI TMS27C020) has a pin broken off, so IC9 gets the owner's blank AMD
       AM27C020-120DC. The profile `segasonic-ic9` is complete: `AM27C020@DIP32` (the part this T48 burned and verified on
-      2026-09-29), DIP32, no adapter, as read, MAME `sonic` / `epr-15780c.ic9`. [x] the profile [ ] installed [ ] the image in the
-      archive or `_images/` (MAME's SHA-1) [ ] the IC9 burn, with its run and record [ ] POWER-ON and WARM RESET on the board.
+      2026-09-29), DIP32, no adapter, as read, MAME `sonic` / `epr-15780c.ic9`. [x] the profile [x] installed [x] the image in the
+      archive or `_images/` (MAME's SHA-1) [x] the IC9 burn, with its run and record [x] POWER-ON and WARM RESET on the board
+      (all the owner's word, 2026-12-22; the board's result is in the runs' events).
       **IC8 (2026-12-18):** the original EPR-15786C has bent pins, so it gets a new chip too (the owner; 2026-12-18 she first said
       IC18, then corrected it to IC8, so the IC18 profile of #127 came out again). Like IC17 it is the conversion's chip, so the
       profile `segasonic-ic8` expects her own read of it (2026-12-17, two jobs, identical, SHA-256 `a2933f98…`), in the archive:
       `AM27C1024@DIP40`, DIP40, no adapter, as read. It shares the part with `segasonic-ic17`, so a burn names its profile (the 7":
-      WHICH BURN PROFILE?). The part assumes another AMD AM27C1024 blank: hers to confirm. [x] the profile [ ] installed [ ] her
-      blank's part confirmed [ ] the read checked for a dead pin (the runbook's Part 7b) [ ] the IC8 burn, with its run and record.
-      PHILOSOPHY.md's definition of done: not met until it has run on the T48 with the record kept. The rest is met or doesn't
-      apply (the note's last section).
+      WHICH BURN PROFILE?). The part assumes another AMD AM27C1024 blank: hers to confirm. [x] the profile [x] installed. Not planned (the owner, 2026-12-22: "I probably won't"): her blank's part confirmed, the
+      read checked for a dead pin (the runbook's Part 7b), the IC8 burn. The profile stays, unused.
+      PHILOSOPHY.md's definition of done: the T48 runs, with their run folders, are done by her word; step 6's procedure card is
+      still owed. The rest is met or doesn't apply (the note's last section).
       Tests: `test-dump.py` 124 (with the IC9, IC17 and IC8 profiles, 2026-12-18), `test-writelog.py` 51, `test-dash.py` (the PROFILE line, the RUN row, the run panel).
 - [ ] **Owner requests (2026-09-29)**, off-spec, one at a time with her OK on each design:
       [x] + ADD MACHINE / EDIT / EXPORT ROSTER, and CAPTURE → SAVE READING (code + tests/test-roster.sh, test-dash)
@@ -1565,7 +1569,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
         owners and techs. Tests: cabcrawl 69 library tests (whole suite 2027 passed, 1 skipped, 1 failed), Tech Tracker 57 (606 passed, 6 skipped, 1 failed); the one failure in each is the sibling-checkout contract diff;
         every guard broken on purpose fails a test (two in the Tech Tracker cannot change behaviour). The example manual ships as
         `examples/manual.pdf.b64`, because the repositories refuse a `.pdf`; the pull never follows a redirect with the token
-  - [ ] ⏸ Owner, per app (read the two unit files first; none is installed): mint a reader token at the archive
+  - [x] ⏸ Owner, per app (done by 2026-12-22, the owner's word, 2026-12-22; read the two unit files first): mint a reader token at the archive
         (`gatbox-archive token add NAME --role reader`), put the archive's address and the token in the app's environment
         (`LIBRARY_ARCHIVE_URL`, `LIBRARY_ARCHIVE_TOKEN`, and the Access service token pair through the tunnel), deploy the release
         (cabcrawl's migration adds `game.model_key` and two tables; the Tech Tracker's 0027 adds two), install the timer
@@ -1615,7 +1619,7 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
         `test-dump.sh` 72, `test-dash.sh` 132
   - [x] C7, the read-back: built with C2 and C3, one route each way in both apps (`GET /machines/<slug>/dumps`,
         `GET /files/<sha256>` with Range). The deck's side of a rebuild is D's
-  - [ ] ⏸ Owner: merge the apps (each deploy runs its migration: three tables), then this repo and the bootstrap's usual
+  - [x] ⏸ Owner (done by 2026-12-22, the owner's word, 2026-12-22): merge the apps (each deploy runs its migration: three tables), then this repo and the bootstrap's usual
         run (one new MANIFEST line, `romsync.py`; no unit, udev or `/etc` change). Then a real dump: the 7" should go
         from WAITING to SENT TO <hub> within two minutes
 - In a cabinet with no known Wi-Fi, the hotspot comes up ~90 s after boot: join **GATBOX**,

@@ -137,10 +137,10 @@ USB dock (own PSU) · a 4 TB Western Digital external drive, **bus-powered**: th
 buck converter that powers the Pi in a cabinet when there's no easy AC plug (make and output rating aren't recorded:
 read them off it before anything relies on them) · an FX2 logic analyzer (a Saleae Logic clone, 8 channels, USB
 **0925:3881** before and after sigrok's fx2lafw firmware loads; inputs TTL / 3.3 V, 5.25 V max; from the Amazon listing the owner pointed to, hiBCTR's "Logic Analyzer 24MHz,
-8-Channel", $12.67 there on 2026-12-10, the price paid not recorded; arrived 2026-12-06, read on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
+8-Channel", $12.67 there on 2026-12-10, $19.99 paid (the owner, 2026-12-22); arrived 2026-12-06, read on the Pi 2026-12-07 straight into the Pi at 480M; behind the MEGA4 since the USB layout of 2026-12-08). uhubctl 2.6.0 is on
 the Pi: the bootstrap installs it for POWER CYCLE T48 (`docs/plans/2026-11-22-mega4-t48-power-cycle.md`, paused), and LOGIC
-doesn't use it (the analyzer is always powered). A CF reader is on order (the current one has a broken pin): read
-its USB ID on the Pi before code relies on it.
+doesn't use it (the analyzer is always powered). CF cards go through the CF-to-IDE adapter on the dock for now (the owner,
+2026-12-22; the old CF reader has a broken pin). If a CF reader comes, read its USB ID on the Pi before code relies on it.
 **Not owned: don't write code that assumes these, don't ask the owner to test with them:** ADALM2000, INA226, relays,
 MAK Strike, GBS-Control, RP2350B bus driver, InfiRay P2 Pro. The build journal
 (`gatbox-journal.md`) is the record of what's owned.
@@ -243,20 +243,19 @@ SegaSonic IC17 repair, then her answers: pin the T48 to 00.1.32, refuse on a has
 her IC8 read (2026-12-17), and, since this board is a desuicided conversion, it expects the repaired image's SHA-256 rather than
 MAME's stock chip (the image is on the Pi in `_images/`). IC8 (bent pins) gets a new chip too: profile `segasonic-ic8`,
 expecting her own read of the conversion IC8, on the same part as IC17, so a burn names its profile. Every part now needs a profile to be burned. No system config. Step 6
-(the procedure card and pinout) waits for the datasheet she names. Still to do: install, the IC9 image, the burns (the laptop
-agent's runbook: `docs/runbooks/2026-12-18-segasonic-chips.md`).
+(the procedure card and pinout) waits for the datasheet she names. By 2026-12-22 (the owner's word, 2026-12-22): installed, the IC9 image in place, IC9 and IC17
+burned and fitted (Parts 4 to 8 of the laptop agent's runbook, `docs/runbooks/2026-12-18-segasonic-chips.md`); the board's result
+is in the runs' events. IC8: probably not (her word); its profile stays.
 
-**PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), not installed yet.** SYSTEM → Privacy covers the dashboard's private values while the
+**PRIVACY, built 2026-12-11 on `privacy-mode`, merged that day (#119), installed and checked on the 7" and a phone with a test recording by 2026-12-22 (the owner's word, 2026-12-22).** SYSTEM → Privacy covers the dashboard's private values while the
 screen is filmed (Components, above). The owner's answers: the roster and the barcade's name may show, a phone may switch it,
-a PRIVACY ON mark (at the header's right end). No system config. Still to do: the install (the bootstrap) and a look at it on
-the 7" and a phone, with a test recording.
+a PRIVACY ON mark (at the header's right end). No system config.
 
-**LOGIC v3, built 2026-12-10 on `logic-v3`, merged 2026-12-11 (#117), not installed yet.** The owner's ask that day: keep
+**LOGIC v3, built 2026-12-10 on `logic-v3`, merged 2026-12-11 (#117), installed on the Pi and the archive, Task 0 A to F done by 2026-12-22 (the owner's word, 2026-12-22).** The owner's ask that day: keep
 working on the logic, the four gaps the v2 review named (Components, above). Her OK to build all four came with it; the
 choices that were hers (the 25 % thresholds, a reference per preset, the trigger's choices, captures on the home network
-only) were made overnight and are marked in the spec. No system config. Still to do: Task 0 A to C on the Pi (BRINGUP;
-nothing waits on them), the install (the bootstrap, and `archive/install.sh` on the archive),
-then Task 0 D to F, which need v3 installed: TRIGGER, COMPARE and RECORD, and the archive send on real hardware.
+only) were made overnight and are marked in the spec. No system config. Task 0 D to F (TRIGGER, COMPARE and RECORD, the archive send) ran on real hardware; she sent no
+figures with it (BRINGUP).
 
 **LOGIC v2, built 2026-12-09 on `logic-v2`, merged 2026-12-10 (#115) and installed on the Pi that day (the owner's
 word).** What the T2 gun board's job (2026-12-09) showed the tab lacked: checks by signal name, READINGS, the T2
@@ -264,10 +263,10 @@ presets, 5 s and 10 s, CLIP CHECK and the channels labelled 1 to 8 (Components, 
 spec). Its Task 0 on the Pi (BRINGUP) found the SD card, not the MEGA4, cut long captures short: written to /tmp, every
 rate up to 16 MHz returned 10 s whole and 24 MHz 2 s, so a capture goes through the job's /tmp and the 48 M cap became a
 length per rate. Her cross-check of the Dec 9 captures on the laptop (`gatbox-logic report`, 2026-12-10) agreed with the
-T2 record. Still to do: sticker 1 = D0 on the GPIO17 test signal.
+T2 record. Sticker 1 = D0 on the GPIO17 test signal: checked (LOGIC v3 Task 0 B, the owner's word, 2026-12-22).
 
 **LOGIC (the logic analyzer), built 2026-12-07, merged and installed on the Pi 2026-12-08 (the owner's word; the first capture
-on the 7″ and the import of the 12-06 captures are still to do).** The FX2 analyzer's first job (2026-12-06) ran
+on the 7″ and the import of the 12-06 captures done by 2026-12-22, her word).** The FX2 analyzer's first job (2026-12-06) ran
 from the owner's laptop with the stand-alone gatbox-logic 0.1.0; this ports it into a job, an archive, an API and a ninth
 tab (Components, above). The owner's answers (2026-12-07): no MEGA4 arming (the analyzer is always powered), the laptop
 tool kept as `tools/gatbox-logic-desk` sharing the code, phone captures allowed, the rule 6 line on firmware, meta edits
@@ -281,7 +280,7 @@ above). Her answers: weekly per image, the deck sends a damaged archive copy aga
 PR on 2026-12-08 (a user, a spool, three units, two lines in gatbox-web.service; on the archive, two units); the install is the
 bootstrap from main.
 
-**WRITES and RECORDS, built 2026-12-08 on `write-log`, merged that evening (#110), installed with the sweep (the Pi's check, 2026-12-09, which found the RESTORE of 2026-12-08 listed, verified); a look at WRITES on the 7" is still to do.** The owner's picks of 2026-12-08: an audit log of every
+**WRITES and RECORDS, built 2026-12-08 on `write-log`, merged that evening (#110), installed with the sweep (the Pi's check, 2026-12-09, which found the RESTORE of 2026-12-08 listed, verified); a look at WRITES on the 7" done by 2026-12-22 (the owner's word, 2026-12-22).** The owner's picks of 2026-12-08: an audit log of every
 hardware write and a printable record for every procedure (Components, above). Her answers: WRITES under SYSTEM, reads out of
 the log, the session record's blanks are what was found, what was done and tech, and a phone reads WRITES and every record.
 No system config: three new Python files in the MANIFEST.
@@ -324,8 +323,8 @@ serial (udev), not from sysfs alone.
 use; 5 (network: three ways onto a new Wi-Fi, hotspot recovery) and 6 (orders from the bench)
 merged 2026-10-06. The contract both sides share is `docs/contract/v1/`, vendored from the
 tracker and checksum-tested in both repos. `gatbox-sync` pushes finished sessions, orders and
-session tags on a 2-minute timer and caches the roster and open orders for the 7″. From phase C (built 2026-11-03, not
-installed: `docs/plans/2026-11-03-phase-c-roms.md`) it also sends each dump and burn, image first, to the hub whose roster
+session tags on a 2-minute timer and caches the roster and open orders for the 7″. From phase C (built 2026-11-03; the apps deployed, the
+bootstrap run and a real dump SENT by 2026-12-22, the owner's word, 2026-12-22: `docs/plans/2026-11-03-phase-c-roms.md`) it also sends each dump and burn, image first, to the hub whose roster
 has the machine, and the 7″ says where each one stands (SENT / WAITING / HELD / REFUSED).
 Phase 6 installed on the Pi and the tracker side deployed 2026-10-07; both bench exits passed
 on hardware that day — a real join from the Wi-Fi card, and an order typed on the 7″ reaching
@@ -354,4 +353,4 @@ of the games their machines name, read every ten minutes with a reader token (`m
 manuals in 8 MiB parts that resume, a restored archive re-read from 0), and show the game's manual, limits and facts on the
 machine / asset page. The format they read is `docs/contract/library-v1/read/`, vendored byte-identical into both with drift
 tests (this repo's `test-archive-read.py` makes the real archive reproduce every example; their stubs start from the same
-files). Her steps are `archive/RUNBOOK.md` and each app's RUNBOOK. Spec `docs/plans/2026-11-04-phase-d-archive.md`.
+files). Her steps are `archive/RUNBOOK.md` and each app's RUNBOOK; both apps have their reader token and timer (the owner's word, 2026-12-22). Spec `docs/plans/2026-11-04-phase-d-archive.md`.

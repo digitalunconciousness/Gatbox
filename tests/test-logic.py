@@ -135,6 +135,79 @@ def report_section(real):
     check("--names with a channel that isn't one, or no name, and an unknown preset: refused (2)", bad == [2, 2, 2])
 
 
+def hunt_section(real):
+    """HUNT with the fake handing back a different capture each time: two healthy T2 captures then a dead ADC."""
+    ok, dead = f"{FIX}/20261206_000000_EXAMPLE-t2-healthy.sr", f"{FIX}/20261206_000001_EXAMPLE-t2-dead-adc.sr"
+    clips = {"D0": "/CS", "D1": "/WR", "D2": "/RD", "D3": "/INTR"}
+    base = {"op": "hunt", "preset": "adc0844", "channels": clips, "rate": 24_000_000, "ms": 250, "machine": "",
+            "label": "hunt test", "stop_on": ["check", "expect"]}
+    counter, jt = f"{T}/fake-count", f"{T}/hunt-tmp"
+
+    def run(req, seq, **kw):
+        if os.path.exists(counter):
+            os.remove(counter)
+        os.makedirs(jt, exist_ok=True)
+        before = set(tree())
+        code, st = job(req, FAKE_SIGROK_REAL=real, FAKE_SIGROK_SEQ=",".join(seq), FAKE_SIGROK_COUNTER=counter, TMPDIR=jt, **kw)
+        new = sorted(set(tree()) - before)
+        return st, [sidecar(x) for x in new if x.endswith(".json")], new
+
+    st, metas, new = run(base, [ok, ok, dead])
+    h = (st.get("result") or {}).get("hunt") or {}
+    roles = {m["hunt"]["role"]: m for m in metas}
+    check("a dead ADC on the 3rd capture stops it: done, 3 captures, 2 passed, stopped by the fault",
+          st["state"] == "done" and (h.get("n"), h.get("passes"), h.get("stopped_by"), h.get("kind")) == (3, 2, "fault", "check_fail"))
+    check("... files 2 captures: the one that stopped it and the one before it, each naming the other",
+          len(new) == 4 and set(roles) == {"before", "fault"} and roles["fault"]["hunt"]["pair"] == roles["before"]["id"]
+          and roles["before"]["hunt"]["pair"] == roles["fault"]["id"] and roles["fault"]["hunt"]["capture_n"] == 3)
+    check("... the result opens the one that stopped it, and its reason is the check's",
+          st["result"]["id"] == roles["fault"]["id"] and "FAIL" in h.get("reason", ""))
+    check("... the blind time between captures is measured", isinstance((h.get("blind_ms") or {}).get("avg"), float))
+    check("... and the rest went with the job's /tmp", os.listdir(jt) == [])
+
+    st, metas, new = run(dict(base, max_n=3), [ok])
+    h = st["result"]["hunt"]
+    check("500's cap, here 3: ends after 3 good captures and files the last one alone",
+          st["state"] == "done" and (h["n"], h["stopped_by"]) == (3, "cap") and [m["hunt"]["role"] for m in metas] == ["last"])
+
+    st, metas, new = run(base, [ok], GATBOX_LOGIC_HUNT_MAX_S=0.001)
+    check("the time cap ends it too", st["state"] == "done" and st["result"]["hunt"]["stopped_by"] == "cap")
+
+    st, metas, new = run(base, [ok], FAKE_SIGROK_STOP_AT=f"2:{SPOOL}/stop.json")
+    h = st["result"]["hunt"]
+    check("STOP (stop.json) ends it after the capture it is on, and files that one",
+          (h["stopped_by"], h["n"]) == ("stop", 2) and len(metas) == 1 and not os.path.exists(f"{SPOOL}/stop.json"))
+
+    st, metas, new = run(dict(base, trigger={"ch": "D1", "edge": "fall", "pre": 25, "wait_s": 5}), [ok],
+                         FAKE_SIGROK_TRIGGER="never", GATBOX_LOGIC_TIMEOUT=1)
+    check("NOTHING TRIGGERED on the first capture: stopped, nothing filed", st["state"] == "stopped"
+          and "NOTHING TRIGGERED" in st["error"] and new == [])
+
+    with open(f"{SPOOL}/.lock", "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        st, metas, new = run(base, [ok])
+        check("another LOGIC job holds the analyzer: HUNT is refused", st["state"] == "stopped" and "busy" in st["error"]
+              and new == [])
+
+    if os.path.exists(counter):
+        os.remove(counter)
+    before = set(tree())
+    r = subprocess.run(["python3", TOOL, "hunt", "--preset", "adc0844", "--rate", "24000000", "--ms", "250", "--stop-on", "check",
+                        "--max", "5", "--label", "from a terminal"], capture_output=True, text=True, timeout=120,
+                       env=env(FAKE_SIGROK_REAL=real, FAKE_SIGROK_SEQ=",".join([ok, dead]), FAKE_SIGROK_COUNTER=counter, TMPDIR=jt))
+    new = sorted(set(tree()) - before)
+    check("`gatbox-logic hunt` in a terminal: the same HUNT, its progress printed, the two captures filed",
+          r.returncode == 0 and "CAUGHT: 2 captures, 1 as expected" in r.stdout and r.stdout.count("  filed ") == 2
+          and len(new) == 4 and "capture 1: as expected" in r.stdout)
+    r = subprocess.run(["python3", TOOL, "hunt", "--rate", "24000000", "--ms", "250", "--stop-on", "nope"],
+                       capture_output=True, text=True, timeout=60, env=env())
+    check("... a stop that isn't one: refused, nothing run", r.returncode == 2 and "STOPPED" in r.stderr)
+
+    st, metas, new = run(dict(base, stop_on=["compare"], ref="20990101_000000"), [ok])
+    check("COMPARE with no such known-good capture: stopped, says so", st["state"] == "stopped"
+          and "known-good" in st["error"])
+
+
 def main():
     for d in (ROOT, SPOOL, DATA):
         os.makedirs(d)
@@ -416,6 +489,12 @@ def main():
         print("  skip  (no sigrok-cli to read the captures: apt install sigrok-cli)")
     else:
         report_section(real)
+
+    print("HUNT (LOGIC v4b, P1; real sigrok-cli reads each capture back):")
+    if not real:
+        print("  skip  (no sigrok-cli to read the captures)")
+    else:
+        hunt_section(real)
 
     print(f"\n{passed} passed, {failed} failed")
     shutil.rmtree(T, ignore_errors=True)

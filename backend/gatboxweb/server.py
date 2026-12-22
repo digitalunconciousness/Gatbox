@@ -680,6 +680,28 @@ def api_logic_decode(h, m, q):
     h.json(200, logic.decode(m["id"], h.body()))
 
 
+def api_logic_hunt(h, m, q):
+    req = logic.hunt_request(h.body())
+    h.log_line(f"logic: HUNT {req['rate'] / 1e6:g} MHz x {req['ms']} ms {req['preset'] or '-'} until {'/'.join(req['stop_on'])}")
+    LIVE.emit("logic", logic.status())
+    h.json(202, req)
+
+
+def api_logic_stop(h, m, q):
+    res = logic.stop_request()
+    h.log_line("logic: STOP")
+    LIVE.emit("logic", logic.status())
+    h.json(200, res)
+
+
+def api_logic_glitches(h, m, q):
+    h.json(200, logic.glitches(m["id"], q))
+
+
+def api_logic_overlay(h, m, q):
+    h.json(200, logic.overlay(m["id"], q))
+
+
 def get_logic_sr(h, m, q):
     """The .sr itself, for PulseView (streamed: a 24 MHz x 2 s capture of a busy bus is large)."""
     p = logic.sr_path(m["id"])
@@ -1259,7 +1281,7 @@ def api_live(h, m, q):
 PHONE_WRITES = {post_control, api_mark, api_session_new, api_session_stop, api_profile_put, api_alarm_put, api_machine_put,
                 api_captures_post, api_manuals_upload, api_disk_checklist_post,
                 api_logic_scan, api_logic_capture_post, api_logic_meta, api_logic_decode, api_logic_clipcheck,
-                api_logic_settings, api_privacy_post}
+                api_logic_settings, api_logic_hunt, api_logic_stop, api_privacy_post}
 
 ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     # phone view
@@ -1333,6 +1355,10 @@ ROUTES = [(method, re.compile(pattern), fn) for method, pattern, fn in [
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", api_logic_meta),
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", api_logic_decode),
     ("GET", r"/api/logic/compare/(?P<id>[^/]+)", api_logic_compare),
+    ("POST", r"/api/logic/hunt", api_logic_hunt),
+    ("POST", r"/api/logic/stop", api_logic_stop),
+    ("GET", r"/api/logic/glitches/(?P<id>[^/]+)", api_logic_glitches),
+    ("GET", r"/api/logic/overlay/(?P<id>[^/]+)", api_logic_overlay),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", get_logic_sr),
     ("GET", r"/logic/(?P<id>[^/]+)\.vcd", get_logic_vcd),
     ("GET", r"/logic/(?P<id>[^/]+)\.csv", get_logic_csv),

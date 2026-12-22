@@ -29,5 +29,13 @@
   says where it came from: TI's datasheet, the T2 record, or a GATBOX default said to be one. `docs/modules/logic.md`
   compares LOGIC with PulseView and Saleae Logic from their own docs, read that night, and `docs/build/logic-analyzer.md` is
   the Level 1 build doc. Its warnings wait for her check; its time and photos wait for Task 0 B.
-- Next: her check of the build doc's warnings, LOGIC v4a's Task 0 A and B, v4b (HUNT, glitch search, the overlay),
-  SegaSonic acceptance, and Stern step 1 when she gets to it.
+- LOGIC v4b built after it, stacked on v4a. HUNT captures again and again, each into the job's own /tmp, and judges each
+  one the way the tab does, until one fails a check, breaks an expectation, raises a flag or differs from the known-good
+  capture. Then it files that capture and the one before it, and throws the rest away. STOP, 30 minutes or 500 captures
+  end it too, and then the last capture is filed alone. The blind time between captures is measured and shown, because a
+  fault inside that gap is missed. `gatbox-logic hunt` runs the same thing from a terminal. SHORT PULSES (MEASURE) reads the
+  whole file for pulses shorter than a width, and the OVERLAY draws the known-good capture faint under this one. The
+  job's unit goes from a 5-minute to a 40-minute limit, the one system change, for her OK. Triggers on more than one line
+  wait for Task 0 D on the Pi.
+- Next: her check of the build doc's warnings, her OK on the unit's time limit, LOGIC v4's Task 0 A to F, SegaSonic
+  acceptance, and Stern step 1 when she gets to it.

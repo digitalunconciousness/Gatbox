@@ -89,6 +89,10 @@ ROUTES = [
     ("POST", r"/api/logic/meta/(?P<id>[^/]+)", "meta"),
     ("POST", r"/api/logic/decode/(?P<id>[^/]+)", "decode"),
     ("GET", r"/api/logic/compare/(?P<id>[^/]+)", "compare"),
+    ("POST", r"/api/logic/hunt", "hunt"),
+    ("POST", r"/api/logic/stop", "stop"),
+    ("GET", r"/api/logic/glitches/(?P<id>[^/]+)", "glitches"),
+    ("GET", r"/api/logic/overlay/(?P<id>[^/]+)", "overlay"),
     ("GET", r"/logic/(?P<id>[^/]+)\.sr", "sr"),
     ("GET", r"/logic/(?P<id>[^/]+)\.vcd", "vcd"),
     ("GET", r"/logic/(?P<id>[^/]+)\.csv", "csv"),
@@ -206,6 +210,18 @@ def make_handler(args):
 
         def r_compare(self, m, q):
             self.json(200, logic.compare(m["id"], q))
+
+        def r_hunt(self, m, q):
+            self.json(202, logic.hunt_request(self.body()))
+
+        def r_stop(self, m, q):
+            self.json(200, logic.stop_request())
+
+        def r_glitches(self, m, q):
+            self.json(200, logic.glitches(m["id"], q))
+
+        def r_overlay(self, m, q):
+            self.json(200, logic.overlay(m["id"], q))
 
         def r_sr(self, m, q):
             p = logic.sr_path(m["id"])

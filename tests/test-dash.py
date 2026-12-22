@@ -2831,6 +2831,14 @@ def main():
                 q(f"[...document.querySelectorAll('#pane .btnrow button')].find(b => b.textContent === {json.dumps(pick or 'CANCEL')}).click()")
                 c.wait("document.querySelector('#sheet').classList.contains('hide')", 10)
                 return opts
+            def sheet_tap(match):
+                """The open sheet's option whose text starts with `match` (or its first option for None)."""
+                c.wait("!document.querySelector('#sheet').classList.contains('hide')", 10)
+                opts = q("[...document.querySelectorAll('#pane .btnrow button')].map(b => b.textContent).filter(t => t !== 'CANCEL')")
+                k = next((o for o in opts if match is None or o.startswith(match)), None) or "CANCEL"
+                q(f"[...document.querySelectorAll('#pane .btnrow button')].find(b => b.textContent === {json.dumps(k)}).click()")
+                c.wait("document.querySelector('#sheet').classList.contains('hide')", 10)
+                return opts
             capoff = lbtn(".lg-side", "CAPTURE") + ".disabled"
             lens = lg_pick("250 ms")
             check("LOGIC: at 24 MHz LENGTH offers up to 2 s, the longest the Pi returned whole at that rate (Task 0, 2026-12-09)",
@@ -3016,9 +3024,34 @@ def main():
                   and lpane().count("ALL ZERO here, not on the known-good board") == 1
                   and "Gun 1 X" in lpane() and "known good" in lpane() and "vs KNOWN GOOD" in lpane())
             shot("40i-logic-compare")
+            q(lbtn(".lg-pane", "OVERLAY") + ".click()")
+            check("LOGIC v4b: COMPARE → OVERLAY draws the known-good capture under this one: ON, lined up, its lines matched by name",
+                  settles(c, lbtn(".lg-pane", "OVERLAY: ON") + " !== undefined", 20) and "matched by name" in lpane()
+                  and "Lined up" in lpane() and q(lbtn(".lg-pane", "ALIGN B ON A") + ".disabled"))
+            shot("40k-logic-overlay")
+            q(lbtn(".lg-pane", "OVERLAY: ON") + ".click()")
+            check("... and OVERLAY again takes it off", settles(c, lbtn(".lg-pane", "OVERLAY") + " !== undefined", 10))
             q(lbtn(".lg-pane", "BACK TO CHECKS") + ".click()")
             check("... BACK TO CHECKS: the line now says how it compared",
                   settles(c, "(document.querySelector('#v-logic .lg-good') || {textContent: ''}).textContent.includes('DIFFERS FROM KNOWN GOOD: 1')", 10))
+            q(lbtn(".lg-tabs", "MEASURE") + ".click()")
+            check("LOGIC v4b: MEASURE → SHORT PULSES: no line or width chosen for you, FIND off, one sample's width said",
+                  settles(c, "document.querySelector('#v-logic .lg-pane').textContent.includes('SHORT PULSES')", 10)
+                  and q(lbtn(".lg-pane", "FIND") + ".disabled") and "One sample here is 250 ns" in lpane()
+                  and q(lbtn(".lg-pane", "PICK A WIDTH") + " !== undefined"))
+            q(lbtn(".lg-pane", "PICK A LINE") + ".click()")
+            sheet_tap(None)
+            q(lbtn(".lg-pane", "PICK A WIDTH") + ".click()")
+            widths = sheet_tap("1 ms")
+            check("... the widths offered start at 2 samples, and TYPE is there for any other",
+                  widths[0].endswith("(2 samples)") and widths[-1] == "TYPE A WIDTH (ns)")
+            q(lbtn(".lg-pane", "FIND") + ".click()")
+            check("... FIND reads the whole file and lists the pulses on /WR shorter than 1 ms, each a button that goes to it",
+                  settles(c, "/pulses? shorter than 1 ms/.test(document.querySelector('#v-logic .lg-pane').textContent)", 30)
+                  and q("document.querySelectorAll('#v-logic .lg-pane .lg-list button').length") > 0)
+            q("document.querySelector('#v-logic .lg-pane .lg-list button').click()")
+            check("... a pulse's button puts A on it", settles(c, "document.querySelector('#v-logic .lg-readout').textContent.includes('A ')", 10))
+            shot("40l-logic-short-pulses")
             q(lbtn(".lg-tabs", "INFO") + ".click()")
             c.wait(lbtn(".lg-pane", "RECORD") + " !== undefined", 10)
             q(lbtn(".lg-pane", "RECORD") + ".click()")
@@ -3035,6 +3068,29 @@ def main():
             q(lbtn(".lg-pane", "KNOWN GOOD: YES") + ".click()")
             check("... and KNOWN GOOD again unmarks it", settles(c, lbtn(".lg-pane", "KNOWN GOOD: NO") + " !== undefined", 20)
                   and settles(c, "!" + tagged("t2 cycle healthy", "GOOD"), 10))
+            q(lbtn(".lg-side", "HUNT…") + ".click()")
+            check("LOGIC v4b: HUNT… opens its card: CHECK, EXPECT and FLAGS on, COMPARE off, the caps, the blind time explained",
+                  settles(c, lbtn(".lg-side", "START HUNT") + " !== undefined", 10)
+                  and [q(lbtn(".lg-stops", k) + ".getAttribute('aria-pressed')") for k in ("CHECK", "EXPECT", "FLAGS", "COMPARE")]
+                  == ["true", "true", "true", "false"] and "UP TO 30 MIN" in text("#v-logic .lg-hunt") and "blind time" in text("#v-logic .lg-hunt"))
+            shot("40m-logic-hunt-card")
+            # the runner hands back the same T2 capture each time, which the readings preset's EXPECT and FLAGS would
+            # stop on at once; with CHECK alone it runs until STOP
+            for k in ("EXPECT", "FLAGS"):
+                q(lbtn(".lg-stops", k) + ".click()")
+            check("... a stop taps off, and its line under the toggles goes with it",
+                  [q(lbtn(".lg-stops", k) + ".getAttribute('aria-pressed')") for k in ("CHECK", "EXPECT", "FLAGS")] == ["true", "false", "false"]
+                  and "EXPECT:" not in text("#v-logic .lg-hunt") and "CHECK:" in text("#v-logic .lg-hunt"))
+            q(lbtn(".lg-side", "START HUNT") + ".click()")
+            check("... START HUNT: the tab says HUNTING, with the count, the blind time and a STOP",
+                  settles(c, f"{pill} === 'HUNTING'", 15) and settles(c, lbtn(".lg-side", "STOP") + " !== undefined && !" + lbtn(".lg-side", "STOP") + ".disabled", 30)
+                  and "holds the analyzer" in text("#v-logic .lg-side"))
+            shot("40n-logic-hunting")
+            q(lbtn(".lg-side", "STOP") + ".click()")
+            check("... STOP: it ends after the capture it is on, files that one and opens it",
+                  settles(c, "/HUNT: \\d+ captures, none wrong \\(STOP\\)/.test(document.querySelector('#v-logic .lg-side').textContent)", 60)
+                  and settles(c, f"{pill} === 'READY'", 15))
+            q(lbtn(".lg-side", "CLOSE") + ".click()")
             q(f"{caprow('20261206_221855')}.click()")
             q(lbtn(".lg-tabs", "CHECKS") + ".click()")
             check("LOGIC: a capture with no edges on any channel: the banner, and no verdicts",

@@ -36,6 +36,7 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -160,7 +161,8 @@ def do_capture(job, req, spool, root):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _capture(job, req, spool, root, tmp):
+def _plan(req):
+    """What a capture or a HUNT asks for, checked: the preset, the clip map, rate, length, folder and trigger."""
     presets = L.load_presets()
     preset = presets.get(req.get("preset") or "") or {}
     channels = L.clean_channels(req.get("channels") or preset.get("channels") or {})
@@ -171,47 +173,86 @@ def _capture(job, req, spool, root, tmp):
     except ValueError as e:
         raise Stop("bad request: %s" % e, "gatbox-web checks these; this shouldn't happen")
     label = req.get("label") if isinstance(req.get("label"), str) else ""
-    cid = L.new_id(label, root)
-    d = os.path.join(root, folder)
-    os.makedirs(d, exist_ok=True)
-    raw = os.path.join(tmp, cid + ".sr")
-    part = os.path.join(d, "." + cid + ".sr.part")
-    final = os.path.join(d, cid + ".sr")
-    args = L.capture_args(rate, samples, raw, trig)
     # a trigger adds its wait: sigrok-cli sits there until the edge comes, and nothing ends it but this timeout
     timeout = float(os.environ.get("GATBOX_LOGIC_TIMEOUT") or ms / 1000 * 4 + 30 + (trig["wait_s"] if trig else 0))  # env: tests
-    sig = trig and (trig["signal"] or trig["ch"])
-    goes = trig and {"rise": "rise", "fall": "fall"}[trig["edge"]]
-    scan = {}
+    return {"preset": preset, "preset_id": req.get("preset") or "", "channels": channels, "rate": rate, "ms": ms,
+            "samples": samples, "folder": folder, "trig": trig, "label": label, "timeout": timeout,
+            "sig": trig and (trig["signal"] or trig["ch"]), "goes": trig and {"rise": "rise", "fall": "fall"}[trig["edge"]]}
+
+
+def _scan_text(spool):
     try:
         with open(os.path.join(spool, "scan.json"), encoding="utf-8") as f:
             scan = json.load(f)
     except (OSError, ValueError):
-        pass
-    job.step("capturing", ("waiting up to %d s for %s to %s, then " % (trig["wait_s"], sig, goes) if trig else "")
-             + "%g MHz for %d ms into %s" % (rate / 1e6, ms, cid), 0.1, id=cid, machine=L.machine_of(folder),
-             expect_s=round(ms / 1000 + 1.5, 1))
+        return None
+    return scan.get("text") if isinstance(scan, dict) and scan.get("state") == "ready" else None
+
+
+def _run(pl, raw):
+    """One sigrok-cli capture into raw. -> (took_s, stderr). Stop when it fails; NOTHING TRIGGERED has kind no_trigger."""
     t0 = time.monotonic()
     try:
-        rc, out, err = L.run(args, timeout)
+        rc, out, err = L.run(L.capture_args(pl["rate"], pl["samples"], raw, pl["trig"]), pl["timeout"])
     except subprocess.TimeoutExpired:
-        if trig:
-            raise Stop("NOTHING TRIGGERED: %s didn't %s within %d s" % (sig, goes, trig["wait_s"]),
-                       " Then: ".join(x["do"] for x in logic.next_steps("no_trigger", signal=sig)))
-        raise Stop("sigrok-cli didn't finish in %g s" % timeout, L.hint("timeout"))
+        if pl["trig"]:
+            s = Stop("NOTHING TRIGGERED: %s didn't %s within %d s" % (pl["sig"], pl["goes"], pl["trig"]["wait_s"]),
+                     " Then: ".join(x["do"] for x in logic.next_steps("no_trigger", signal=pl["sig"])))
+            s.kind = "no_trigger"
+            raise s
+        raise Stop("sigrok-cli didn't finish in %g s" % pl["timeout"], L.hint("timeout"))
     took = time.monotonic() - t0
     if rc != 0 or not os.path.isfile(raw) or os.path.getsize(raw) == 0:
         msg = err.strip() or out.strip() or "sigrok-cli exit %d and no file" % rc
         # at 24 MHz, 2 of Task 0's 5 captures to /tmp ended like this, exit 0, 1.2 s in; no lower rate did
         early = ("at 24 MHz a capture now and then stops in its first second: capture again, or use 16 MHz"
-                 if rc == 0 and rate == 24_000_000 else None)
+                 if rc == 0 and pl["rate"] == 24_000_000 else None)
         raise Stop(msg.splitlines()[-1], L.hint(msg) or early)
-    job.step("checking", "counting the samples", 0.85)
-    try:
-        got_rate, got = L.sr_info(raw)
-    except ValueError as e:
-        raise Stop("sigrok-cli wrote something that isn't a capture: %s" % e)
-    job.step("filing", "copying it into the archive", 0.9)
+    return took, err
+
+
+def _meta(pl, req, cid, got, took, err, device, epoch):
+    """A capture's sidecar. epoch: when its capture started (a HUNT files its captures after the fact)."""
+    meta = {
+        "id": cid,
+        "tool": VERSION,
+        "source": SOURCE,
+        "created": datetime.datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds"),
+        "epoch": round(epoch, 3),
+        "clock": "host" if SOURCE == "laptop" else clock_source(),
+        "label": pl["label"].strip()[:200],
+        "machine": L.machine_of(pl["folder"]),
+        "notes": "",
+        "preset": pl["preset_id"],
+        "samplerate": pl["rate"],
+        "samples_requested": pl["samples"],
+        "samples": got,
+        "duration_ms": pl["ms"],
+        "driver": L.DRIVER,
+        "device": device,
+        "channels": pl["channels"],
+        **L.from_preset(pl["preset"]),
+        "decoder": pl["preset"].get("decoder", ""),
+        "sweep": req.get("sweep") is True,
+        "trigger": pl["trig"],
+        "command": " ".join(["sigrok-cli"] + L.capture_args(pl["rate"], pl["samples"], "x", pl["trig"])[:-1] + [cid + ".sr"]),
+        "took_s": round(took, 2),
+        "sigrok_stderr": err.strip()[-2000:],
+        "sigrok_cli": sigrok_version(),
+        "job": req.get("id"),
+    }
+    if got < pl["samples"]:
+        meta["short"] = ("got %d of %d samples: sigrok-cli stopped early. Capture again; if it keeps happening, lower "
+                         "the rate or shorten the capture." % (got, pl["samples"]))
+    return meta
+
+
+def _file(raw, root, folder, cid, meta):
+    """raw (in the job's /tmp) → <folder>/.<id>.sr.part → its sidecar → <folder>/<id>.sr, linked, never over a file."""
+    d = os.path.join(root, folder)
+    os.makedirs(d, exist_ok=True)
+    part = os.path.join(d, "." + cid + ".sr.part")
+    final = os.path.join(d, cid + ".sr")
     try:
         shutil.copyfile(raw, part)
         fd = os.open(part, os.O_RDONLY)
@@ -224,42 +265,6 @@ def _capture(job, req, spool, root, tmp):
     except OSError as e:
         _rm(part)
         raise Stop("couldn't copy the capture into the archive: %s" % e, "is %s full?" % root)
-    meta = {
-        "id": cid,
-        "tool": VERSION,
-        "source": SOURCE,
-        "created": now_iso(),
-        "epoch": round(time.time(), 3),
-        "clock": "host" if SOURCE == "laptop" else clock_source(),
-        "label": label.strip()[:200],
-        "machine": L.machine_of(folder),
-        "notes": "",
-        "preset": req.get("preset") or "",
-        "samplerate": rate,
-        "samples_requested": samples,
-        "samples": got,
-        "duration_ms": ms,
-        "driver": L.DRIVER,
-        "device": scan.get("text") if scan.get("state") == "ready" else None,
-        "channels": channels,
-        **L.from_preset(preset),
-        "decoder": preset.get("decoder", ""),
-        "sweep": req.get("sweep") is True,
-        "trigger": trig,
-        "command": " ".join(["sigrok-cli"] + args[:-1] + [cid + ".sr"]),
-        "took_s": round(took, 2),
-        "sigrok_stderr": err.strip()[-2000:],
-        "sigrok_cli": sigrok_version(),
-        "job": req.get("id"),
-    }
-    if got_rate and got_rate != rate:
-        meta["samplerate_file"] = got_rate
-    cc = recent_clipcheck(spool)
-    if cc:
-        meta["clipcheck"] = cc
-    if got < samples:
-        meta["short"] = ("got %d of %d samples: sigrok-cli stopped early. Capture again; if it keeps happening, lower "
-                         "the rate or shorten the capture." % (got, samples))
     if os.path.exists(final):                     # new_id found it free; something filed one since
         _rm(part)
         raise Stop("%s appeared while capturing" % cid, "capture again")
@@ -270,8 +275,151 @@ def _capture(job, req, spool, root, tmp):
         _rm(part)
         raise Stop("%s appeared while capturing" % cid, "capture again")
     _rm(part)
-    job.info.update(result={"id": cid, "machine": meta["machine"], "samples": got, "samples_requested": samples,
+
+
+def _capture(job, req, spool, root, tmp):
+    pl = _plan(req)
+    cid = L.new_id(pl["label"], root)
+    raw = os.path.join(tmp, cid + ".sr")
+    job.step("capturing", ("waiting up to %d s for %s to %s, then " % (pl["trig"]["wait_s"], pl["sig"], pl["goes"]) if pl["trig"] else "")
+             + "%g MHz for %d ms into %s" % (pl["rate"] / 1e6, pl["ms"], cid), 0.1, id=cid, machine=L.machine_of(pl["folder"]),
+             expect_s=round(pl["ms"] / 1000 + 1.5, 1))
+    epoch = time.time()
+    took, err = _run(pl, raw)
+    job.step("checking", "counting the samples", 0.85)
+    try:
+        got_rate, got = L.sr_info(raw)
+    except ValueError as e:
+        raise Stop("sigrok-cli wrote something that isn't a capture: %s" % e)
+    job.step("filing", "copying it into the archive", 0.9)
+    meta = _meta(pl, req, cid, got, took, err, _scan_text(spool), epoch)
+    if got_rate and got_rate != pl["rate"]:
+        meta["samplerate_file"] = got_rate
+    cc = recent_clipcheck(spool)
+    if cc:
+        meta["clipcheck"] = cc
+    _file(raw, root, pl["folder"], cid, meta)
+    job.info.update(result={"id": cid, "machine": meta["machine"], "samples": got, "samples_requested": pl["samples"],
                             "short": meta.get("short")})
+
+
+# ---------------------------------------------------------------------------------------------------------- HUNT
+def do_hunt(job, req, spool, root, interrupted=lambda: False):
+    """HUNT (docs/plans/2026-12-22-logic-v4.md, P1): capture again and again, each into this job's own /tmp, judged
+    as the tab judges a capture (logicio.judge), until one is wrong; then file that one and the one before it (the last
+    good one) and throw the rest away. STOP (<spool>/stop.json, or Ctrl+C from a terminal) or a cap files the last one.
+    Nothing goes to the SD card until the end."""
+    tmp = tempfile.mkdtemp(prefix="gatbox-hunt-")
+    stop_file = os.path.join(spool, "stop.json")
+    _rm(stop_file)
+    try:
+        _hunt(job, req, spool, root, tmp, lambda: os.path.exists(stop_file) or interrupted())
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        _rm(stop_file)
+
+
+def _hunt(job, req, spool, root, tmp, stopped):
+    pl = _plan(req)
+    try:
+        stop_on, max_s, max_n = L.check_hunt(req.get("stop_on"), req.get("max_min"), req.get("max_n"))
+    except ValueError as e:
+        raise Stop("bad request: %s" % e, "gatbox-web checks these; this shouldn't happen")
+    max_s = min(max_s, float(os.environ.get("GATBOX_LOGIC_HUNT_MAX_S") or max_s))          # env: tests
+    m = {"channels": pl["channels"], "preset": pl["preset_id"], "trigger": pl["trig"], "sweep": req.get("sweep") is True,
+         **L.from_preset(pl["preset"])}
+    ref = None
+    if "compare" in stop_on:
+        try:
+            L.check_id(req.get("ref") or "")
+            _, rsr, _ = L.find(req["ref"], root)
+            rm = L.read_meta(req["ref"], root)
+            ref = L.judge(L.load(rsr, samplerate=rm.get("samplerate"), max_edges=L.HUNT_EDGES), rm)
+        except (ValueError, FileNotFoundError, KeyError):
+            raise Stop("no known-good capture %r to compare with" % req.get("ref"), "mark one KNOWN GOOD in INFO first")
+        except RuntimeError as e:
+            raise Stop("the known-good capture didn't read: %s" % e)
+    device = _scan_text(spool)
+    t_start = time.monotonic()
+    st = {"n": 0, "passes": 0, "elapsed_s": 0, "max_s": max_s, "max_n": max_n, "stop_on": stop_on, "blind_ms": None,
+          "last": None, "ref": req.get("ref") if ref else None}
+    blind, prev, prev_end = [], None, None          # prev: the last good capture {raw, epoch, took, err, got, n}
+    job.step("hunting", "%s: capture after capture until one is wrong" % ", ".join(stop_on), 0.0, hunt=st)
+
+    def finish(why, kind, by, fault=None):
+        """File fault (when there is one) and the capture before it, or the last one alone; say what stopped it."""
+        b = {"avg": round(sum(blind) / len(blind) * 1000, 1), "max": round(max(blind) * 1000, 1)} if blind else None
+        hunt = {"n": st["n"], "passes": st["passes"], "elapsed_s": round(time.monotonic() - t_start, 1), "stopped_by": by,
+                "reason": why, "kind": kind, "stop_on": stop_on, "blind_ms": b, "max_s": max_s, "max_n": max_n,
+                "trigger": bool(pl["trig"]), "ref": st["ref"]}
+        filed = []
+        for role, c in (("before" if fault else "last", prev), ("fault", fault)):
+            if not c:
+                continue
+            cid = L.new_id(pl["label"] or "hunt", root, now=c["epoch"])
+            meta = _meta(pl, req, cid, c["got"], c["took"], c["err"], device, c["epoch"])
+            meta["hunt"] = dict(hunt, role=role, capture_n=c["n"])
+            _file(c["raw"], root, pl["folder"], cid, meta)
+            filed.append({"id": cid, "role": role, "n": c["n"]})
+        for f in filed:                             # each names the other: the RECORD links the pair
+            other = [x["id"] for x in filed if x is not f]
+            if other:
+                p = os.path.join(root, pl["folder"], f["id"] + ".json")
+                with open(p, encoding="utf-8") as fh:
+                    meta = json.load(fh)
+                meta["hunt"]["pair"] = other[0]
+                L.write_json(p, meta)
+        main = filed[-1]["id"] if filed else None
+        job.info.update(result={"id": main, "machine": L.machine_of(pl["folder"]), "hunt": hunt, "filed": filed})
+        st.update(hunt)
+        job.info["hunt"] = st
+
+    while True:
+        if stopped():
+            return finish("STOP", "stop", "stop")
+        el = time.monotonic() - t_start
+        if el >= max_s or st["n"] >= max_n:
+            return finish("%d captures in %d min, none wrong" % (st["n"], round(el / 60)), "cap", "cap")
+        st["n"] += 1
+        raw = os.path.join(tmp, "hunt-%d.sr" % st["n"])
+        epoch, run0 = time.time(), time.monotonic()
+        try:
+            took, err = _run(pl, raw)
+        except Stop as s:
+            if getattr(s, "kind", None) == "no_trigger" and prev:
+                return finish(s.what, "no_trigger", "fault")
+            if stopped():                           # Ctrl+C from a terminal reaches sigrok-cli too
+                return finish("STOP", "stop", "stop")
+            if prev:
+                finish("sigrok-cli failed: " + s.what, "error", "error")
+            raise
+        if prev_end is not None:                    # the gap between two captures; with no trigger, sigrok's start-up too
+            blind.append(run0 - prev_end + (0 if pl["trig"] else max(0.0, took - pl["ms"] / 1000)))
+        try:
+            got = L.sr_info(raw)[1]
+            cap = L.load(raw, samplerate=pl["rate"], max_edges=L.HUNT_EDGES)
+        except (ValueError, RuntimeError) as e:
+            if prev:
+                finish("a capture didn't read: %s" % e, "error", "error")
+            raise Stop("capture %d didn't read: %s" % (st["n"], e))
+        summ = L.judge(cap, m, pl["preset"], L.HUNT_EDGES)
+        cmp = logic.compare(summ, ref) if ref else None
+        v = logic.hunt_verdict(summ, stop_on, cmp)
+        cur = {"raw": raw, "epoch": epoch, "took": took, "err": err, "got": got, "n": st["n"]}
+        st["last"] = {"n": st["n"], "ok": v is None, "text": v[1] if v else "as expected" + (
+            ", SHORT" if got < pl["samples"] else "")}
+        if v:
+            return finish(v[1], v[0], "fault", fault=cur)
+        if prev:
+            _rm(prev["raw"])
+        prev, prev_end = cur, time.monotonic()
+        st["passes"] += 1
+        st["elapsed_s"] = round(time.monotonic() - t_start, 1)
+        if blind:
+            st["blind_ms"] = {"avg": round(sum(blind) / len(blind) * 1000, 1), "max": round(max(blind) * 1000, 1)}
+        job.info.update(step="hunting", text="capture %d: as expected" % st["n"], hunt=st,
+                        progress=round(min(0.99, max(st["elapsed_s"] / max_s, st["n"] / max_n)), 3))
+        job.write()
 
 
 def recent_clipcheck(spool, now=None):
@@ -396,6 +544,9 @@ def run_job(request, status, root):
             elif op == "clipcheck":
                 with Lock(spool):
                     do_clipcheck(job, req, spool)
+            elif op == "hunt":
+                with Lock(spool):
+                    do_hunt(job, req, spool, root)
             elif op == "meta":
                 do_meta(job, req, root)
             else:
@@ -616,6 +767,37 @@ def report_text(r):
     return "\n".join(out)
 
 
+class Terminal(Job):
+    """A job run from a terminal: its progress printed, no status file."""
+    def write(self):
+        t = self.info.get("text")
+        if t and t != getattr(self, "_said", None):
+            print("gatbox-logic: %s" % t, flush=True)
+            self._said = t
+
+
+def hunt_cli(args, root):
+    """`gatbox-logic hunt`: the tab's HUNT in a terminal, through the same lock as the tab's jobs. Ctrl+C stops it after
+    the capture it is on and files that one."""
+    req = {"op": "hunt", "preset": args.preset, "rate": args.rate, "ms": args.ms, "label": args.label,
+           "machine": args.machine, "stop_on": [x.strip() for x in args.stop_on.split(",") if x.strip()],
+           "max_min": args.minutes, "max_n": args.max}
+    if args.ref:
+        req["ref"] = args.ref
+    hit = []
+    signal.signal(signal.SIGINT, lambda *_: (hit.append(1), print("\ngatbox-logic: STOP: after this capture", flush=True)))
+    job = Terminal(None, req)
+    spool = SPOOL if os.path.isdir(SPOOL) else tempfile.mkdtemp(prefix="gatbox-logic-spool-")
+    with Lock(spool):
+        do_hunt(job, req, spool, root, interrupted=lambda: bool(hit))
+    h = job.info.get("result", {}).get("hunt") or {}
+    print("%s: %d captures, %d as expected, %s s. %s" % ("CAUGHT" if h.get("stopped_by") == "fault" else "ENDED", h.get("n", 0),
+                                                         h.get("passes", 0), h.get("elapsed_s"), h.get("reason", "")))
+    for cid in job.info.get("result", {}).get("filed") or []:
+        print("  filed %s" % cid)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--job", help=argparse.SUPPRESS)
@@ -632,6 +814,16 @@ def main():
                     help="take the checks, readings and expectations from this preset (repeat for several)")
     rp.add_argument("--names", help="these channel names instead of the sidecar's, e.g. D0=/WR,D1=/CS,D4=DB7")
     rp.add_argument("--json", action="store_true", help="the results as JSON")
+    hp = sub.add_parser("hunt", help="capture again and again until one is wrong (the LOGIC tab's HUNT, from a terminal)")
+    hp.add_argument("--preset", default="", metavar="ID", help="the signal: its checks, expectations and clip map")
+    hp.add_argument("--rate", type=int, required=True, help="samples per second, as the tab offers them (e.g. 4000000)")
+    hp.add_argument("--ms", type=int, required=True, help="each capture's length in ms, as the tab offers them")
+    hp.add_argument("--stop-on", default="check,expect,flags", help="any of check,expect,flags,compare (default: the first three)")
+    hp.add_argument("--minutes", type=int, default=None, help="at most this long (default and most: 30)")
+    hp.add_argument("--max", type=int, default=None, help="at most this many captures (default and most: 500)")
+    hp.add_argument("--ref", help="the known-good capture COMPARE measures against (needed with compare)")
+    hp.add_argument("--machine", default="", help="file what it keeps under this roster slug ('' for _unassigned)")
+    hp.add_argument("--label", default="", help="a name for what it keeps")
     ex = sub.add_parser("export", help="a capture as VCD or CSV (reads only)")
     ex.add_argument("id", help="the capture's id, as the LOGIC tab shows it")
     ex.add_argument("--format", choices=sorted(L.EXPORTS), required=True)
@@ -695,6 +887,8 @@ def main():
                 if args.output:
                     out.close()
             return 0
+        if args.cmd == "hunt":
+            return hunt_cli(args, root)
         if args.cmd == "scan":
             with Lock(SPOOL if os.path.isdir(SPOOL) else "/tmp"):
                 r = L.scan()

@@ -257,7 +257,18 @@ Resume from the first unchecked box. ⏸ = waiting on the owner (hands on hardwa
       [ ] ⏸ Task 0 A (after v4a is installed): a busy capture exported as VCD and CSV from the 7" and a phone, each file's
       size and time noted; the `.vcd` opened in PulseView and GTKWave, the `.csv` in a spreadsheet; the names match the clip map.
       [ ] ⏸ Task 0 B: follow the build doc from the box to the first capture, timed; the photos; the order date.
-      [ ] v4b: P1 HUNT, P3 glitch search, P4 overlay; P2 (triggers on more than one line) waits for Task 0 D.
+      [x] v4b built 2026-12-22 (stacked on v4a): P1 HUNT (`POST /api/logic/hunt` and `/stop`, `gatbox-logic hunt`, the
+      job's `hunt` op: captures into its /tmp until a CHECK, EXPECT, FLAGS or COMPARE stop, then files the fault capture and
+      the one before it, or the last one on STOP or a cap; 30 min and 500 captures at most; the blind time between captures
+      measured), P3 SHORT PULSES on MEASURE (`GET /api/logic/glitches/<id>?ch=&under_ns=`, `logic.glitches`), P4 OVERLAY on
+      COMPARE (`GET /api/logic/overlay/<id>`, `logic.align`, ALIGN B ON A by hand). HUNT is on the RECORD.
+      [ ] P2 (triggers on more than one line) waits for Task 0 D.
+      [ ] ⏸ the unit change, the owner's OK first (rule 5): `gatbox-logic.service` `TimeoutStartSec=5min` → `40min`, so a
+      30-minute HUNT isn't killed. v4b's PR shows the diff; the bootstrap installs it.
+      [ ] ⏸ Task 0 C (after v4b is installed): a HUNT on a running board with EXPECT on, stopped by hand, then one that
+      catches a fault (a hook pulled off mid-hunt); the blind time and the capture count noted.
+      Tests (v4b): `test-logic.sh` (logic.py 127, the job 89, the API 96, the desk's drift checks 3), `test-dash.sh` 513
+      then the desk tool in a browser 10.
       Tests (v4a): `test-logic.sh` (logic.py 111, the job 76, the API 82, the desk's drift checks 3), `test-dash.sh` 503 then
       the desk tool in a browser 10, `test-licence.sh`, `test-antislop.sh` 12, `test-rules.sh` 7.
 - [x] **WRITES and RECORDS** (the owner's picks of 2026-12-08: an audit log of every hardware write, and a printable record

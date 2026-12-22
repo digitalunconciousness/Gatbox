@@ -392,6 +392,19 @@ def capture(S, cmp=None, names=None, labels="1-8", preset_name=None, archived=No
                                                     "fired)" if isinstance(S.get("trigger_s"), (int, float)) else "; the edge not found in the file")))
     else:
         cap.append(row("Trigger", "none: it started when asked"))
+    hunt = m.get("hunt") if isinstance(m.get("hunt"), dict) else None
+    if hunt:                                      # LOGIC v4b, P1: a HUNT files the capture that stopped it and the one before
+        role = {"fault": "the capture that stopped it", "before": "the last good capture before the one that stopped it",
+                "last": "its last capture"}.get(hunt.get("role"), "one of its captures")
+        b = hunt.get("blind_ms") or {}
+        cap.append(row("HUNT", f"{role}: capture {hunt.get('capture_n')} of {hunt.get('n')} in {hunt.get('elapsed_s')} s. "
+                       f"Stopped by: {hunt.get('reason')}." + (f" Blind time between captures: {b['avg']} ms on average, "
+                                                                f"{b['max']} ms at most" + (" (with a trigger, its wait isn't "
+                                                                "counted)" if hunt.get("trigger") else "") + "."
+                                                                if b.get("avg") is not None else ""),
+                       ok=False if hunt.get("role") == "fault" else None))
+        if hunt.get("pair"):
+            cap.append(row("Paired with", hunt["pair"]))
     if cc:
         cap.append(row("Clip check", f"{cc.get('age_s', '?')} s before: " + ("; ".join(cc.get("issues") or []) or "every line as the preset expects"),
                        ok=False if cc.get("issues") else True))

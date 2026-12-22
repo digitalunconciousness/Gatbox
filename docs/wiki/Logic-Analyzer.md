@@ -1,14 +1,16 @@
 # Logic analyzer
 
 The LOGIC tab captures a board's digital signals with an FX2 logic analyzer (a Saleae Logic clone,
-8 channels, USB `0925:3881`) through sigrok, then checks them.
+8 channels, USB `0925:3881`) through sigrok, then checks them. Mine cost $19.99. Its first real job
+was a Terminator 2 gun board with both guns dead, and a lot of the tab came out of that job.
 
 ## Before you clip on
 
 - The inputs take TTL or 3.3 V logic, and 5.25 V at most. Where there's liquid damage, meter the pin
   first.
 - The analyzer's ground clip is the Pi's ground, through USB. Clip it on the board's logic ground
-  first, then the signal hooks. This is the one thing GATBOX wires from a powered machine to the Pi.
+  first, then the signal hooks. We use it on boards in powered machines, so it's the one exception to
+  my rule that nothing from a cabinet gets wired to the Pi.
 - A hook that's come loose reads HIGH whatever the line is doing. CLIP CHECK (100 ms, nothing kept)
   shows which lines actually move.
 
@@ -34,8 +36,10 @@ the edge.
 - **KNOWN GOOD and COMPARE:** mark a good board's capture, and compare any other capture of the same
   kind against it.
 
-Every capture is filed as a sigrok `.sr` file that opens in PulseView. LOGIC v4 adds VCD and CSV
-export ([the plan](https://github.com/digitalunconciousness/Gatbox/blob/main/docs/plans/2026-12-22-logic-v4.md)).
+Every capture is filed as a sigrok `.sr` file that opens in PulseView. LOGIC v4 will add
+VCD and CSV export, HUNT (capture over and over until something fails), a search for short pulses,
+and the known-good capture drawn faintly under the new one
+([the plan](https://github.com/digitalunconciousness/Gatbox/blob/main/docs/plans/2026-12-22-logic-v4.md)).
 
 ## What it can't do
 

@@ -1,11 +1,12 @@
 # GATBOX
 
-GATBOX is a diagnostic deck for arcade boards, built on a Raspberry Pi 5 with a 7-inch touch screen.
-It logs a cabinet's supply rails off a bench meter, dumps and burns EPROMs on a T48 programmer and
-checks them against MAME's hashes, captures logic signals, and images the hard drives and CF cards
-some games boot from. All of it works offline, at the cabinet.
+GATBOX is my diagnostic deck for arcade boards: a Raspberry Pi 5 with a 7-inch touch screen. It
+started as a rail logger I could leave inside a cabinet overnight. Now it logs a cabinet's supply
+rails off a bench meter, dumps and burns EPROMs on a T48 programmer and checks them against MAME's
+hashes, captures logic signals, and images the hard drives and CF cards some games boot from. All of
+it works offline, at the cabinet.
 
-The rule it's built on: simple enough for beginners, powerful enough for a power user. Every part has
+The rule I build it on: simple enough for beginners, powerful enough for a power user. Every part has
 a guided layer, an everyday layer and a full layer, all reading the same data
 ([PHILOSOPHY.md](https://github.com/digitalunconciousness/Gatbox/blob/main/PHILOSOPHY.md)).
 

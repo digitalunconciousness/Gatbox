@@ -30,5 +30,6 @@ into the store's `_exports` folder, with a SHA-1 for every file. Nothing is ever
 ## Things to know
 
 - The dock's bridge resets when a drive is asked for SMART data, so GATBOX never asks.
-- A CF-to-IDE adapter on the dock wants its +5 V from the dock's own Molex.
+- A CF-to-IDE adapter on the dock wants its +5 V from the dock's own Molex and nothing else. With a
+  separate supply beside the dock's, only 1 of 6 power-ups came back right.
 - A weekly sweep re-hashes every stored image and says if one has changed.

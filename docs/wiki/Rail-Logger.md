@@ -1,7 +1,8 @@
 # Rail logger
 
 The rail logger records a cabinet's supply voltage overnight, so a sag or a dropout that only
-happens after three hours of play shows up in the morning.
+happens after three hours of play shows up in the morning. That's where GATBOX started. The first
+real log was a Gauntlet Legends cabinet on 2026-09-25.
 
 ## The signal chain
 

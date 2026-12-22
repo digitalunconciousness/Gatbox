@@ -13,7 +13,9 @@ knows, and ticks the ones already in the archive.
 
 ## Burn
 
-A burn writes to a chip, so it has the most checks of anything in GATBOX:
+A burn writes to a chip, so it has the most checks of anything in GATBOX. Most of them came from one
+job: before we burned a new IC17 for a SegaSonic board in December 2026, I had the whole burn path
+audited. In order:
 
 1. The part needs a **burn profile**: the part, the package, the adapter, the byte order and the
    image it has to get. Anything that doesn't match is refused.

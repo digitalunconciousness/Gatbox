@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "GATBOX burn profiles: the T48's write allowlist",
-    "updated": "2026-12-18",
+    "updated": "2026-12-29",
     "note": "A burn needs a complete profile for its part (gatboxlib/burnprofiles.py says what complete means). A null field is one the owner hasn't confirmed: until it is set, every burn of that part is refused. Fill adapter from how the chip sits on the T48, and byte_order from a dump of the original chip (its record's byte order line)."
   },
   "profiles": {
@@ -13,6 +13,15 @@
       "byte_order": "as-read",
       "expect": {"sha256": "2850d4f23d0ade3104a7a82e3b412752f7d542f190e52816b4d42a54818c1a2b"},
       "why": "The IC17 repair (2026-12-16). The part name is from minipro -L on the Pi (BRINGUP M7). Adapter none (2026-12-18): minipro -d AM27C1024@DIP40 on the Pi, 2026-12-17, says Package: DIP40 and names no adapter, so the chip sits straight in the T48's 40-pin socket. 2026-12-17: IC8 (EPR-15786C) was read on the T48, two separate jobs, identical both times, SHA-256 a2933f98d4869b349ec813af9c07646c614bb5ab429bf81f80aa5c40476e09ea. That is the conversion IC8, not MAME's stock one, so its order is the board's chips' order: as-read. The expected image is no longer MAME's stock epr-15787c.ic17: this board is a desuicided conversion whose original IC17 reads as SHA-256 7c6eb3acd5f821829877ae5ad229f9469c00e125a95179296d801f01dd2a190b (CRC32 CA8A12CF); the repaired replacement has SHA-256 2850d4f2…1a2b, 131072 bytes (CRC32 82B00210)."
+    },
+    "segasonic-ic17-stage-select": {
+      "label": "SegaSonic main board IC17, new game fix + stage select",
+      "part": "AM27C1024@DIP40",
+      "package": "DIP40",
+      "adapter": "none",
+      "byte_order": "as-read",
+      "expect": {"sha256": "e3ab831a384e11f42f0081b35cd34ec6f018dd33de7c364ffcc4f34241f698d3"},
+      "why": "2026-12-29: an optional second image for IC17, the repaired one with Sega's own stage select menu turned on (131072 bytes, CRC32 B2174E28). Tested in MAME only when this was added, not on a board. Same blank part, socket and byte order as segasonic-ic17, which burned and verified on 2026-12-17. It goes on a spare chip: segasonic-ic17 stays the image tested on the board, and each profile refuses the other's image."
     },
     "segasonic-ic8": {
       "label": "SegaSonic ROM board IC8 (EPR-15786C)",

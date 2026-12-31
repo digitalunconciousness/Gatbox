@@ -683,6 +683,21 @@ def ic17(sp):
           code == 2 and "isn't the one profile segasonic-ic17-stage-select expects" in out and IC17_SS_SHA256[:16] in out
           and open(f"{T}/chip.bin", "rb").read() == b"\xff" * 131072)
 
+    # Its second version (2026-12-31): another image again, so another profile. The first version's image is refused here.
+    pid, p = burnprofiles.pick(shipped, "AM27C1024@DIP40", "segasonic-ic17-stage-select-v2")
+    IC17_SS2_SHA256 = "c98647520ccd2a8816214c396b8f497ec6dc80c72b50e016c915028e489dd8ec"
+    check("data/gatbox-burn-profiles.json: segasonic-ic17-stage-select-v2 is AM27C1024@DIP40, DIP40, no adapter, as read, "
+          "expecting only the second stage select image's SHA-256, and complete",
+          pid == "segasonic-ic17-stage-select-v2" and p["expect"] == {"sha256": IC17_SS2_SHA256}
+          and (p["package"], p["adapter"], p["byte_order"]) == ("DIP40", "none", "as-read")
+          and burnprofiles.gaps("AM27C1024@DIP40", p, True) == [])
+    open(f"{T}/chip.bin", "wb").write(b"\xff" * 131072)
+    code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, "--profile", "segasonic-ic17-stage-select-v2", inp="AM27C1024@DIP40\n",
+                     GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE), **ic)
+    check("... and any other image is refused before the chip is touched",
+          code == 2 and "isn't the one profile segasonic-ic17-stage-select-v2 expects" in out and IC17_SS2_SHA256[:16] in out
+          and open(f"{T}/chip.bin", "rb").read() == b"\xff" * 131072)
+
     # IC8 (2026-12-18): bent pins, so it gets a new chip. Like IC17 it is the conversion's chip, so its profile expects the
     # owner's own read of it (2026-12-17, SHA-256 a2933f98…), on the same part as IC17: a burn names which profile.
     pid, p = burnprofiles.pick(shipped, "AM27C1024@DIP40", "segasonic-ic8")
@@ -697,7 +712,7 @@ def ic17(sp):
         which = None
     except burnprofiles.ProfileError as e:
         which = str(e)
-    check("... three profiles name AM27C1024@DIP40 (IC8 and two for IC17), so a burn must say which",
+    check("... four profiles name AM27C1024@DIP40 (IC8 and three for IC17), so a burn must say which",
           which is not None and "segasonic-ic8" in which and "segasonic-ic17" in which and "which one?" in which)
     open(f"{T}/chip.bin", "wb").write(b"\xff" * 131072)
     code, out = burn("--burn", f"{T}/ic17.bin", "-p", P, inp="AM27C1024@DIP40\n",
@@ -719,8 +734,8 @@ def ic17(sp):
           and (p["package"], p["adapter"], p["byte_order"]) == ("DIP32", "none", "as-read")
           and burnprofiles.gaps("AM27C020@DIP32", p, False) == []
           and {x["id"]: x["complete"] for x in burnprofiles.listing(shipped)}
-          == {"segasonic-ic17": True, "segasonic-ic17-stage-select": True, "segasonic-ic8": True,
-              "segasonic-ic9": True})
+          == {"segasonic-ic17": True, "segasonic-ic17-stage-select": True,
+              "segasonic-ic17-stage-select-v2": True, "segasonic-ic8": True, "segasonic-ic9": True})
     ic9 = dict(FAKE_PARTS="AM27C020@DIP32", FAKE_SIZES="AM27C020@DIP32=262144",
                GATBOX_BURN_PROFILES=os.path.join(REPO, "data", burnprofiles.FILE))
     img9 = os.urandom(262144)

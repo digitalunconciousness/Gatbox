@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "GATBOX burn profiles: the T48's write allowlist",
-    "updated": "2026-12-29",
+    "updated": "2026-12-31",
     "note": "A burn needs a complete profile for its part (gatboxlib/burnprofiles.py says what complete means). A null field is one the owner hasn't confirmed: until it is set, every burn of that part is refused. Fill adapter from how the chip sits on the T48, and byte_order from a dump of the original chip (its record's byte order line)."
   },
   "profiles": {
@@ -22,6 +22,15 @@
       "byte_order": "as-read",
       "expect": {"sha256": "e3ab831a384e11f42f0081b35cd34ec6f018dd33de7c364ffcc4f34241f698d3"},
       "why": "2026-12-29: an optional second image for IC17, the repaired one with Sega's own stage select menu turned on (131072 bytes, CRC32 B2174E28). Tested in MAME only when this was added, not on a board. Same blank part, socket and byte order as segasonic-ic17, which burned and verified on 2026-12-17. It goes on a spare chip: segasonic-ic17 stays the image tested on the board, and each profile refuses the other's image."
+    },
+    "segasonic-ic17-stage-select-v2": {
+      "label": "SegaSonic main board IC17, new game fix + stage select v2",
+      "part": "AM27C1024@DIP40",
+      "package": "DIP40",
+      "adapter": "none",
+      "byte_order": "as-read",
+      "expect": {"sha256": "c98647520ccd2a8816214c396b8f497ec6dc80c72b50e016c915028e489dd8ec"},
+      "why": "2026-12-31: the second version of the stage select image (131072 bytes, CRC32 115BB017). On the board, the first version locked up when the menu was opened in the attract demo. This one opens the menu only in a game, and not while a player is going down. Tested in MAME only when this was added, not on a board. Same part, socket and byte order as segasonic-ic17-stage-select, and each profile refuses the other's image."
     },
     "segasonic-ic8": {
       "label": "SegaSonic ROM board IC8 (EPR-15786C)",
